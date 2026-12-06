@@ -202,3 +202,28 @@ void RenderingTexture::draw_quad(
 
     p_geometry->push_quad(v0, v1, v2, v3, uv0, uv1, uv2, uv3, p_color, m_texture_id);
 }
+
+bool RenderingTexture::create_from_rgba8(int p_width, int p_height, const uint8_t* p_pixels, bool p_filter_linear) {
+    if (p_width <= 0 || p_height <= 0 || !p_pixels) return false;
+
+    if (m_texture_id == 0) {
+        glGenTextures(1, &m_texture_id);
+    }
+
+    glBindTexture(GL_TEXTURE_2D, m_texture_id);
+
+    GLint filter = p_filter_linear ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, p_width, p_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, p_pixels);
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    m_width = static_cast<uint32_t>(p_width);
+    m_height = static_cast<uint32_t>(p_height);
+    return true;
+}

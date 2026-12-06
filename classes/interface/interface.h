@@ -43,7 +43,7 @@ public:
         All
     };
 
-    // --- Rectángulo de Posición y Tamaño ---
+    // --- Rectangulo de Posicion y Tamaño ---
     void set_position(const Vector2& p_pos);
     Vector2 get_position() const { return position; }
 
@@ -68,7 +68,7 @@ public:
     void set_anchor(Side p_side, float p_ratio);
     void set_anchors_preset(LayoutPreset p_preset);
 
-    // --- Modulación y Visibilidad ---
+    // --- Modulacion y Visibilidad ---
     void set_visible(bool p_visible);
     bool is_visible() const { return visible; }
     bool is_visible_in_tree() const;
@@ -77,12 +77,22 @@ public:
     Color get_modulate() const { return modulate; }
     Color get_global_modulate() const;
 
+    // --- Foco y Hover ---
+    void set_focus_mode(FocusMode p_mode) { focus_mode = p_mode; }
+    FocusMode get_focus_mode() const { return focus_mode; }
+    bool has_focus() const { return focused; }
+    void grab_focus();
+    void release_focus();
+
+    bool is_mouse_hovered() const { return mouse_hovered; }
+
     // --- Ciclo de Dibujo de UI ---
+    virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) {}
     void propagate_draw(RenderingGeometry* p_geometry);
     void queue_redraw() { redraw_requested = true; }
 
-    // --- Detección de Entrada (Mouse / Click) ---
+    // --- Deteccion de Entrada (Mouse / Click) ---
     virtual bool has_point(const Vector2& p_point) const;
 
     Interface(const String& p_name = "Interface");
@@ -95,7 +105,7 @@ private:
     Vector2 pivot_offset = Vector2(0.0f, 0.0f);
     float rotation = 0.0f;
 
-    // Anclas relativas al rectángulo del padre
+    // Anclas relativas al rectangulo del padre
     float anchor_left   = 0.0f;
     float anchor_top    = 0.0f;
     float anchor_right  = 0.0f;
@@ -105,4 +115,6 @@ private:
     bool visible = true;
     bool redraw_requested = true;
     FocusMode focus_mode = FocusMode::None;
+    bool mouse_hovered = false;
+    bool focused = false;
 };

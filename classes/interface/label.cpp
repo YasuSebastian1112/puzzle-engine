@@ -25,6 +25,7 @@ void Label::set_text(const String& p_text) {
     if (text != p_text) {
         text = p_text;
         queue_redraw();
+        emit_signal("text_changed");
     }
 }
 
@@ -86,7 +87,7 @@ void Label::_draw(RenderingGeometry* p_geometry) {
         default: break;
     }
 
-    // Alinear a píxeles enteros para evitar desenfoque en glifos
+    // Alinear a pixeles enteros para evitar desenfoque en glifos
     draw_pos.x = std::floor(draw_pos.x);
     draw_pos.y = std::floor(draw_pos.y);
 
@@ -96,6 +97,7 @@ void Label::_draw(RenderingGeometry* p_geometry) {
 void Label::_bind_methods() {
     ClassDB::add_property("text", &Label::set_text, &Label::get_text);
     ClassDB::add_property("font_color", &Label::set_font_color, &Label::get_font_color);
-
     ClassDB::add_property("font", &Label::set_font, &Label::get_font);
+
+    ClassDB::add_signal<Label>("text_changed");
 }

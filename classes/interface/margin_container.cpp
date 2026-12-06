@@ -1,0 +1,66 @@
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
+// Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
+// All rights reserved.
+// ========================================================================= //
+
+#include "classes/interface/margin_container.h"
+#include "core/class_db.h"
+#include <algorithm>
+
+MarginContainer::MarginContainer(const String& p_name)
+    : Container(p_name) {
+}
+
+void MarginContainer::set_margin_left(float p_val)   { margin_left   = p_val; queue_sort(); }
+void MarginContainer::set_margin_top(float p_val)    { margin_top    = p_val; queue_sort(); }
+void MarginContainer::set_margin_right(float p_val)  { margin_right  = p_val; queue_sort(); }
+void MarginContainer::set_margin_bottom(float p_val) { margin_bottom = p_val; queue_sort(); }
+
+void MarginContainer::set_margins(float p_all) {
+    margin_left = margin_top = margin_right = margin_bottom = p_all;
+    queue_sort();
+}
+
+void MarginContainer::set_margins(float p_left, float p_top, float p_right, float p_bottom) {
+    margin_left   = p_left;
+    margin_top    = p_top;
+    margin_right  = p_right;
+    margin_bottom = p_bottom;
+    queue_sort();
+}
+
+Vector2 MarginContainer::get_minimum_size() const {
+    auto children = get_visible_children();
+    Vector2 max_sz(0.0f, 0.0f);
+    for (Interface* child : children) {
+        Vector2 min_sz = child->get_minimum_size();
+        max_sz.x = std::max(max_sz.x, min_sz.x);
+        max_sz.y = std::max(max_sz.y, min_sz.y);
+    }
+    return Vector2(
+        max_sz.x + margin_left + margin_right,
+        max_sz.y + margin_top + margin_bottom
+    );
+}
+
+void MarginContainer::_sort_children() {
+    auto children = get_visible_children();
+    Vector2 container_size = get_global_rect().size;
+
+    float inner_w = std::max(0.0f, container_size.x - margin_left - margin_right);
+    float inner_h = std::max(0.0f, container_size.y - margin_top - margin_bottom);
+    Rect2 inner_rect(margin_left, margin_top, inner_w, inner_h);
+
+    for (Interface* child : children) {
+        fit_child_in_rect(child, inner_rect);
+    }
+}
+
+void MarginContainer::_bind_methods() {
+    ClassDB::add_property("margin_left",   &MarginContainer::set_margin_left,   &MarginContainer::get_margin_left);
+    ClassDB::add_property("margin_top",    &MarginContainer::set_margin_top,    &MarginContainer::get_margin_top);
+    ClassDB::add_property("margin_right",  &MarginContainer::set_margin_right,  &MarginContainer::get_margin_right);
+    ClassDB::add_property("margin_bottom", &MarginContainer::set_margin_bottom, &MarginContainer::get_margin_bottom);
+}

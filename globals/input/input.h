@@ -24,7 +24,7 @@ public:
     static bool is_key_just_pressed(Key p_key);
     static bool is_key_just_released(Key p_key);
 
-    // Consultas de Ratón
+    // Consultas de Raton
     static bool is_mouse_button_pressed(MouseButton p_button);
     static bool is_mouse_button_just_pressed(MouseButton p_button);
     static bool is_mouse_button_just_released(MouseButton p_button);
@@ -35,7 +35,7 @@ public:
     static Vector2 get_mouse_direction(); // Vector normalizado hacia donde se mueve el cursor
     static Vector2 get_mouse_scroll();
 
-    // Detección de Arrastre (Drag)
+    // Deteccion de Arrastre (Drag)
     static bool is_mouse_dragging(MouseButton p_button = MouseButton::Left);
     static Vector2 get_mouse_drag_origin(MouseButton p_button = MouseButton::Left);
     static Vector2 get_mouse_drag_delta(MouseButton p_button = MouseButton::Left);
@@ -45,6 +45,10 @@ public:
     static void on_mouse_button_event(int p_button, int p_action);
     static void on_mouse_moved_event(double p_xpos, double p_ypos);
     static void on_mouse_scrolled_event(double p_xoffset, double p_yoffset);
+
+    // Esperar y escribir textos
+    static const std::string& get_text_input();
+    static void on_char_event(uint32_t p_codepoint);
 
 private:
     static std::array<bool, KEY_COUNT> current_keys;
@@ -60,5 +64,7 @@ private:
     static Vector2 previous_mouse_position;
     static Vector2 mouse_scroll_offset;
 
-    static constexpr float DRAG_THRESHOLD = 3.0f; // Píxeles mínimos para considerarlo arrastre
+    static std::string text_input_buffer;
+
+    static constexpr float DRAG_THRESHOLD = 3.0f; // Píxeles minimos para considerarlo arrastre
 };

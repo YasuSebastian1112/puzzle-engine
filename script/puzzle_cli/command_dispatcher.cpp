@@ -8,6 +8,7 @@
 #include "command_dispatcher.h"
 #include "classes/node.h"
 #include "engine_console.h"
+#include "core/class_db.h"
 #include <iostream>
 
 void CommandDispatcher::register_command(const std::string& name, CommandCallback callback) {
@@ -113,11 +114,13 @@ void CommandDispatcher::execute(const std::string& line) {
                   << "  \033[38;2;74;222;40m/clear\033[0m             - Limpia la pantalla preservando el historial en memoria.\n"
                   << "  \033[38;2;74;222;40m/clearall\033[0m          - Limpia la pantalla y vacia todo el historial.\n"
                   << "  \033[38;2;74;222;40m/tree\033[0m              - Imprime el arbol jerarquico de nodos activos.\n"
+                  << "  \033[38;2;74;222;40m/props\033[0m [nodo|clase] - Lista propiedades de un nodo ($Nodo) o clase.\n"
                   << "  \033[38;2;74;222;40m/history\033[0m           - Muestra todos los comandos ejecutados.\n\n"
                   << "\033[38;2;250;197;28mInspeccion y Asignacion de Nodos ($):\033[0m\n"
                   << "  \033[38;2;40;105;218m$[Ruta/Al/Nodo]\033[0m                       - Valida si el nodo existe.\n"
                   << "  \033[38;2;40;105;218m$[Ruta/Al/Nodo] [propiedad]\033[0m           - Obtiene el valor (getter).\n"
                   << "  \033[38;2;40;105;218m$[Ruta/Al/Nodo] [propiedad] [valores...]\033[0m - Modifica la propiedad (setter).\n";
+                  
         return;
     }
 
@@ -133,6 +136,11 @@ void CommandDispatcher::execute(const std::string& line) {
         }
         std::cout << "\033[38;2;250;197;28mScene Tree:\033[0m\n";
         print_tree_recursive(scene_root, "", true);
+        return;
+    }
+
+    if (tokens[0] == "/props") {
+        handle_props_command(tokens);
         return;
     }
 
@@ -153,4 +161,70 @@ void CommandDispatcher::execute(const std::string& line) {
     }
 
     std::cout << "\033[38;2;245;70;70mComando desconocido: '" << tokens[0] << "'. Escribe /help para ver la lista.\033[0m\n";
+}
+
+void CommandDispatcher::handle_props_command(const std::vector<std::string>& tokens) {
+    if (tokens.size() < 2) {
+        std::cout << "\033[38;2;245;130;32mUso:\033[0m /props $[Ruta/Al/Nodo]  o  /props [NombreClase]\n";
+        return;
+    }
+
+    const std::string& arg = tokens[1];
+    const auto& db = ClassDB::get_singleton();
+
+    // Modo 1: Inspección de instancia de nodo ($NombreNodo) con valores en vivo
+    if (arg[0] == '$') {
+        if (!scene_root) {
+            std::cout << "\033[38;2;245;70;70m[puzzle_cli] Error: No hay nodo raiz asignado en la escena.\033[0m\n";
+            return;
+        }
+
+        std::string path = arg.substr(1);
+        Node* target = scene_root->get_node(path.c_str());
+        if (!target) {
+            std::cout << "\033[38;2;245;70;70m[puzzle_cli] Error: Nodo no encontrado en '" << path << "'.\033[0m\n";
+            return;
+        }
+
+        std::string class_name = target->get_class_name();
+        auto groups = db.get_property_list(class_name);
+
+        std::cout << "\033[38;2;250;197;28mPropiedades de " << target->get_name().c_str()
+                  << " \033[38;2;90;95;115m[" << class_name << "]\033[0m:\n";
+
+        if (groups.empty()) {
+            std::cout << "  \033[38;2;110;115;135m(Sin propiedades registradas)\033[0m\n";
+            return;
+        }
+
+        for (const auto& [cls, props] : groups) {
+            std::cout << "  \033[38;2;40;105;218m[" << cls << "]\033[0m\n";
+            for (const auto& prop : props) {
+                std::string val = target->get(prop);
+                std::cout << "    \033[38;2;230;235;245m" << prop
+                          << "\033[38;2;110;115;135m = \033[38;2;74;222;40m" << val << "\033[0m\n";
+            }
+        }
+        return;
+    }
+
+    if (!db.get_class_info(arg)) {
+        std::cout << "\033[38;2;245;70;70m[puzzle_cli] Error: La clase '" << arg << "' no esta registrada en ClassDB.\033[0m\n";
+        return;
+    }
+
+    auto groups = db.get_property_list(arg);
+    std::cout << "\033[38;2;250;197;28mPropiedades de clase [" << arg << "]:\033[0m\n";
+
+    if (groups.empty()) {
+        std::cout << "  \033[38;2;110;115;135m(Sin propiedades registradas)\033[0m\n";
+        return;
+    }
+
+    for (const auto& [cls, props] : groups) {
+        std::cout << "  \033[38;2;40;105;218m[" << cls << "]\033[0m\n";
+        for (const auto& prop : props) {
+            std::cout << "    \033[38;2;230;235;245m- " << prop << "\033[0m\n";
+        }
+    }
 }

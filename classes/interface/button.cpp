@@ -53,31 +53,43 @@ Vector2 Button::get_minimum_size() const {
 }
 
 void Button::_process(float p_delta) {
-    (void)p_delta;
+    Interface::_process(p_delta);
 
     if (disabled || !is_visible_in_tree()) {
+        if (is_pressed) {
+            is_pressed = false;
+            emit_signal("button_up");
+        }
         current_draw_mode = DrawMode::Disabled;
         return;
     }
 
-    Vector2 mouse_pos = Input::get_mouse_position();
-    is_hovered = has_point(mouse_pos);
+    is_hovered = is_mouse_hovered();
 
     if (is_hovered) {
-        if (Input::is_mouse_button_pressed(MouseButton::Left)) {
-            current_draw_mode = DrawMode::Pressed;
+        if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
             is_pressed = true;
-        } else {
-            if (is_pressed && Input::is_mouse_button_just_released(MouseButton::Left)) {
-                if (on_pressed_callback) {
-                    on_pressed_callback();
-                }
+            current_draw_mode = DrawMode::Pressed;
+            emit_signal("button_down");
+        } else if (is_pressed && Input::is_mouse_button_pressed(MouseButton::Left)) {
+            current_draw_mode = DrawMode::Pressed;
+        } else if (is_pressed && Input::is_mouse_button_just_released(MouseButton::Left)) {
+            is_pressed = false;
+            current_draw_mode = DrawMode::Hover;
+            emit_signal("button_up");
+            emit_signal("pressed");
+            if (on_pressed_callback) {
+                on_pressed_callback();
             }
+        } else {
             is_pressed = false;
             current_draw_mode = DrawMode::Hover;
         }
     } else {
-        is_pressed = false;
+        if (is_pressed && !Input::is_mouse_button_pressed(MouseButton::Left)) {
+            is_pressed = false;
+            emit_signal("button_up");
+        }
         current_draw_mode = DrawMode::Normal;
     }
 }
@@ -96,11 +108,11 @@ void Button::_draw(RenderingGeometry* p_geometry) {
         default: break;
     }
 
-    // 1. Fondo y borde del botón
+    // Fondo y borde del boton
     p_geometry->draw_rect(rect, active_bg * mod, true);
     p_geometry->draw_rect(rect, color_border * mod, false, 1.0f);
 
-    // 2. Texto centrado dentro del rectángulo
+    // Texto centrado dentro del rectangulo
     if (!text.empty()) {
         _ensure_default_font();
         if (font.is_valid()) {
@@ -124,7 +136,9 @@ void Button::_draw(RenderingGeometry* p_geometry) {
 void Button::_bind_methods() {
     ClassDB::add_property("text", &Button::set_text, &Button::get_text);
     ClassDB::add_property("disabled", &Button::set_disabled, &Button::is_disabled);
-
     ClassDB::add_property("font", &Button::set_font, &Button::get_font);
 
+    ClassDB::add_signal<Button>("pressed");
+    ClassDB::add_signal<Button>("button_down");
+    ClassDB::add_signal<Button>("button_up");
 }

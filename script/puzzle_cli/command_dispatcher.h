@@ -36,5 +36,6 @@ private:
 
     std::vector<std::string> tokenize(const std::string& line) const;
     void handle_node_command(const std::vector<std::string>& tokens);
+    void handle_props_command(const std::vector<std::string>& tokens);
     void print_tree_recursive(const Node* node, const std::string& prefix, bool is_last) const;
 };

@@ -42,9 +42,16 @@ public:                                                                         
 
 class Object {
 public:
+
+
     using ObjectID = uint64_t;
     using SignalCallback = std::function<void(const std::vector<Variant>&)>;
 
+    struct SignalConnection {
+        SignalCallback callback;
+        Object* target = nullptr;
+        std::string method_name;
+    };
     // RTTI BÁSICO DE LA RAÍZ
     virtual const char* get_class_name() const { return "Object"; }
     virtual bool is_class(std::string_view p_name) const { return p_name == "Object"; }
@@ -83,7 +90,11 @@ public:
     std::string get(const std::string& p_property) const;
 
     // SISTEMA DE SEÑALES / EVENTOS (Observer Pattern)
+    void add_user_signal(const std::string& p_signal);
+    bool has_signal(const std::string& p_signal) const;
     void connect(const std::string& p_signal, const SignalCallback& p_callback);
+    void connect(const std::string& p_signal, Object* p_target, const std::string& p_method);
+    void disconnect(const std::string& p_signal, Object* p_target, const std::string& p_method);
     void emit_signal(const std::string& p_signal, const std::vector<Variant>& p_args = {});
     void disconnect_all(const std::string& p_signal);
 
@@ -107,7 +118,7 @@ public:
     Object& operator=(Object&&) noexcept = default;
 
 private:
-    using SignalMap = std::unordered_map<std::string, std::vector<SignalCallback>>;
+    using SignalMap = std::unordered_map<std::string, std::vector<SignalConnection>>;
     using MetaMap   = std::unordered_map<std::string, Variant>;
 
     ObjectID instance_id;

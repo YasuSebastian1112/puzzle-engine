@@ -26,7 +26,7 @@ public:
         float tex_index = 0.0f; // 0.0 = textura blanca por defecto, 1..15 = texturas activas
     };
 
-    static constexpr size_t MAX_BATCH_VERTICES = 8192;
+    static constexpr size_t MAX_BATCH_VERTICES = 4096;
     static constexpr size_t MAX_BATCH_INDICES  = MAX_BATCH_VERTICES * 3;
     static constexpr size_t MAX_TEXTURE_SLOTS  = 16;
 

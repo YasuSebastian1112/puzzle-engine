@@ -53,6 +53,7 @@ public:
         const Color& p_color = Color(1.0f, 1.0f, 1.0f, 1.0f)
     ) const;
 
+    
     // Destrucción explícita del recurso en GPU
     void release();
 
@@ -66,6 +67,8 @@ public:
     void set_id(uint32_t p_id);
     void set_size(const Size2i& p_size);
     void set_native_handle(uint32_t p_texture_id, uint32_t p_width, uint32_t p_height);
+
+    bool create_from_rgba8(int p_width, int p_height, const uint8_t* p_pixels, bool p_filter_linear = true);
 
 private:
     uint32_t m_texture_id = 0;

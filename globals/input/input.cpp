@@ -23,11 +23,16 @@ Vector2 Input::mouse_position = Vector2(0.0f, 0.0f);
 Vector2 Input::previous_mouse_position = Vector2(0.0f, 0.0f);
 Vector2 Input::mouse_scroll_offset = Vector2(0.0f, 0.0f);
 
+std::string Input::text_input_buffer = "";
+
 void Input::update() {
     previous_keys = current_keys;
     previous_mouse_buttons = current_mouse_buttons;
     previous_mouse_position = mouse_position;
     mouse_scroll_offset = Vector2(0.0f, 0.0f);
+
+    text_input_buffer.clear();
+
 }
 
 bool Input::is_key_pressed(Key p_key) {
@@ -122,4 +127,14 @@ void Input::on_mouse_moved_event(double p_xpos, double p_ypos) {
 
 void Input::on_mouse_scrolled_event(double p_xoffset, double p_yoffset) {
     mouse_scroll_offset = Vector2(static_cast<float>(p_xoffset), static_cast<float>(p_yoffset));
+}
+
+const std::string& Input::get_text_input() {
+    return text_input_buffer;
+}
+
+void Input::on_char_event(uint32_t p_codepoint) {
+    if (p_codepoint >= 32 && p_codepoint < 127) {
+        text_input_buffer += static_cast<char>(p_codepoint);
+    }
 }

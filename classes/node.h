@@ -38,7 +38,7 @@ public:
 
     // Gestión del nodo
     const String& get_name() const { return name; }
-    void set_name(const String& new_name) { name = new_name; }
+    void set_name(const String& new_name);
     String get_path() const;
 
     // Ejecución interna

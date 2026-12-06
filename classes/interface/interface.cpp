@@ -7,6 +7,7 @@
 
 #include "classes/interface/interface.h"
 #include "core/class_db.h"
+#include "globals/input/input.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
 
@@ -25,6 +26,7 @@ void Interface::set_size(const Vector2& p_size) {
     if (size != p_size) {
         size = p_size;
         queue_redraw();
+        emit_signal("resized");
     }
 }
 
@@ -51,6 +53,7 @@ void Interface::set_visible(bool p_visible) {
     if (visible != p_visible) {
         visible = p_visible;
         queue_redraw();
+        emit_signal("visibility_changed");
     }
 }
 
@@ -70,6 +73,20 @@ Color Interface::get_global_modulate() const {
     return parent_ui ? (parent_ui->get_global_modulate() * modulate) : modulate;
 }
 
+void Interface::grab_focus() {
+    if (focus_mode == FocusMode::None || focused) return;
+    focused = true;
+    queue_redraw();
+    emit_signal("focus_entered");
+}
+
+void Interface::release_focus() {
+    if (!focused) return;
+    focused = false;
+    queue_redraw();
+    emit_signal("focus_exited");
+}
+
 Rect2 Interface::get_global_rect() const {
     Vector2 min_sz = get_minimum_size();
     Vector2 final_size(
@@ -85,7 +102,7 @@ Rect2 Interface::get_global_rect() const {
     Rect2 parent_rect = parent_ui->get_global_rect();
     Vector2 global_pos = parent_rect.position;
 
-    // Eje horizontal: estiramiento si anchor_right > anchor_left, o alineación por ancla
+    // Eje horizontal: estiramiento si anchor_right > anchor_left, o alineacion por ancla
     if (anchor_right > anchor_left) {
         global_pos.x += parent_rect.size.x * anchor_left + position.x;
         final_size.x = parent_rect.size.x * (anchor_right - anchor_left) - (position.x * 2.0f);
@@ -94,7 +111,7 @@ Rect2 Interface::get_global_rect() const {
         global_pos.x += (parent_rect.size.x - final_size.x) * anchor_left + position.x;
     }
 
-    // Eje vertical: estiramiento si anchor_bottom > anchor_top, o alineación por ancla
+    // Eje vertical: estiramiento si anchor_bottom > anchor_top, o alineacion por ancla
     if (anchor_bottom > anchor_top) {
         global_pos.y += parent_rect.size.y * anchor_top + position.y;
         final_size.y = parent_rect.size.y * (anchor_bottom - anchor_top) - (position.y * 2.0f);
@@ -147,10 +164,32 @@ void Interface::set_anchors_preset(LayoutPreset p_preset) {
     queue_redraw();
 }
 
+void Interface::_process(float p_delta) {
+    (void)p_delta;
+
+    if (!is_visible_in_tree()) {
+        if (mouse_hovered) {
+            mouse_hovered = false;
+            emit_signal("mouse_exited");
+        }
+        return;
+    }
+
+    bool now_hovered = has_point(Input::get_mouse_position());
+    if (now_hovered && !mouse_hovered) {
+        mouse_hovered = true;
+        emit_signal("mouse_entered");
+    } else if (!now_hovered && mouse_hovered) {
+        mouse_hovered = false;
+        emit_signal("mouse_exited");
+    }
+}
+
 void Interface::propagate_draw(RenderingGeometry* p_geometry) {
     if (!is_visible_in_tree() || !p_geometry) return;
 
     _draw(p_geometry);
+    emit_signal("draw");
 
     for (size_t i = 0; i < get_child_count(); ++i) {
         Interface* child_ui = Object::cast_to<Interface>(get_child(i));
@@ -168,4 +207,12 @@ void Interface::_bind_methods() {
     ClassDB::add_property("pivot_offset", &Interface::set_pivot_offset, &Interface::get_pivot_offset);
     ClassDB::add_property("visible", &Interface::set_visible, &Interface::is_visible);
     ClassDB::add_property("modulate", &Interface::set_modulate, &Interface::get_modulate);
+
+    ClassDB::add_signal<Interface>("resized");
+    ClassDB::add_signal<Interface>("visibility_changed");
+    ClassDB::add_signal<Interface>("mouse_entered");
+    ClassDB::add_signal<Interface>("mouse_exited");
+    ClassDB::add_signal<Interface>("focus_entered");
+    ClassDB::add_signal<Interface>("focus_exited");
+    ClassDB::add_signal<Interface>("draw");
 }

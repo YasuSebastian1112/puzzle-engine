@@ -13,6 +13,14 @@
 // -----------------------------------------------------------------------------
 // GESTIÓN DEL ÁRBOL
 // -----------------------------------------------------------------------------
+
+void Node::set_name(const String& new_name) {
+    if (name != new_name) {
+        name = new_name;
+        emit_signal("renamed");
+    }
+}
+
 void Node::add_child(Node* child) {
     if (!child || child == this) return;
 
@@ -24,6 +32,8 @@ void Node::add_child(Node* child) {
     children.push_back(child);
 
     child->_enter_tree();
+    child->emit_signal("tree_entered");
+    emit_signal("child_entered_tree");
 
     if (is_ready && !child->is_ready) {
         child->propagate_ready();
@@ -35,17 +45,12 @@ void Node::remove_child(Node* child) {
 
     auto it = std::find(children.begin(), children.end(), child);
     if (it != children.end()) {
+        emit_signal("child_exiting_tree");
+        child->emit_signal("tree_exiting");
         child->_exit_tree();
         child->parent = nullptr;
         children.erase(it);
     }
-}
-
-Node* Node::get_child(size_t index) const {
-    if (index < children.size()) {
-        return children[index];
-    }
-    return nullptr;
 }
 
 Node* Node::find_child(const String& child_name) const {
@@ -101,6 +106,7 @@ String Node::get_path() const {
 // -----------------------------------------------------------------------------
 // PROPAGACIÓN DEL CICLO DE VIDA
 // -----------------------------------------------------------------------------
+
 void Node::propagate_ready() {
     for (Node* child : children) {
         if (!child->is_ready) {
@@ -111,6 +117,7 @@ void Node::propagate_ready() {
     if (!is_ready) {
         is_ready = true;
         _ready();
+        emit_signal("ready");
     }
 }
 
@@ -148,5 +155,12 @@ SceneTree* Node::get_tree() const {
 
 
 void Node::_bind_methods() {
-    ClassDB::add_property("name", &Node::set_name, &Node::get_name);   
+    ClassDB::add_property("name", &Node::set_name, &Node::get_name);
+
+    ClassDB::add_signal<Node>("ready");
+    ClassDB::add_signal<Node>("tree_entered");
+    ClassDB::add_signal<Node>("tree_exiting");
+    ClassDB::add_signal<Node>("child_entered_tree");
+    ClassDB::add_signal<Node>("child_exiting_tree");
+    ClassDB::add_signal<Node>("renamed");
 }

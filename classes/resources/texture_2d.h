@@ -31,6 +31,10 @@ public:
         return m_texture.load_from_memory(p_buffer, p_size, p_filter_linear);
     }
 
+    bool create_from_rgba8(int p_width, int p_height, const uint8_t* p_pixels, bool p_filter_linear = true) {
+        return m_texture.create_from_rgba8(p_width, p_height, p_pixels, p_filter_linear);
+    }
+
     virtual int get_width() const override { return static_cast<int>(m_texture.get_width()); }
     virtual int get_height() const override { return static_cast<int>(m_texture.get_height()); }
     virtual uint32_t get_rid() const override { return m_texture.get_id(); }

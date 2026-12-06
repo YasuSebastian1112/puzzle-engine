@@ -1,0 +1,70 @@
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
+// Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
+// All rights reserved.
+// ========================================================================= //
+
+#pragma once
+
+#include "classes/resources/texture_2d.h"
+#include "classes/ref_counted.h"
+#include "core/class_db.h"
+
+class AtlasTexture : public Texture {
+    CLASS_TYPE(AtlasTexture, Texture);
+
+private:
+    Ref<Texture2D> atlas;
+    Rect2 region = Rect2(0.0f, 0.0f, 0.0f, 0.0f);
+    Rect2 margin = Rect2(0.0f, 0.0f, 0.0f, 0.0f);
+
+public:
+    AtlasTexture() = default;
+    virtual ~AtlasTexture() override = default;
+
+    void set_atlas(const Ref<Texture2D>& p_atlas) { atlas = p_atlas; }
+    Ref<Texture2D> get_atlas() const { return atlas; }
+
+    void set_region(const Rect2& p_region) { region = p_region; }
+    Rect2 get_region() const { return region; }
+
+    void set_margin(const Rect2& p_margin) { margin = p_margin; }
+    Rect2 get_margin() const { return margin; }
+
+    // Devuelve las coordenadas UV normalizadas [0..1] para el batcher
+    Rect2 get_uv_rect() const {
+        if (!atlas.is_valid() || !atlas->is_valid()) return Rect2(0.0f, 0.0f, 1.0f, 1.0f);
+        float w = static_cast<float>(atlas->get_width());
+        float h = static_cast<float>(atlas->get_height());
+        if (w <= 0.0f || h <= 0.0f) return Rect2(0.0f, 0.0f, 1.0f, 1.0f);
+
+        float rw = (region.size.x > 0.0f) ? region.size.x : w;
+        float rh = (region.size.y > 0.0f) ? region.size.y : h;
+        return Rect2(region.position.x / w, region.position.y / h, rw / w, rh / h);
+    }
+
+    virtual int get_width() const override {
+        if (region.size.x > 0.0f) return static_cast<int>(region.size.x);
+        return atlas.is_valid() ? atlas->get_width() : 0;
+    }
+
+    virtual int get_height() const override {
+        if (region.size.y > 0.0f) return static_cast<int>(region.size.y);
+        return atlas.is_valid() ? atlas->get_height() : 0;
+    }
+
+    virtual uint32_t get_rid() const override {
+        return atlas.is_valid() ? atlas->get_rid() : 0;
+    }
+
+    virtual bool is_valid() const override {
+        return atlas.is_valid() && atlas->is_valid();
+    }
+};
+
+inline void AtlasTexture::_bind_methods() {
+    ClassDB::add_property("atlas", &AtlasTexture::set_atlas, &AtlasTexture::get_atlas);
+    ClassDB::add_property("region", &AtlasTexture::set_region, &AtlasTexture::get_region);
+    ClassDB::add_property("margin", &AtlasTexture::set_margin, &AtlasTexture::get_margin);
+}

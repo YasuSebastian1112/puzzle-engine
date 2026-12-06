@@ -32,6 +32,21 @@ public:
     Color get_global_modulate() const;
 
     // -------------------------------------------------------------------------
+    // ZONA EDITABLE 
+    // -------------------------------------------------------------------------
+    void set_editable_rect(const Rect2& p_rect) { editable_rect = p_rect; }
+    virtual Rect2 get_editable_rect() const { return editable_rect; }
+
+    void set_mouse_pickable(bool p_enabled) { mouse_pickable = p_enabled; }
+    bool is_mouse_pickable() const { return mouse_pickable; }
+    bool is_mouse_hovered() const { return mouse_hovered; }
+
+    // Evalúa si un punto global (ej. el mouse) cae dentro de la zona editable transformada
+    virtual bool has_point(const Vector2& p_global_point) const;
+
+    virtual void _process(float p_delta) override;
+
+    // -------------------------------------------------------------------------
     // INTERFAZ DE TRANSFORMADA (Ahora puramente 2D afín)
     // -------------------------------------------------------------------------
     virtual Transform2D get_transform() const = 0;
@@ -51,4 +66,8 @@ protected:
     int z_index = 0;
     Color modulate = Color(1.0f, 1.0f, 1.0f, 1.0f);
     bool redraw_requested = true;
+
+    Rect2 editable_rect = Rect2(-16.0f, -16.0f, 32.0f, 32.0f);
+    bool mouse_pickable = true;
+    bool mouse_hovered = false;
 };

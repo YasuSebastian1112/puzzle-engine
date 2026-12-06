@@ -55,7 +55,7 @@ private:
     DrawMode current_draw_mode = DrawMode::Normal;
     std::function<void()> on_pressed_callback;
 
-    // Paleta de estados del botón
+    // Paleta de estados del boton
     Color color_normal   = Color(0.18f, 0.20f, 0.25f, 1.0f);
     Color color_hover    = Color(0.24f, 0.28f, 0.35f, 1.0f);
     Color color_pressed  = Color(0.12f, 0.50f, 0.85f, 1.0f);
