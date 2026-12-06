@@ -11,6 +11,8 @@
 #include "classes/ref_counted.h"
 #include "globals/rendering_global/text/rendering_text.h"
 #include "classes/resources/font_resource.h"
+#include "classes/resources/texture_2d.h"
+#include "classes/resources/style_box.h"
 #include <functional>
 
 class Button : public Interface {
@@ -30,12 +32,29 @@ public:
     void set_font(const Ref<FontResource>& p_font);
     Ref<FontResource> get_font() const { return font; }
 
+    void set_texture(const Ref<Texture2D>& p_texture);
+    Ref<Texture2D> get_texture() const { return texture; }
+
     void set_disabled(bool p_disabled);
     bool is_disabled() const { return disabled; }
 
+    void set_style_normal(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_normal() const { return style_normal; }
+
+    void set_style_hover(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_hover() const { return style_hover; }
+
+    void set_style_pressed(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_pressed() const { return style_pressed; }
+
+    void set_style_disabled(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_disabled() const { return style_disabled; }
+
+    void set_style_focus(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_focus() const { return style_focus; }
+
     DrawMode get_draw_mode() const { return current_draw_mode; }
 
-    // Callbacks estilo señal
     void set_on_pressed(std::function<void()> p_callback) { on_pressed_callback = std::move(p_callback); }
 
     virtual Vector2 get_minimum_size() const override;
@@ -48,6 +67,14 @@ public:
 private:
     String text = "Button";
     Ref<FontResource> font;
+    Ref<Texture2D> texture;
+
+    Ref<StyleBox> style_normal;
+    Ref<StyleBox> style_hover;
+    Ref<StyleBox> style_pressed;
+    Ref<StyleBox> style_disabled;
+    Ref<StyleBox> style_focus;
+
     bool disabled = false;
     bool is_hovered = false;
     bool is_pressed = false;
@@ -55,13 +82,8 @@ private:
     DrawMode current_draw_mode = DrawMode::Normal;
     std::function<void()> on_pressed_callback;
 
-    // Paleta de estados del boton
-    Color color_normal   = Color(0.18f, 0.20f, 0.25f, 1.0f);
-    Color color_hover    = Color(0.24f, 0.28f, 0.35f, 1.0f);
-    Color color_pressed  = Color(0.12f, 0.50f, 0.85f, 1.0f);
-    Color color_disabled = Color(0.12f, 0.12f, 0.15f, 0.6f);
-    Color color_border   = Color(0.32f, 0.36f, 0.44f, 1.0f);
-    Color color_text     = Color(0.95f, 0.95f, 0.98f, 1.0f);
+    Color color_text = Color(0.95f, 0.95f, 0.98f, 1.0f);
 
     void _ensure_default_font() const;
+    void _ensure_default_styles() const;
 };

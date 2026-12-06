@@ -10,6 +10,8 @@
 #include "classes/interface/interface.h"
 #include "classes/ref_counted.h"
 #include "classes/resources/font_resource.h"
+#include "classes/resources/texture_2d.h"
+#include "classes/resources/style_box.h"
 #include <string>
 
 class LineEdit : public Interface {
@@ -28,6 +30,9 @@ public:
     void set_font(const Ref<FontResource>& p_font);
     Ref<FontResource> get_font() const { return font; }
 
+    void set_texture(const Ref<Texture2D>& p_texture);
+    Ref<Texture2D> get_texture() const { return texture; }
+
     void set_editable(bool p_editable);
     bool is_editable() const { return editable; }
 
@@ -40,6 +45,16 @@ public:
     void set_caret_column(size_t p_col);
     size_t get_caret_column() const { return caret_column; }
 
+    // StyleBoxes por estado (estilo Godot)
+    void set_style_normal(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_normal() const { return style_normal; }
+
+    void set_style_focus(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_focus() const { return style_focus; }
+
+    void set_style_read_only(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_read_only() const { return style_read_only; }
+
     void clear();
 
     virtual Vector2 get_minimum_size() const override;
@@ -50,6 +65,11 @@ private:
     String text = "";
     String placeholder_text = "";
     Ref<FontResource> font;
+    Ref<Texture2D> texture;
+
+    Ref<StyleBox> style_normal;
+    Ref<StyleBox> style_focus;
+    Ref<StyleBox> style_read_only;
 
     bool editable = true;
     bool secret = false;
@@ -59,13 +79,11 @@ private:
     float caret_blink_timer = 0.0f;
     bool caret_visible = true;
 
-    Color color_bg            = Color(0.10f, 0.11f, 0.14f, 1.0f);
-    Color color_border        = Color(0.28f, 0.31f, 0.38f, 1.0f);
-    Color color_border_focus  = Color(0.20f, 0.58f, 0.92f, 1.0f);
-    Color color_text          = Color(0.95f, 0.96f, 0.98f, 1.0f);
-    Color color_placeholder   = Color(0.50f, 0.53f, 0.60f, 0.85f);
-    Color color_caret         = Color(0.95f, 0.96f, 0.98f, 1.0f);
+    Color color_text        = Color(0.95f, 0.96f, 0.98f, 1.0f);
+    Color color_placeholder = Color(0.50f, 0.53f, 0.60f, 0.85f);
+    Color color_caret       = Color(0.95f, 0.96f, 0.98f, 1.0f);
 
     void _ensure_default_font() const;
+    void _ensure_default_styles() const;
     std::string _get_display_string() const;
 };

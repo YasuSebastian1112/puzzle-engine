@@ -39,6 +39,8 @@
 #include "classes/interface/center_container.h"
 #include "classes/interface/margin_container.h"
 #include "classes/interface/line_edit.h"
+#include "classes/interface/panel.h"
+#include "classes/interface/panel_container.h"
 
 void register_core_classes() {
     // Raíz y base
@@ -80,4 +82,6 @@ void register_core_classes() {
     ClassDB::register_class<CenterContainer>();
     ClassDB::register_class<MarginContainer>();
     ClassDB::register_class<LineEdit>();
+    ClassDB::register_class<Panel>();
+    ClassDB::register_class<PanelContainer>();
 }

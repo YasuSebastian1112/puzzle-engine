@@ -12,6 +12,15 @@
 #include <algorithm>
 #include <cmath>
 
+static Ref<StyleBox> make_line_edit_style(const Color& p_bg, const Color& p_border, float p_border_w = 1.0f, bool p_draw_center = true) {
+    StyleBoxFlat* sb = new StyleBoxFlat();
+    sb->set_bg_color(p_bg);
+    sb->set_border_color(p_border);
+    sb->set_border_width(p_border_w);
+    sb->set_draw_center(p_draw_center);
+    return Ref<StyleBox>(sb);
+}
+
 LineEdit::LineEdit(const String& p_name) : Interface(p_name) {
     set_size(Vector2(180.0f, 32.0f));
     set_focus_mode(FocusMode::Click);
@@ -20,6 +29,19 @@ LineEdit::LineEdit(const String& p_name) : Interface(p_name) {
 void LineEdit::_ensure_default_font() const {
     if (!font.is_valid()) {
         const_cast<LineEdit*>(this)->font = FontResource::get_default_font(16);
+    }
+}
+
+void LineEdit::_ensure_default_styles() const {
+    LineEdit* self = const_cast<LineEdit*>(this);
+    if (!self->style_normal.is_valid()) {
+        self->style_normal = make_line_edit_style(Color(0.10f, 0.11f, 0.14f, 1.0f), Color(0.28f, 0.31f, 0.38f, 1.0f), 1.0f);
+    }
+    if (!self->style_focus.is_valid()) {
+        self->style_focus = make_line_edit_style(Color(0.0f, 0.0f, 0.0f, 0.0f), Color(0.20f, 0.58f, 0.92f, 1.0f), 2.0f, false);
+    }
+    if (!self->style_read_only.is_valid()) {
+        self->style_read_only = make_line_edit_style(Color(0.08f, 0.09f, 0.11f, 0.75f), Color(0.20f, 0.22f, 0.26f, 0.65f), 1.0f);
     }
 }
 
@@ -60,6 +82,13 @@ void LineEdit::set_font(const Ref<FontResource>& p_font) {
     }
 }
 
+void LineEdit::set_texture(const Ref<Texture2D>& p_texture) {
+    if (texture != p_texture) {
+        texture = p_texture;
+        queue_redraw();
+    }
+}
+
 void LineEdit::set_editable(bool p_editable) {
     if (editable != p_editable) {
         editable = p_editable;
@@ -89,6 +118,10 @@ void LineEdit::set_caret_column(size_t p_col) {
     caret_visible = true;
     queue_redraw();
 }
+
+void LineEdit::set_style_normal(const Ref<StyleBox>& p_style)    { style_normal = p_style;    queue_redraw(); }
+void LineEdit::set_style_focus(const Ref<StyleBox>& p_style)     { style_focus = p_style;     queue_redraw(); }
+void LineEdit::set_style_read_only(const Ref<StyleBox>& p_style) { style_read_only = p_style; queue_redraw(); }
 
 void LineEdit::clear() {
     set_text("");
@@ -145,7 +178,7 @@ void LineEdit::_process(float p_delta) {
         }
     }
 
-    // Teclas de edicion (ajusta los nombres de Key si tu key_codes.h usa prefijo)
+    // Teclas de edicion
     if (Input::is_key_just_pressed(Key::Backspace) && caret_column > 0) {
         current.erase(caret_column - 1, 1);
         caret_column--;
@@ -192,10 +225,32 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
 
-    // 1. Fondo y borde
-    p_geometry->draw_rect(rect, color_bg * mod, true);
-    Color border = has_focus() ? color_border_focus : color_border;
-    p_geometry->draw_rect(rect, border * mod, false, 1.0f);
+    //  textura directa o StyleBox segun estado
+    if (texture.is_valid() && texture->is_valid()) {
+        Color tint = editable ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(0.65f, 0.65f, 0.65f, 0.8f);
+
+        Vector2 v0(rect.position.x,               rect.position.y);
+        Vector2 v1(rect.position.x + rect.size.x, rect.position.y);
+        Vector2 v2(rect.position.x + rect.size.x, rect.position.y + rect.size.y);
+        Vector2 v3(rect.position.x,               rect.position.y + rect.size.y);
+
+        p_geometry->push_quad(
+            v0, v1, v2, v3,
+            Vector2(0.0f, 0.0f), Vector2(1.0f, 0.0f), Vector2(1.0f, 1.0f), Vector2(0.0f, 1.0f),
+            tint * mod,
+            texture->get_rid()
+        );
+    } else {
+        _ensure_default_styles();
+        Ref<StyleBox> active_style = editable ? style_normal : style_read_only;
+        if (active_style.is_valid()) {
+            active_style->draw(p_geometry, rect, mod);
+        }
+
+        if (has_focus() && editable && style_focus.is_valid()) {
+            style_focus->draw(p_geometry, rect, mod);
+        }
+    }
 
     if (!font.is_valid()) return;
 
@@ -207,14 +262,17 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
         std::floor(rect.position.y + (rect.size.y - line_h) * 0.5f)
     );
 
-    // 2. Texto o placeholder
+    // Texto o placeholder
     if (!display.empty()) {
-        font->draw_text(p_geometry, text_pos, display.c_str(), color_text * mod);
+        Color active_text = editable
+            ? color_text
+            : Color(color_text.r, color_text.g, color_text.b, color_text.a * 0.55f);
+        font->draw_text(p_geometry, text_pos, display.c_str(), active_text * mod);
     } else if (!placeholder_text.empty()) {
         font->draw_text(p_geometry, text_pos, placeholder_text, color_placeholder * mod);
     }
 
-    // 3. Cursor (caret)
+    // Cursor (caret)
     if (has_focus() && editable && caret_visible) {
         std::string prefix = display.substr(0, std::min(caret_column, display.size()));
         float caret_x = text_pos.x + (prefix.empty() ? 0.0f : font->get_string_size(prefix.c_str()).x);
@@ -230,6 +288,11 @@ void LineEdit::_bind_methods() {
     ClassDB::add_property("secret", &LineEdit::set_secret, &LineEdit::is_secret);
     ClassDB::add_property("max_length", &LineEdit::set_max_length, &LineEdit::get_max_length);
     ClassDB::add_property("font", &LineEdit::set_font, &LineEdit::get_font);
+    ClassDB::add_property("texture", &LineEdit::set_texture, &LineEdit::get_texture);
+
+    ClassDB::add_property("style_normal", &LineEdit::set_style_normal, &LineEdit::get_style_normal);
+    ClassDB::add_property("style_focus", &LineEdit::set_style_focus, &LineEdit::get_style_focus);
+    ClassDB::add_property("style_read_only", &LineEdit::set_style_read_only, &LineEdit::get_style_read_only);
 
     ClassDB::add_signal<LineEdit>("text_changed");
     ClassDB::add_signal<LineEdit>("text_submitted");
