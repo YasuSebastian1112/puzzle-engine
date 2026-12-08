@@ -22,7 +22,7 @@ namespace EditorTheme {
     inline const Color BORDER_MUTED = Color(0.353f, 0.482f, 0.541f, 1.0f); // #5A7B8A (Bordes / textos secundarios)
     inline const Color ACCENT_MID   = Color(0.455f, 0.627f, 0.702f, 1.0f); // #74A0B3 (Hover / acentos medios)
     inline const Color ACCENT_LIGHT = Color(0.545f, 0.749f, 0.839f, 1.0f); // #8BBFD6 (Acento principal / focus)
-    inline const Color TEXT_MAIN    = Color(0.920f, 0.955f, 0.975f, 1.0f); // Texto claro legible
+    inline const Color TEXT_MAIN    = Color(0.920f, 0.955f, 0.975f, 1.0f); // Texto 
 
     inline Ref<StyleBox> make_flat(
         const Color& p_bg,

@@ -223,6 +223,10 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             Input::on_key_event(key, action);
         });
 
+        glfwSetCharCallback(win, [](GLFWwindow*, unsigned int codepoint) {
+        Input::on_char_event(codepoint);
+        });
+
 #if defined(_WIN32)
         HWND hwnd = glfwGetWin32Window(win);
         enable_native_windows_snap(hwnd);

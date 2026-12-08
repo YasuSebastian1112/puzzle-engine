@@ -12,6 +12,7 @@
 #include "classes/resources/font_resource.h"
 #include "classes/resources/texture_2d.h"
 #include "classes/resources/style_box.h"
+#include "globals/input/key_codes.h"
 #include <string>
 
 class LineEdit : public Interface {
@@ -45,7 +46,6 @@ public:
     void set_caret_column(size_t p_col);
     size_t get_caret_column() const { return caret_column; }
 
-    // StyleBoxes por estado (estilo Godot)
     void set_style_normal(const Ref<StyleBox>& p_style);
     Ref<StyleBox> get_style_normal() const { return style_normal; }
 
@@ -73,8 +73,9 @@ private:
 
     bool editable = true;
     bool secret = false;
-    int max_length = 0; // 0 = sin limite
+    int max_length = 0;
     size_t caret_column = 0;
+    size_t scroll_offset = 0;
 
     float caret_blink_timer = 0.0f;
     bool caret_visible = true;
@@ -82,6 +83,13 @@ private:
     Color color_text        = Color(0.95f, 0.96f, 0.98f, 1.0f);
     Color color_placeholder = Color(0.50f, 0.53f, 0.60f, 0.85f);
     Color color_caret       = Color(0.95f, 0.96f, 0.98f, 1.0f);
+
+    Key held_key = Key::Unknown;
+    float key_repeat_timer = 0.0f;
+    bool key_repeating = false;
+
+    static constexpr float KEY_REPEAT_DELAY = 0.4f;
+    static constexpr float KEY_REPEAT_RATE  = 0.04f;
 
     void _ensure_default_font() const;
     void _ensure_default_styles() const;

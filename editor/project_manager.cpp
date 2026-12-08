@@ -112,10 +112,6 @@ ProjectManager::ProjectManager(const String& p_name) : Interface(p_name) {
     projects_vbox->set_separation(8.0f);
     list_panel->add_child(projects_vbox);
 
-    _add_dummy_project("HellbunnyMark", "C:/Projects/HellbunnyMark");
-    _add_dummy_project("Sandbox 2D", "C:/Projects/Sandbox2D");
-    _add_dummy_project("UI Playground", "C:/Projects/UIPlayground");
-
     // 6. Estado inferior
     footer_status->set_text("Selecciona un proyecto para comenzar.");
     footer_status->set_font(FontResource::get_default_font(14));

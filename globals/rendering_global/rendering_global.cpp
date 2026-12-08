@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <iostream>
 #include "classes/resources/font_resource.h"
+#include "globals/input/input.h"
 
 #if defined(_WIN32)
 #include "platform/windows/os_windows.h"
@@ -112,8 +113,9 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
         Time::update();
         double delta = Time::get_process_delta();
 
+        Input::update();
         poll_events();
-
+        
         // Evaluar política de cierre antes de eliminar ventanas del vector
         if (p_close_policy == ClosePolicy::WhenPrimaryClosed) {
             if (!windows[0] || windows[0]->should_close()) {

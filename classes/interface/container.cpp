@@ -13,22 +13,31 @@ Container::Container(const String& p_name)
     : Interface(p_name) {
 }
 
+void Container::_notify_parent_container() {
+    Container* parent_container = Object::cast_to<Container>(get_parent());
+    if (parent_container) {
+        parent_container->queue_sort();
+    }
+}
+
 void Container::queue_sort() {
+    if (pending_sort) return;
     pending_sort = true;
     queue_redraw();
+    _notify_parent_container();
 }
 
 void Container::sort_children() {
     _sort_children();
     pending_sort = false;
     last_layout_size = get_global_rect().size;
+    last_min_size = get_minimum_size();
     last_child_count = get_child_count();
 }
 
 void Container::fit_child_in_rect(Interface* p_child, const Rect2& p_rect) {
     if (!p_child) return;
 
-    // El contenedor toma control absoluto del layout del hijo (anclas en TopLeft)
     p_child->set_anchors_preset(LayoutPreset::TopLeft);
 
     Vector2 min_sz = p_child->get_minimum_size();
@@ -61,15 +70,21 @@ Vector2 Container::get_minimum_size() const {
 }
 
 void Container::_sort_children() {
-    // La clase base Container no impone un orden específico;
-    // las subclases (VBox, HBox, Grid, etc.) implementan su distribución aquí.
 }
 
 void Container::_check_and_sort() {
     Vector2 current_size = get_global_rect().size;
+    Vector2 current_min_size = get_minimum_size();
     size_t current_children = get_child_count();
 
-    if (pending_sort || current_size != last_layout_size || current_children != last_child_count) {
+    bool min_changed = (current_min_size != last_min_size);
+    bool count_changed = (current_children != last_child_count);
+
+    if (min_changed || count_changed) {
+        _notify_parent_container();
+    }
+
+    if (pending_sort || current_size != last_layout_size || min_changed || count_changed) {
         sort_children();
     }
 }
@@ -85,5 +100,4 @@ void Container::_draw(RenderingGeometry* p_geometry) {
 }
 
 void Container::_bind_methods() {
-    // Container hereda todas sus propiedades base de Interface
 }

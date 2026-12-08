@@ -10,6 +10,7 @@
 #include "classes/node.h"
 #include "core/mathematics/math_2d.h"
 #include "core/color.h"
+#include <array>
 
 class RenderingGeometry;
 
@@ -43,7 +44,12 @@ public:
         All
     };
 
-    // --- Rectangulo de Posicion y Tamaño ---
+    enum class MouseFilter {
+        Stop,
+        Pass,
+        Ignore
+    };
+
     void set_position(const Vector2& p_pos);
     Vector2 get_position() const { return position; }
 
@@ -64,11 +70,9 @@ public:
     Rect2 get_rect() const { return Rect2(position, size); }
     Rect2 get_global_rect() const;
 
-    // --- Anclas Relativas (0.0 a 1.0 respecto al contenedor padre) ---
     void set_anchor(Side p_side, float p_ratio);
     void set_anchors_preset(LayoutPreset p_preset);
 
-    // --- Modulacion y Visibilidad ---
     void set_visible(bool p_visible);
     bool is_visible() const { return visible; }
     bool is_visible_in_tree() const;
@@ -77,26 +81,40 @@ public:
     Color get_modulate() const { return modulate; }
     Color get_global_modulate() const;
 
-    // --- Foco y Hover ---
+    // Foco y vecinos
     void set_focus_mode(FocusMode p_mode) { focus_mode = p_mode; }
     FocusMode get_focus_mode() const { return focus_mode; }
     bool has_focus() const { return focused; }
     void grab_focus();
     void release_focus();
+    static Interface* get_focused_node() { return current_focused; }
 
+    void set_focus_neighbor(Side p_side, Interface* p_neighbor);
+    Interface* get_focus_neighbor(Side p_side) const;
+    void set_focus_next(Interface* p_next) { focus_next = p_next; }
+    Interface* get_focus_next() const { return focus_next; }
+    void set_focus_previous(Interface* p_prev) { focus_previous = p_prev; }
+    Interface* get_focus_previous() const { return focus_previous; }
+
+    // Shortcut Context (estilo Godot)
+    void set_shortcut_context(Node* p_node) { shortcut_context = p_node; }
+    Node* get_shortcut_context() const { return shortcut_context; }
+    bool is_shortcut_in_context() const;
+
+    // Mouse Filter y Hover por Z-Order
+    void set_mouse_filter(MouseFilter p_filter) { mouse_filter = p_filter; }
+    MouseFilter get_mouse_filter() const { return mouse_filter; }
     bool is_mouse_hovered() const { return mouse_hovered; }
 
-    // --- Ciclo de Dibujo de UI ---
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) {}
     void propagate_draw(RenderingGeometry* p_geometry);
     void queue_redraw() { redraw_requested = true; }
 
-    // --- Deteccion de Entrada (Mouse / Click) ---
     virtual bool has_point(const Vector2& p_point) const;
 
     Interface(const String& p_name = "Interface");
-    virtual ~Interface() override = default;
+    virtual ~Interface() override;
 
 private:
     Vector2 position = Vector2(0.0f, 0.0f);
@@ -105,7 +123,6 @@ private:
     Vector2 pivot_offset = Vector2(0.0f, 0.0f);
     float rotation = 0.0f;
 
-    // Anclas relativas al rectangulo del padre
     float anchor_left   = 0.0f;
     float anchor_top    = 0.0f;
     float anchor_right  = 0.0f;
@@ -114,7 +131,21 @@ private:
     Color modulate = Color(1.0f, 1.0f, 1.0f, 1.0f);
     bool visible = true;
     bool redraw_requested = true;
+
     FocusMode focus_mode = FocusMode::None;
+    MouseFilter mouse_filter = MouseFilter::Stop;
     bool mouse_hovered = false;
     bool focused = false;
+
+    std::array<Interface*, 4> focus_neighbors = { nullptr, nullptr, nullptr, nullptr };
+    Interface* focus_next = nullptr;
+    Interface* focus_previous = nullptr;
+    Node* shortcut_context = nullptr;
+
+    static Interface* current_hovered;
+    static Interface* current_focused;
+
+    static Interface* _pick_top_hovered(Interface* p_node, const Vector2& p_point);
+    static void _handle_focus_navigation();
+    static bool _is_descendant_of(const Node* p_node, const Node* p_ancestor);
 };

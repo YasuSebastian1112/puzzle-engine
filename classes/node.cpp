@@ -53,6 +53,13 @@ void Node::remove_child(Node* child) {
     }
 }
 
+Node* Node::get_child(size_t index) const {
+    if (index < children.size()) {
+        return children[index];
+    }
+    return nullptr;
+}
+
 Node* Node::find_child(const String& child_name) const {
     for (Node* child : children) {
         if (child && child->get_name() == child_name) {

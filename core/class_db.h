@@ -161,3 +161,17 @@ private:
     std::unordered_map<std::string, ClassInfo> classes;
 };
 
+template <typename T> // generica, para cada recurso nuveo 
+struct PropertyConverter<Ref<T>> {
+    static Ref<T> from_args(const std::vector<std::string>& args) {
+        (void)args;
+        return Ref<T>();
+    }
+
+    static std::string to_string(const Ref<T>& val) {
+        if (!val.is_valid()) {
+            return "null";
+        }
+        return std::string("<") + val->get_class_name() + ">";
+    }
+};

@@ -30,9 +30,7 @@ void Input::update() {
     previous_mouse_buttons = current_mouse_buttons;
     previous_mouse_position = mouse_position;
     mouse_scroll_offset = Vector2(0.0f, 0.0f);
-
     text_input_buffer.clear();
-
 }
 
 bool Input::is_key_pressed(Key p_key) {
@@ -48,6 +46,60 @@ bool Input::is_key_just_pressed(Key p_key) {
 bool Input::is_key_just_released(Key p_key) {
     uint16_t idx = static_cast<uint16_t>(p_key);
     return (idx < KEY_COUNT) ? (!current_keys[idx] && previous_keys[idx]) : false;
+}
+
+bool Input::is_shift_pressed() {
+    return is_key_pressed(Key::ShiftLeft) || is_key_pressed(Key::ShiftRight);
+}
+
+bool Input::is_ctrl_pressed() {
+    return is_key_pressed(Key::ControlLeft) || is_key_pressed(Key::ControlRight);
+}
+
+bool Input::is_alt_pressed() {
+    return is_key_pressed(Key::AltLeft) || is_key_pressed(Key::AltRight);
+}
+
+bool Input::_modifiers_match(const ActionBinding& p_binding) {
+    return (is_shift_pressed() == p_binding.shift) &&
+           (is_ctrl_pressed()  == p_binding.ctrl)  &&
+           (is_alt_pressed()   == p_binding.alt);
+}
+
+bool Input::is_action_pressed(const std::string& p_action) {
+    const auto* bindings = InputMap::get_action_bindings(p_action);
+    if (!bindings) return false;
+
+    for (const auto& b : *bindings) {
+        if (!_modifiers_match(b)) continue;
+        if (b.type == ActionBinding::Type::Key && is_key_pressed(b.key)) return true;
+        if (b.type == ActionBinding::Type::MouseButton && is_mouse_button_pressed(b.mouse_button)) return true;
+    }
+    return false;
+}
+
+bool Input::is_action_just_pressed(const std::string& p_action) {
+    const auto* bindings = InputMap::get_action_bindings(p_action);
+    if (!bindings) return false;
+
+    for (const auto& b : *bindings) {
+        if (!_modifiers_match(b)) continue;
+        if (b.type == ActionBinding::Type::Key && is_key_just_pressed(b.key)) return true;
+        if (b.type == ActionBinding::Type::MouseButton && is_mouse_button_just_pressed(b.mouse_button)) return true;
+    }
+    return false;
+}
+
+bool Input::is_action_just_released(const std::string& p_action) {
+    const auto* bindings = InputMap::get_action_bindings(p_action);
+    if (!bindings) return false;
+
+    for (const auto& b : *bindings) {
+        if (!_modifiers_match(b)) continue;
+        if (b.type == ActionBinding::Type::Key && is_key_just_released(b.key)) return true;
+        if (b.type == ActionBinding::Type::MouseButton && is_mouse_button_just_released(b.mouse_button)) return true;
+    }
+    return false;
 }
 
 bool Input::is_mouse_button_pressed(MouseButton p_button) {
@@ -113,10 +165,10 @@ void Input::on_key_event(int p_key, int p_action) {
 void Input::on_mouse_button_event(int p_button, int p_action) {
     if (p_button < 0 || static_cast<size_t>(p_button) >= MOUSE_BUTTON_COUNT) return;
 
-    if (p_action == 1) { // GLFW_PRESS
+    if (p_action == 1) {
         current_mouse_buttons[p_button] = true;
         mouse_press_positions[p_button] = mouse_position;
-    } else if (p_action == 0) { // GLFW_RELEASE
+    } else if (p_action == 0) {
         current_mouse_buttons[p_button] = false;
     }
 }
@@ -137,4 +189,8 @@ void Input::on_char_event(uint32_t p_codepoint) {
     if (p_codepoint >= 32 && p_codepoint < 127) {
         text_input_buffer += static_cast<char>(p_codepoint);
     }
+}
+
+void Input::clear_text_input() {
+    text_input_buffer.clear();
 }

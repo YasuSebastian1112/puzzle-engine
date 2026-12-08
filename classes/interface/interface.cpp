@@ -11,8 +11,16 @@
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
 
+Interface* Interface::current_hovered = nullptr;
+Interface* Interface::current_focused = nullptr;
+
 Interface::Interface(const String& p_name)
     : Node(p_name), position(0.0f, 0.0f), size(40.0f, 40.0f) {
+}
+
+Interface::~Interface() {
+    if (current_hovered == this) current_hovered = nullptr;
+    if (current_focused == this) current_focused = nullptr;
 }
 
 void Interface::set_position(const Vector2& p_pos) {
@@ -52,6 +60,9 @@ void Interface::set_pivot_offset(const Vector2& p_pivot) {
 void Interface::set_visible(bool p_visible) {
     if (visible != p_visible) {
         visible = p_visible;
+        if (!visible && focused) {
+            release_focus();
+        }
         queue_redraw();
         emit_signal("visibility_changed");
     }
@@ -74,8 +85,14 @@ Color Interface::get_global_modulate() const {
 }
 
 void Interface::grab_focus() {
-    if (focus_mode == FocusMode::None || focused) return;
+    if (focus_mode == FocusMode::None || focused || !is_visible_in_tree()) return;
+
+    if (current_focused && current_focused != this) {
+        current_focused->release_focus();
+    }
+
     focused = true;
+    current_focused = this;
     queue_redraw();
     emit_signal("focus_entered");
 }
@@ -83,8 +100,77 @@ void Interface::grab_focus() {
 void Interface::release_focus() {
     if (!focused) return;
     focused = false;
+    if (current_focused == this) {
+        current_focused = nullptr;
+    }
     queue_redraw();
     emit_signal("focus_exited");
+}
+
+void Interface::set_focus_neighbor(Side p_side, Interface* p_neighbor) {
+    focus_neighbors[static_cast<size_t>(p_side)] = p_neighbor;
+}
+
+Interface* Interface::get_focus_neighbor(Side p_side) const {
+    return focus_neighbors[static_cast<size_t>(p_side)];
+}
+
+bool Interface::_is_descendant_of(const Node* p_node, const Node* p_ancestor) {
+    const Node* curr = p_node;
+    while (curr) {
+        if (curr == p_ancestor) return true;
+        curr = curr->get_parent();
+    }
+    return false;
+}
+
+bool Interface::is_shortcut_in_context() const {
+    if (!shortcut_context) return true;
+    if (!current_focused) return false;
+    return _is_descendant_of(current_focused, shortcut_context);
+}
+
+Interface* Interface::_pick_top_hovered(Interface* p_node, const Vector2& p_point) {
+    if (!p_node || !p_node->is_visible()) return nullptr;
+
+    // Recorrido inverso: los hijos dibujados al final estan arriba en Z-Order
+    const size_t count = p_node->get_child_count();
+    for (size_t i = count; i > 0; --i) {
+        Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i - 1));
+        if (!child_ui) continue;
+
+        Interface* hit = _pick_top_hovered(child_ui, p_point);
+        if (hit) return hit;
+    }
+
+    if (p_node->mouse_filter != MouseFilter::Ignore && p_node->has_point(p_point)) {
+        return p_node;
+    }
+
+    return nullptr;
+}
+
+void Interface::_handle_focus_navigation() {
+    if (!current_focused || !current_focused->is_visible_in_tree()) return;
+
+    Interface* next_target = nullptr;
+    if (Input::is_action_just_pressed("ui_left")) {
+        next_target = current_focused->get_focus_neighbor(Side::Left);
+    } else if (Input::is_action_just_pressed("ui_right")) {
+        next_target = current_focused->get_focus_neighbor(Side::Right);
+    } else if (Input::is_action_just_pressed("ui_up")) {
+        next_target = current_focused->get_focus_neighbor(Side::Top);
+    } else if (Input::is_action_just_pressed("ui_down")) {
+        next_target = current_focused->get_focus_neighbor(Side::Bottom);
+    } else if (Input::is_action_just_pressed("ui_focus_prev")) {
+        next_target = current_focused->get_focus_previous();
+    } else if (Input::is_action_just_pressed("ui_focus_next")) {
+        next_target = current_focused->get_focus_next();
+    }
+
+    if (next_target && next_target->is_visible_in_tree() && next_target->get_focus_mode() == FocusMode::All) {
+        next_target->grab_focus();
+    }
 }
 
 Rect2 Interface::get_global_rect() const {
@@ -102,7 +188,6 @@ Rect2 Interface::get_global_rect() const {
     Rect2 parent_rect = parent_ui->get_global_rect();
     Vector2 global_pos = parent_rect.position;
 
-    // Eje horizontal: estiramiento si anchor_right > anchor_left, o alineacion por ancla
     if (anchor_right > anchor_left) {
         global_pos.x += parent_rect.size.x * anchor_left + position.x;
         final_size.x = parent_rect.size.x * (anchor_right - anchor_left) - (position.x * 2.0f);
@@ -111,7 +196,6 @@ Rect2 Interface::get_global_rect() const {
         global_pos.x += (parent_rect.size.x - final_size.x) * anchor_left + position.x;
     }
 
-    // Eje vertical: estiramiento si anchor_bottom > anchor_top, o alineacion por ancla
     if (anchor_bottom > anchor_top) {
         global_pos.y += parent_rect.size.y * anchor_top + position.y;
         final_size.y = parent_rect.size.y * (anchor_bottom - anchor_top) - (position.y * 2.0f);
@@ -167,6 +251,12 @@ void Interface::set_anchors_preset(LayoutPreset p_preset) {
 void Interface::_process(float p_delta) {
     (void)p_delta;
 
+    // El nodo Interface raiz resuelve el Z-Order del mouse y navegacion de foco una vez por frame
+    if (!Object::cast_to<Interface>(get_parent())) {
+        current_hovered = _pick_top_hovered(this, Input::get_mouse_position());
+        _handle_focus_navigation();
+    }
+
     if (!is_visible_in_tree()) {
         if (mouse_hovered) {
             mouse_hovered = false;
@@ -175,7 +265,7 @@ void Interface::_process(float p_delta) {
         return;
     }
 
-    bool now_hovered = has_point(Input::get_mouse_position());
+    bool now_hovered = (current_hovered == this);
     if (now_hovered && !mouse_hovered) {
         mouse_hovered = true;
         emit_signal("mouse_entered");

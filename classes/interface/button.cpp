@@ -118,6 +118,27 @@ void Button::_process(float p_delta) {
         }
     }
 
+    if (has_focus()) {
+        if (Input::is_action_just_pressed("ui_accept")) {
+            is_pressed = true;
+            current_draw_mode = DrawMode::Pressed;
+            emit_signal("button_down");
+            return;
+        } else if (is_pressed && Input::is_action_pressed("ui_accept")) {
+            current_draw_mode = DrawMode::Pressed;
+            return;
+        } else if (is_pressed && Input::is_action_just_released("ui_accept")) {
+            is_pressed = false;
+            current_draw_mode = is_hovered ? DrawMode::Hover : DrawMode::Normal;
+            emit_signal("button_up");
+            emit_signal("pressed");
+            if (on_pressed_callback) {
+                on_pressed_callback();
+            }
+            return;
+        }
+    }
+
     if (is_hovered) {
         if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
             is_pressed = true;

@@ -58,7 +58,7 @@ Vector2 TextureRect::get_minimum_size() const {
             static_cast<float>(texture->get_height())
         );
     }
-    return Vector2(0.0f, 0.0f);
+    return get_size();
 }
 
 void TextureRect::_draw(RenderingGeometry* p_geometry) {
