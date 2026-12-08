@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "classes/resources/texture_2d.h"
+#include "classes/resources/texture.h"
 #include "classes/ref_counted.h"
 #include "core/class_db.h"
 
@@ -15,7 +15,7 @@ class AtlasTexture : public Texture {
     CLASS_TYPE(AtlasTexture, Texture);
 
 private:
-    Ref<Texture2D> atlas;
+    Ref<Texture> atlas;
     Rect2 region = Rect2(0.0f, 0.0f, 0.0f, 0.0f);
     Rect2 margin = Rect2(0.0f, 0.0f, 0.0f, 0.0f);
 
@@ -23,8 +23,8 @@ public:
     AtlasTexture() = default;
     virtual ~AtlasTexture() override = default;
 
-    void set_atlas(const Ref<Texture2D>& p_atlas) { atlas = p_atlas; }
-    Ref<Texture2D> get_atlas() const { return atlas; }
+    void set_atlas(const Ref<Texture>& p_atlas) { atlas = p_atlas; }
+    Ref<Texture> get_atlas() const { return atlas; }
 
     void set_region(const Rect2& p_region) { region = p_region; }
     Rect2 get_region() const { return region; }
@@ -32,16 +32,28 @@ public:
     void set_margin(const Rect2& p_margin) { margin = p_margin; }
     Rect2 get_margin() const { return margin; }
 
-    // Devuelve las coordenadas UV normalizadas [0..1] para el batcher
     Rect2 get_uv_rect() const {
         if (!atlas.is_valid() || !atlas->is_valid()) return Rect2(0.0f, 0.0f, 1.0f, 1.0f);
+
         float w = static_cast<float>(atlas->get_width());
         float h = static_cast<float>(atlas->get_height());
         if (w <= 0.0f || h <= 0.0f) return Rect2(0.0f, 0.0f, 1.0f, 1.0f);
 
         float rw = (region.size.x > 0.0f) ? region.size.x : w;
         float rh = (region.size.y > 0.0f) ? region.size.y : h;
-        return Rect2(region.position.x / w, region.position.y / h, rw / w, rh / h);
+        Rect2 local_uv(region.position.x / w, region.position.y / h, rw / w, rh / h);
+
+        if (const AtlasTexture* parent_atlas = Object::cast_to<AtlasTexture>(atlas.ptr())) {
+            Rect2 parent_uv = parent_atlas->get_uv_rect();
+            return Rect2(
+                parent_uv.position.x + local_uv.position.x * parent_uv.size.x,
+                parent_uv.position.y + local_uv.position.y * parent_uv.size.y,
+                local_uv.size.x * parent_uv.size.x,
+                local_uv.size.y * parent_uv.size.y
+            );
+        }
+
+        return local_uv;
     }
 
     virtual int get_width() const override {

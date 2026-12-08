@@ -11,7 +11,7 @@
 #include "classes/ref_counted.h"
 #include "globals/rendering_global/text/rendering_text.h"
 #include "classes/resources/font_resource.h"
-#include "classes/resources/texture_2d.h"
+#include "classes/resources/texture.h"
 #include "classes/resources/style_box.h"
 #include <functional>
 
@@ -32,8 +32,8 @@ public:
     void set_font(const Ref<FontResource>& p_font);
     Ref<FontResource> get_font() const { return font; }
 
-    void set_texture(const Ref<Texture2D>& p_texture);
-    Ref<Texture2D> get_texture() const { return texture; }
+    void set_texture(const Ref<Texture>& p_texture);
+    Ref<Texture> get_texture() const { return texture; }
 
     void set_disabled(bool p_disabled);
     bool is_disabled() const { return disabled; }
@@ -67,7 +67,7 @@ public:
 private:
     String text = "Button";
     Ref<FontResource> font;
-    Ref<Texture2D> texture;
+    Ref<Texture> texture;
 
     Ref<StyleBox> style_normal;
     Ref<StyleBox> style_hover;

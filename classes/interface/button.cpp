@@ -6,6 +6,7 @@
 // ========================================================================= //
 
 #include "classes/interface/button.h"
+#include "classes/resources/atlas_texture.h"
 #include "globals/input/input.h"
 #include "core/class_db.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
@@ -65,7 +66,7 @@ void Button::set_font(const Ref<FontResource>& p_font) {
     }
 }
 
-void Button::set_texture(const Ref<Texture2D>& p_texture) {
+void Button::set_texture(const Ref<Texture>& p_texture) {
     if (texture != p_texture) {
         texture = p_texture;
         queue_redraw();
@@ -173,7 +174,6 @@ void Button::_draw(RenderingGeometry* p_geometry) {
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
 
-    // 1. Fondo: textura directa o StyleBox segun estado
     if (texture.is_valid() && texture->is_valid()) {
         Color tint(1.0f, 1.0f, 1.0f, 1.0f);
         switch (current_draw_mode) {
@@ -183,6 +183,15 @@ void Button::_draw(RenderingGeometry* p_geometry) {
             default: break;
         }
 
+        float u0 = 0.0f, v_top = 0.0f, u1 = 1.0f, v_bot = 1.0f;
+        if (const AtlasTexture* atlas = Object::cast_to<AtlasTexture>(texture.ptr())) {
+            Rect2 uv = atlas->get_uv_rect();
+            u0    = uv.position.x;
+            v_top = uv.position.y;
+            u1    = uv.position.x + uv.size.x;
+            v_bot = uv.position.y + uv.size.y;
+        }
+
         Vector2 v0(rect.position.x,               rect.position.y);
         Vector2 v1(rect.position.x + rect.size.x, rect.position.y);
         Vector2 v2(rect.position.x + rect.size.x, rect.position.y + rect.size.y);
@@ -190,10 +199,14 @@ void Button::_draw(RenderingGeometry* p_geometry) {
 
         p_geometry->push_quad(
             v0, v1, v2, v3,
-            Vector2(0.0f, 0.0f), Vector2(1.0f, 0.0f), Vector2(1.0f, 1.0f), Vector2(0.0f, 1.0f),
+            Vector2(u0, v_top), Vector2(u1, v_top), Vector2(u1, v_bot), Vector2(u0, v_bot),
             tint * mod,
             texture->get_rid()
         );
+
+        if (has_focus() && !disabled && style_focus.is_valid()) {
+            style_focus->draw(p_geometry, rect, mod);
+        }
     } else {
         _ensure_default_styles();
         Ref<StyleBox> active_style = style_normal;
@@ -213,7 +226,6 @@ void Button::_draw(RenderingGeometry* p_geometry) {
         }
     }
 
-    // 2. Texto centrado dentro del rectangulo
     if (!text.empty()) {
         _ensure_default_font();
         if (font.is_valid()) {

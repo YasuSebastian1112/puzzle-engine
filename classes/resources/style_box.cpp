@@ -6,6 +6,7 @@
 // ========================================================================= //
 
 #include "classes/resources/style_box.h"
+#include "classes/resources/atlas_texture.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include "core/class_db.h"
 #include <algorithm>
@@ -53,7 +54,7 @@ void StyleBoxLine::_bind_methods() {
     ClassDB::add_property("vertical",  &StyleBoxLine::set_vertical,  &StyleBoxLine::is_vertical);
 }
 
-void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate) const { // creo que debii hacer algo como draw_texture_rect :v
+void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate) const {
     if (!p_geometry || !texture.is_valid() || !texture->is_valid()) return;
 
     Vector2 v0(p_rect.position.x,                 p_rect.position.y);
@@ -62,7 +63,14 @@ void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, c
     Vector2 v3(p_rect.position.x,                 p_rect.position.y + p_rect.size.y);
 
     float u0 = 0.0f, v_top = 0.0f, u1 = 1.0f, v_bot = 1.0f;
-    if (region_rect.size.x > 0.0f && region_rect.size.y > 0.0f) {
+
+    if (const AtlasTexture* atlas = Object::cast_to<AtlasTexture>(texture.ptr())) {
+        Rect2 uv = atlas->get_uv_rect();
+        u0    = uv.position.x;
+        v_top = uv.position.y;
+        u1    = uv.position.x + uv.size.x;
+        v_bot = uv.position.y + uv.size.y;
+    } else if (region_rect.size.x > 0.0f && region_rect.size.y > 0.0f) {
         float w = static_cast<float>(texture->get_width());
         float h = static_cast<float>(texture->get_height());
         if (w > 0.0f && h > 0.0f) {

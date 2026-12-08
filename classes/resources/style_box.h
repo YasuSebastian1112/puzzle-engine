@@ -9,7 +9,7 @@
 
 #include "classes/resource.h"
 #include "classes/ref_counted.h"
-#include "classes/resources/texture_2d.h"
+#include "classes/resources/texture.h"
 #include "core/mathematics/math_2d.h"
 #include "core/color.h"
 
@@ -55,7 +55,7 @@ protected:
 };
 
 // -----------------------------------------------------------------------------
-// StyleBoxEmpty (invisible, solo aporta margenes)
+// StyleBoxEmpty
 // -----------------------------------------------------------------------------
 class StyleBoxEmpty : public StyleBox {
     CLASS_TYPE(StyleBoxEmpty, StyleBox);
@@ -70,7 +70,7 @@ public:
 };
 
 // -----------------------------------------------------------------------------
-// StyleBoxFlat (panel solido con borde y color de fondo)
+// StyleBoxFlat
 // -----------------------------------------------------------------------------
 class StyleBoxFlat : public StyleBox {
     CLASS_TYPE(StyleBoxFlat, StyleBox);
@@ -101,7 +101,7 @@ private:
 };
 
 // -----------------------------------------------------------------------------
-// StyleBoxLine (linea divisoria horizontal o vertical)
+// StyleBoxLine
 // -----------------------------------------------------------------------------
 class StyleBoxLine : public StyleBox {
     CLASS_TYPE(StyleBoxLine, StyleBox);
@@ -128,7 +128,7 @@ private:
 };
 
 // -----------------------------------------------------------------------------
-//  StyleBoxTexture (dibuja una Texture2D sobre el rectangulo del control)
+// StyleBoxTexture
 // -----------------------------------------------------------------------------
 class StyleBoxTexture : public StyleBox {
     CLASS_TYPE(StyleBoxTexture, StyleBox);
@@ -137,8 +137,8 @@ public:
     StyleBoxTexture() = default;
     virtual ~StyleBoxTexture() override = default;
 
-    void set_texture(const Ref<Texture2D>& p_texture) { texture = p_texture; }
-    Ref<Texture2D> get_texture() const { return texture; }
+    void set_texture(const Ref<Texture>& p_texture) { texture = p_texture; }
+    Ref<Texture> get_texture() const { return texture; }
 
     void set_modulate(const Color& p_color) { modulate_color = p_color; }
     Color get_modulate() const { return modulate_color; }
@@ -149,7 +149,7 @@ public:
     virtual void draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate = Color(1.0f, 1.0f, 1.0f, 1.0f)) const override;
 
 private:
-    Ref<Texture2D> texture;
+    Ref<Texture> texture;
     Color modulate_color = Color(1.0f, 1.0f, 1.0f, 1.0f);
     Rect2 region_rect = Rect2(0.0f, 0.0f, 0.0f, 0.0f);
 };
