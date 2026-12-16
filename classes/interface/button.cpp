@@ -24,7 +24,7 @@ static Ref<StyleBox> make_flat_style(const Color& p_bg, const Color& p_border, f
 
 Button::Button(const String& p_name) : Interface(p_name) {
     set_size(Vector2(120.0f, 36.0f));
-    set_focus_mode(FocusMode::Click);
+    set_focus_mode(FocusMode::All);
 }
 
 void Button::_ensure_default_font() const {
@@ -87,14 +87,6 @@ void Button::set_style_pressed(const Ref<StyleBox>& p_style)  { style_pressed = 
 void Button::set_style_disabled(const Ref<StyleBox>& p_style) { style_disabled = p_style; queue_redraw(); }
 void Button::set_style_focus(const Ref<StyleBox>& p_style)    { style_focus = p_style;    queue_redraw(); }
 
-Vector2 Button::get_minimum_size() const {
-    _ensure_default_font();
-    if (font.is_valid() && !text.empty()) {
-        Vector2 text_sz = font->get_string_size(text);
-        return Vector2(text_sz.x + 24.0f, text_sz.y + 12.0f);
-    }
-    return Vector2(40.0f, 28.0f);
-}
 
 void Button::_process(float p_delta) {
     Interface::_process(p_delta);
@@ -244,6 +236,17 @@ void Button::_draw(RenderingGeometry* p_geometry) {
             font->draw_text(p_geometry, text_pos, text, active_text * mod);
         }
     }
+}
+
+Vector2 Button::get_minimum_size() const {
+    _ensure_default_font();
+    Vector2 min_sz = get_custom_minimum_size();
+    if (font.is_valid() && !text.empty()) {
+        Vector2 text_sz = font->get_string_size(text);
+        min_sz.x = std::max(min_sz.x, text_sz.x + 24.0f);
+        min_sz.y = std::max(min_sz.y, text_sz.y + 12.0f);
+    }
+    return Vector2(std::max(min_sz.x, 40.0f), std::max(min_sz.y, 28.0f));
 }
 
 void Button::_bind_methods() {

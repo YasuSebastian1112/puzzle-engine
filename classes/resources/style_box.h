@@ -127,13 +127,16 @@ private:
     bool vertical   = false;
 };
 
-// -----------------------------------------------------------------------------
-// StyleBoxTexture
-// -----------------------------------------------------------------------------
 class StyleBoxTexture : public StyleBox {
     CLASS_TYPE(StyleBoxTexture, StyleBox);
 
 public:
+    enum class AxisStretchMode {
+        Stretch, // Estira bordes y centro
+        Tile,    // Repite al tamaño original en pixeles (recorta el sobrante)
+        TileFit  // Repite ajustando el tamaño para que entren tiles enteros sin cortes
+    };
+
     StyleBoxTexture() = default;
     virtual ~StyleBoxTexture() override = default;
 
@@ -146,10 +149,45 @@ public:
     void set_region_rect(const Rect2& p_rect) { region_rect = p_rect; }
     Rect2 get_region_rect() const { return region_rect; }
 
+    // Margenes de corte 9-Slice (en pixeles de la textura origen)
+    void set_texture_margin_left(float p_val)   { texture_margin_left = p_val; }
+    float get_texture_margin_left() const       { return texture_margin_left; }
+
+    void set_texture_margin_top(float p_val)    { texture_margin_top = p_val; }
+    float get_texture_margin_top() const        { return texture_margin_top; }
+
+    void set_texture_margin_right(float p_val)  { texture_margin_right = p_val; }
+    float get_texture_margin_right() const      { return texture_margin_right; }
+
+    void set_texture_margin_bottom(float p_val) { texture_margin_bottom = p_val; }
+    float get_texture_margin_bottom() const     { return texture_margin_bottom; }
+
+    void set_texture_margins_all(float p_val) {
+        texture_margin_left = texture_margin_top = texture_margin_right = texture_margin_bottom = p_val;
+    }
+
+    void set_axis_stretch_horizontal(AxisStretchMode p_mode) { axis_stretch_horizontal = p_mode; }
+    AxisStretchMode get_axis_stretch_horizontal() const { return axis_stretch_horizontal; }
+
+    void set_axis_stretch_vertical(AxisStretchMode p_mode) { axis_stretch_vertical = p_mode; }
+    AxisStretchMode get_axis_stretch_vertical() const { return axis_stretch_vertical; }
+
+    void set_draw_center(bool p_draw) { draw_center = p_draw; }
+    bool is_draw_center_enabled() const { return draw_center; }
+
     virtual void draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate = Color(1.0f, 1.0f, 1.0f, 1.0f)) const override;
 
 private:
     Ref<Texture> texture;
     Color modulate_color = Color(1.0f, 1.0f, 1.0f, 1.0f);
     Rect2 region_rect = Rect2(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float texture_margin_left   = 0.0f;
+    float texture_margin_top    = 0.0f;
+    float texture_margin_right  = 0.0f;
+    float texture_margin_bottom = 0.0f;
+
+    AxisStretchMode axis_stretch_horizontal = AxisStretchMode::Stretch;
+    AxisStretchMode axis_stretch_vertical   = AxisStretchMode::Stretch;
+    bool draw_center = true;
 };

@@ -23,7 +23,7 @@ static Ref<StyleBox> make_line_edit_style(const Color& p_bg, const Color& p_bord
 
 LineEdit::LineEdit(const String& p_name) : Interface(p_name) {
     set_size(Vector2(180.0f, 32.0f));
-    set_focus_mode(FocusMode::Click);
+    set_focus_mode(FocusMode::All);
 }
 
 void LineEdit::_ensure_default_font() const {

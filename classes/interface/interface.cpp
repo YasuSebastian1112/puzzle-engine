@@ -150,26 +150,77 @@ Interface* Interface::_pick_top_hovered(Interface* p_node, const Vector2& p_poin
     return nullptr;
 }
 
-void Interface::_handle_focus_navigation() {
+void Interface::_handle_focus_navigation(Interface* p_root) {
     if (!current_focused || !current_focused->is_visible_in_tree()) return;
 
     Interface* next_target = nullptr;
+    int auto_step = 0;
+
     if (Input::is_action_just_pressed("ui_left")) {
+        if (current_focused->_consumes_focus_navigation(Side::Left)) return;
         next_target = current_focused->get_focus_neighbor(Side::Left);
+        auto_step = -1;
     } else if (Input::is_action_just_pressed("ui_right")) {
+        if (current_focused->_consumes_focus_navigation(Side::Right)) return;
         next_target = current_focused->get_focus_neighbor(Side::Right);
+        auto_step = 1;
     } else if (Input::is_action_just_pressed("ui_up")) {
+        if (current_focused->_consumes_focus_navigation(Side::Top)) return;
         next_target = current_focused->get_focus_neighbor(Side::Top);
+        auto_step = -1;
     } else if (Input::is_action_just_pressed("ui_down")) {
+        if (current_focused->_consumes_focus_navigation(Side::Bottom)) return;
         next_target = current_focused->get_focus_neighbor(Side::Bottom);
+        auto_step = 1;
     } else if (Input::is_action_just_pressed("ui_focus_prev")) {
         next_target = current_focused->get_focus_previous();
+        auto_step = -1;
     } else if (Input::is_action_just_pressed("ui_focus_next")) {
         next_target = current_focused->get_focus_next();
+        auto_step = 1;
+    }
+
+    if (!next_target && auto_step != 0) {
+        next_target = _find_auto_neighbor(p_root, current_focused, auto_step);
     }
 
     if (next_target && next_target->is_visible_in_tree() && next_target->get_focus_mode() == FocusMode::All) {
         next_target->grab_focus();
+    }
+}
+
+Interface* Interface::_find_auto_neighbor(Interface* p_root, Interface* p_current, int p_step) {
+    if (!p_root || !p_current || p_step == 0) return nullptr;
+
+    std::vector<Interface*> focusables;
+    _collect_focusable_nodes(p_root, focusables);
+
+    const size_t count = focusables.size();
+    if (count <= 1) return nullptr;
+
+    for (size_t i = 0; i < count; ++i) {
+        if (focusables[i] == p_current) {
+            size_t next_idx = (i + count + static_cast<size_t>(p_step > 0 ? 1 : -1)) % count;
+            return focusables[next_idx];
+        }
+    }
+
+    return nullptr;
+}
+
+void Interface::_collect_focusable_nodes(Interface* p_node, std::vector<Interface*>& r_list) {
+    if (!p_node || !p_node->is_visible()) return;
+
+    if (p_node->get_focus_mode() == FocusMode::All) {
+        r_list.push_back(p_node);
+    }
+
+    const size_t count = p_node->get_child_count();
+    for (size_t i = 0; i < count; ++i) {
+        Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i));
+        if (child_ui) {
+            _collect_focusable_nodes(child_ui, r_list);
+        }
     }
 }
 
@@ -254,7 +305,7 @@ void Interface::_process(float p_delta) {
     // El nodo Interface raiz resuelve el Z-Order del mouse y navegacion de foco una vez por frame
     if (!Object::cast_to<Interface>(get_parent())) {
         current_hovered = _pick_top_hovered(this, Input::get_mouse_position());
-        _handle_focus_navigation();
+        _handle_focus_navigation(this);
     }
 
     if (!is_visible_in_tree()) {

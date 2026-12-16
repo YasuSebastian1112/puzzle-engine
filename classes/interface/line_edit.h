@@ -55,6 +55,10 @@ public:
     void set_style_read_only(const Ref<StyleBox>& p_style);
     Ref<StyleBox> get_style_read_only() const { return style_read_only; }
 
+    virtual bool _consumes_focus_navigation(Side p_side) const override {
+        return editable && (p_side == Side::Left || p_side == Side::Right);
+    }
+
     void clear();
 
     virtual Vector2 get_minimum_size() const override;

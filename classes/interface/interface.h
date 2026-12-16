@@ -11,6 +11,7 @@
 #include "core/mathematics/math_2d.h"
 #include "core/color.h"
 #include <array>
+#include <vector>
 
 class RenderingGeometry;
 
@@ -65,8 +66,6 @@ public:
     void set_pivot_offset(const Vector2& p_pivot);
     Vector2 get_pivot_offset() const { return pivot_offset; }
 
-    virtual Vector2 get_minimum_size() const { return Vector2(0.0f, 0.0f); }
-
     Rect2 get_rect() const { return Rect2(position, size); }
     Rect2 get_global_rect() const;
 
@@ -95,11 +94,16 @@ public:
     Interface* get_focus_next() const { return focus_next; }
     void set_focus_previous(Interface* p_prev) { focus_previous = p_prev; }
     Interface* get_focus_previous() const { return focus_previous; }
+    virtual bool _consumes_focus_navigation(Side p_side) const { (void)p_side; return false; }
 
-    // Shortcut Context (estilo Godot)
     void set_shortcut_context(Node* p_node) { shortcut_context = p_node; }
     Node* get_shortcut_context() const { return shortcut_context; }
     bool is_shortcut_in_context() const;
+
+
+    void set_custom_minimum_size(const Vector2& p_size) { custom_minimum_size = p_size; queue_redraw(); }
+    Vector2 get_custom_minimum_size() const { return custom_minimum_size; }
+    virtual Vector2 get_minimum_size() const { return custom_minimum_size; }
 
     // Mouse Filter y Hover por Z-Order
     void set_mouse_filter(MouseFilter p_filter) { mouse_filter = p_filter; }
@@ -121,6 +125,7 @@ private:
     Vector2 size = Vector2(40.0f, 40.0f);
     Vector2 scale = Vector2(1.0f, 1.0f);
     Vector2 pivot_offset = Vector2(0.0f, 0.0f);
+    Vector2 custom_minimum_size = Vector2(0.0f, 0.0f);
     float rotation = 0.0f;
 
     float anchor_left   = 0.0f;
@@ -146,6 +151,8 @@ private:
     static Interface* current_focused;
 
     static Interface* _pick_top_hovered(Interface* p_node, const Vector2& p_point);
-    static void _handle_focus_navigation();
+    static void _collect_focusable_nodes(Interface* p_node, std::vector<Interface*>& r_list);
+    static Interface* _find_auto_neighbor(Interface* p_root, Interface* p_current, int p_step);
+    static void _handle_focus_navigation(Interface* p_root);
     static bool _is_descendant_of(const Node* p_node, const Node* p_ancestor);
 };
