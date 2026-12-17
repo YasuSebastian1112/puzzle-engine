@@ -13,46 +13,46 @@
 #include "core/mathematics/math_2d.h"
 #include "globals/rendering_global/device/rendering_texture.h"
 
-#include <unordered_map>
+#include <array>
 
 class RenderingGeometry;
 
-// Métricas de posicionamiento y mapeo UV de cada glifo individual
+/*estructuras*/
+
+// Metricas de posicionamiento y mapeo UV de un glifo en el atlas
 struct GlyphMetrics {
-    Vector2 uv_min;       // Coordenada UV normalizada superior izquierda (0.0 - 1.0)
-    Vector2 uv_max;       // Coordenada UV normalizada inferior derecha (0.0 - 1.0)
-    Vector2 size;         // Dimensiones físicas del glifo en píxeles (ancho, alto)
-    Vector2 bearing;      // Desfase horizontal y vertical respecto a la línea base
-    float advance = 0.0f; // Avance horizontal del cursor tras colocar el glifo
+    Vector2 uv_min;
+    Vector2 uv_max;
+    Vector2 size;
+    Vector2 bearing;
+    float advance = 0.0f;
+    bool valid = false;
 };
 
 class RenderingText : public Resource {
     CLASS_TYPE(RenderingText, Resource);
 
 public:
+    /*ciclo de vida*/
     RenderingText();
     virtual ~RenderingText() override;
 
-    // Carga la fuente (.ttf / .otf) desde disco o memoria y hornea el atlas de glifos
+    /*carga de fuentes*/
     bool load_font(const String& p_filepath, uint32_t p_pixel_size = 24);
     bool load_font_from_memory(const uint8_t* p_data, size_t p_size, uint32_t p_pixel_size = 24);
 
-    // Consulta de glifo individual por código Unicode / ASCII
+    /*metricas y consultas*/
     const GlyphMetrics* get_glyph(uint32_t p_codepoint) const;
 
-    // Métricas tipográficas globales
     float get_line_height() const { return line_height; }
     float get_ascender() const { return ascender; }
     float get_descender() const { return descender; }
     uint32_t get_font_size() const { return font_size; }
 
-    // Acceso al atlas generado en GPU
     const RenderingTexture& get_texture() const { return atlas_texture; }
-
-    // Medición geométrica de una cadena completa sin dibujarla
     Vector2 get_string_size(const String& p_text) const;
 
-    // Emite los quads del texto hacia el lote de RenderingGeometry
+    /*renderizado*/
     void draw_text(
         RenderingGeometry* p_geometry,
         const Vector2& p_position,
@@ -61,14 +61,14 @@ public:
     ) const;
 
 private:
+    /*estado interno*/
     RenderingTexture atlas_texture;
-    std::unordered_map<uint32_t, GlyphMetrics> m_glyphs;
+    std::array<GlyphMetrics, 256> m_glyphs{};
 
     uint32_t font_size = 24;
     float line_height = 0.0f;
     float ascender = 0.0f;
     float descender = 0.0f;
 
-    // Empaqueta los caracteres (ASCII + Latin-1 Extendido) en la textura atlas
     bool _build_texture_atlas(const uint8_t* p_ttf_data);
 };

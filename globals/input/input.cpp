@@ -7,31 +7,33 @@
 
 #include "input.h"
 
+/*estado interno*/
+
 std::array<bool, Input::KEY_COUNT> Input::current_keys = { false };
 std::array<bool, Input::KEY_COUNT> Input::previous_keys = { false };
 
 std::array<bool, Input::MOUSE_BUTTON_COUNT> Input::current_mouse_buttons = { false };
 std::array<bool, Input::MOUSE_BUTTON_COUNT> Input::previous_mouse_buttons = { false };
-
-std::array<Vector2, Input::MOUSE_BUTTON_COUNT> Input::mouse_press_positions = {
-    Vector2(0.0f, 0.0f), Vector2(0.0f, 0.0f), Vector2(0.0f, 0.0f),
-    Vector2(0.0f, 0.0f), Vector2(0.0f, 0.0f), Vector2(0.0f, 0.0f),
-    Vector2(0.0f, 0.0f), Vector2(0.0f, 0.0f)
-};
+std::array<Vector2, Input::MOUSE_BUTTON_COUNT> Input::mouse_press_positions = {};
 
 Vector2 Input::mouse_position = Vector2(0.0f, 0.0f);
 Vector2 Input::previous_mouse_position = Vector2(0.0f, 0.0f);
 Vector2 Input::mouse_scroll_offset = Vector2(0.0f, 0.0f);
 
-std::string Input::text_input_buffer = "";
+std::string Input::text_input_buffer;
+
+/*ciclo de actualizacion*/
 
 void Input::update() {
+    // Copia el estado actual al frame previo y limpia acumuladores por frame
     previous_keys = current_keys;
     previous_mouse_buttons = current_mouse_buttons;
     previous_mouse_position = mouse_position;
     mouse_scroll_offset = Vector2(0.0f, 0.0f);
     text_input_buffer.clear();
 }
+
+/*teclado*/
 
 bool Input::is_key_pressed(Key p_key) {
     uint16_t idx = static_cast<uint16_t>(p_key);
@@ -60,47 +62,42 @@ bool Input::is_alt_pressed() {
     return is_key_pressed(Key::AltLeft) || is_key_pressed(Key::AltRight);
 }
 
+/*acciones*/
+
 bool Input::_modifiers_match(const ActionBinding& p_binding) {
     return (is_shift_pressed() == p_binding.shift) &&
            (is_ctrl_pressed()  == p_binding.ctrl)  &&
            (is_alt_pressed()   == p_binding.alt);
 }
 
-bool Input::is_action_pressed(const std::string& p_action) {
+bool Input::_check_action(const std::string& p_action, bool (*p_key_fn)(Key), bool (*p_mouse_fn)(MouseButton)) {
     const auto* bindings = InputMap::get_action_bindings(p_action);
     if (!bindings) return false;
 
     for (const auto& b : *bindings) {
+        // Descarta el enlace si los modificadores activos no coinciden
         if (!_modifiers_match(b)) continue;
-        if (b.type == ActionBinding::Type::Key && is_key_pressed(b.key)) return true;
-        if (b.type == ActionBinding::Type::MouseButton && is_mouse_button_pressed(b.mouse_button)) return true;
+
+        // Evalua el estado mediante el predicado correspondiente al dispositivo
+        if (b.type == ActionBinding::Type::Key && p_key_fn(b.key)) return true;
+        if (b.type == ActionBinding::Type::MouseButton && p_mouse_fn(b.mouse_button)) return true;
     }
     return false;
+}
+
+bool Input::is_action_pressed(const std::string& p_action) {
+    return _check_action(p_action, &Input::is_key_pressed, &Input::is_mouse_button_pressed);
 }
 
 bool Input::is_action_just_pressed(const std::string& p_action) {
-    const auto* bindings = InputMap::get_action_bindings(p_action);
-    if (!bindings) return false;
-
-    for (const auto& b : *bindings) {
-        if (!_modifiers_match(b)) continue;
-        if (b.type == ActionBinding::Type::Key && is_key_just_pressed(b.key)) return true;
-        if (b.type == ActionBinding::Type::MouseButton && is_mouse_button_just_pressed(b.mouse_button)) return true;
-    }
-    return false;
+    return _check_action(p_action, &Input::is_key_just_pressed, &Input::is_mouse_button_just_pressed);
 }
 
 bool Input::is_action_just_released(const std::string& p_action) {
-    const auto* bindings = InputMap::get_action_bindings(p_action);
-    if (!bindings) return false;
-
-    for (const auto& b : *bindings) {
-        if (!_modifiers_match(b)) continue;
-        if (b.type == ActionBinding::Type::Key && is_key_just_released(b.key)) return true;
-        if (b.type == ActionBinding::Type::MouseButton && is_mouse_button_just_released(b.mouse_button)) return true;
-    }
-    return false;
+    return _check_action(p_action, &Input::is_key_just_released, &Input::is_mouse_button_just_released);
 }
+
+/*mouse*/
 
 bool Input::is_mouse_button_pressed(MouseButton p_button) {
     uint8_t idx = static_cast<uint8_t>(p_button);
@@ -139,6 +136,7 @@ Vector2 Input::get_mouse_scroll() {
 
 bool Input::is_mouse_dragging(MouseButton p_button) {
     uint8_t idx = static_cast<uint8_t>(p_button);
+    // Verifica rango valido y que el boton siga presionado antes de medir distancia
     if (idx >= MOUSE_BUTTON_COUNT || !current_mouse_buttons[idx]) return false;
 
     float dist_sq = (mouse_position - mouse_press_positions[idx]).length_squared();
@@ -156,15 +154,33 @@ Vector2 Input::get_mouse_drag_delta(MouseButton p_button) {
     return mouse_position - mouse_press_positions[idx];
 }
 
+/*texto*/
+
+const std::string& Input::get_text_input() {
+    return text_input_buffer;
+}
+
+void Input::clear_text_input() {
+    text_input_buffer.clear();
+}
+
+/*eventos de plataforma*/
+
 void Input::on_key_event(int p_key, int p_action) {
     if (p_key < 0 || static_cast<size_t>(p_key) >= KEY_COUNT) return;
-    if (p_action == 1) current_keys[p_key] = true;
-    else if (p_action == 0) current_keys[p_key] = false;
+
+    // 1 corresponde a presionado y 0 a liberado segun convencion de GLFW
+    if (p_action == 1) {
+        current_keys[p_key] = true;
+    } else if (p_action == 0) {
+        current_keys[p_key] = false;
+    }
 }
 
 void Input::on_mouse_button_event(int p_button, int p_action) {
     if (p_button < 0 || static_cast<size_t>(p_button) >= MOUSE_BUTTON_COUNT) return;
 
+    // Registra origen del clic al presionar y limpia estado al liberar
     if (p_action == 1) {
         current_mouse_buttons[p_button] = true;
         mouse_press_positions[p_button] = mouse_position;
@@ -178,19 +194,29 @@ void Input::on_mouse_moved_event(double p_xpos, double p_ypos) {
 }
 
 void Input::on_mouse_scrolled_event(double p_xoffset, double p_yoffset) {
-    mouse_scroll_offset = Vector2(static_cast<float>(p_xoffset), static_cast<float>(p_yoffset));
-}
-
-const std::string& Input::get_text_input() {
-    return text_input_buffer;
+    // Acumula multiples eventos de rueda recibidos dentro del mismo frame
+    mouse_scroll_offset.x += static_cast<float>(p_xoffset);
+    mouse_scroll_offset.y += static_cast<float>(p_yoffset);
 }
 
 void Input::on_char_event(uint32_t p_codepoint) {
-    if (p_codepoint >= 32 && p_codepoint < 127) {
-        text_input_buffer += static_cast<char>(p_codepoint);
-    }
-}
+    // Descarta caracteres de control no imprimibles
+    if (p_codepoint < 32 || p_codepoint == 127) return;
 
-void Input::clear_text_input() {
-    text_input_buffer.clear();
+    // Codifica el codepoint Unicode a secuencia UTF-8 de 1 a 4 bytes
+    if (p_codepoint < 0x80) {
+        text_input_buffer += static_cast<char>(p_codepoint);
+    } else if (p_codepoint < 0x800) {
+        text_input_buffer += static_cast<char>(0xC0 | (p_codepoint >> 6));
+        text_input_buffer += static_cast<char>(0x80 | (p_codepoint & 0x3F));
+    } else if (p_codepoint < 0x10000) {
+        text_input_buffer += static_cast<char>(0xE0 | (p_codepoint >> 12));
+        text_input_buffer += static_cast<char>(0x80 | ((p_codepoint >> 6) & 0x3F));
+        text_input_buffer += static_cast<char>(0x80 | (p_codepoint & 0x3F));
+    } else if (p_codepoint <= 0x10FFFF) {
+        text_input_buffer += static_cast<char>(0xF0 | (p_codepoint >> 18));
+        text_input_buffer += static_cast<char>(0x80 | ((p_codepoint >> 12) & 0x3F));
+        text_input_buffer += static_cast<char>(0x80 | ((p_codepoint >> 6) & 0x3F));
+        text_input_buffer += static_cast<char>(0x80 | (p_codepoint & 0x3F));
+    }
 }

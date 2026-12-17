@@ -20,39 +20,43 @@
 
 class JobSystem {
 public:
-    // Acceso Singleton global
+    /*ciclo de vida*/
     static JobSystem& get();
 
-    // Inicialización y apagado del pool de hilos
     void initialize(size_t p_thread_count = 0);
     void shutdown();
 
-    // Encolado básico sin retorno
-    void enqueue_raw(std::function<void()> task);
+    /*despacho de tareas*/
+    bool enqueue_raw(std::function<void()> p_task);
 
-    // Encolado con retorno de std::future
+    // Encola una tarea generica con retorno asincrono mediante std::future
     template<typename F, typename... Args>
-    auto enqueue(F&& f, Args&&... args) 
+    auto enqueue(F&& p_func, Args&&... p_args)
         -> std::future<typename std::invoke_result<F, Args...>::type> {
-        
+
         using return_type = typename std::invoke_result<F, Args...>::type;
 
         auto task = std::make_shared<std::packaged_task<return_type()>>(
-            std::bind(std::forward<F>(f), std::forward<Args>(args)...)
+            std::bind(std::forward<F>(p_func), std::forward<Args>(p_args)...)
         );
 
         std::future<return_type> res = task->get_future();
-        enqueue_raw([task]() { (*task)(); });
+        if (!enqueue_raw([task]() { (*task)(); })) {
+            (*task)();
+        }
         return res;
     }
 
-    // Paralelización particionada optimizada (el hilo invocador procesa parte del trabajo)
-    void parallel_for(size_t count, const std::function<void(size_t start, size_t end)>& loop_func);
+    void parallel_for(size_t p_count, const std::function<void(size_t start, size_t end)>& p_loop_func);
+    void wait_idle();
 
+    /*consultas*/
     size_t get_worker_count() const;
-    bool is_initialized() const { return m_initialized; }
+    bool is_initialized() const { return m_initialized.load(std::memory_order_acquire); }
+    static bool is_worker_thread();
 
 private:
+    /*estado interno*/
     JobSystem();
     ~JobSystem();
 
@@ -65,6 +69,9 @@ private:
     std::queue<std::function<void()>> m_tasks;
     std::mutex m_queue_mutex;
     std::condition_variable m_cv;
+    std::condition_variable m_idle_cv;
+
+    size_t m_active_tasks = 0;
     std::atomic<bool> m_stop;
-    bool m_initialized;
+    std::atomic<bool> m_initialized;
 };

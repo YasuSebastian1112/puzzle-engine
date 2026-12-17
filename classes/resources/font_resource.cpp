@@ -9,10 +9,14 @@
 #include "licenses_generated/default_font.h"
 #include <unordered_map>
 
+/*cache interna*/
+
 namespace {
-    // Caché indexada por tamaño en píxeles: 1 solo atlas por tamaño en todo el motor
     std::unordered_map<uint32_t, Ref<FontResource>> s_default_font_cache;
+    std::unordered_map<std::string, Ref<FontResource>> s_file_font_cache;
 }
+
+/*carga y cache*/
 
 bool FontResource::load_from_file(const String& p_filepath, uint32_t p_pixel_size) {
     set_path(p_filepath);
@@ -50,12 +54,31 @@ Ref<FontResource> FontResource::get_default_font(uint32_t p_pixel_size) {
     return Ref<FontResource>();
 }
 
-void FontResource::clear_cache() {
-    s_default_font_cache.clear();
+Ref<FontResource> FontResource::load_cached(const String& p_filepath, uint32_t p_pixel_size) {
+    std::string key = p_filepath + "|" + std::to_string(p_pixel_size);
+    auto it = s_file_font_cache.find(key);
+    if (it != s_file_font_cache.end() && it->second.is_valid()) {
+        return it->second;
+    }
+
+    Ref<FontResource> font = new FontResource();
+    if (font->load_from_file(p_filepath, p_pixel_size)) {
+        s_file_font_cache[key] = font;
+        return font;
+    }
+
+    return Ref<FontResource>();
 }
 
+void FontResource::clear_cache() {
+    s_default_font_cache.clear();
+    s_file_font_cache.clear();
+}
+
+/*metricas y renderizado*/
+
 Vector2 FontResource::get_string_size(const String& p_text) const {
-    if (!m_loaded) return Vector2(0.0f, 0.0f);
+    if (!m_loaded) return Vector2::ZERO;
     return m_rendering_text.get_string_size(p_text);
 }
 
@@ -68,5 +91,7 @@ void FontResource::draw_text(
     if (!m_loaded) return;
     m_rendering_text.draw_text(p_geometry, p_position, p_text, p_color);
 }
+
+/*registro de clase*/
 
 void FontResource::_bind_methods() {}

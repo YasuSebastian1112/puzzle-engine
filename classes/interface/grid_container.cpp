@@ -10,9 +10,13 @@
 #include <algorithm>
 #include <vector>
 
+/*ciclo de vida*/
+
 GridContainer::GridContainer(const String& p_name)
     : Container(p_name) {
 }
+
+/*propiedades*/
 
 void GridContainer::set_columns(int p_columns) {
     int clamped = std::max(1, p_columns);
@@ -36,37 +40,35 @@ void GridContainer::set_v_separation(float p_sep) {
     }
 }
 
+/*layout*/
+
 Vector2 GridContainer::get_minimum_size() const {
     auto children = get_visible_children();
-    if (children.empty()) return Vector2(0.0f, 0.0f);
+    if (children.empty()) return get_custom_minimum_size();
 
     int cols = std::max(1, columns);
-    int rows = static_cast<int>((children.size() + cols - 1) / cols);
+    int rows = static_cast<int>((children.size() + static_cast<size_t>(cols) - 1) / static_cast<size_t>(cols));
 
-    std::vector<float> col_widths(cols, 0.0f);
-    std::vector<float> row_heights(rows, 0.0f);
+    std::vector<float> col_widths(static_cast<size_t>(cols), 0.0f);
+    std::vector<float> row_heights(static_cast<size_t>(rows), 0.0f);
 
+    // Determina el ancho maximo por columna y el alto maximo por fila
     for (size_t i = 0; i < children.size(); ++i) {
-        int c = static_cast<int>(i) % cols;
-        int r = static_cast<int>(i) / cols;
+        size_t c = i % static_cast<size_t>(cols);
+        size_t r = i / static_cast<size_t>(cols);
         Vector2 min_sz = children[i]->get_minimum_size();
         col_widths[c]  = std::max(col_widths[c],  min_sz.x);
         row_heights[r] = std::max(row_heights[r], min_sz.y);
     }
 
-    float total_w = 0.0f;
-    for (int c = 0; c < cols; ++c) {
-        total_w += col_widths[c];
-        if (c > 0) total_w += h_separation;
-    }
+    float total_w = (cols > 1) ? static_cast<float>(cols - 1) * h_separation : 0.0f;
+    for (float w : col_widths) total_w += w;
 
-    float total_h = 0.0f;
-    for (int r = 0; r < rows; ++r) {
-        total_h += row_heights[r];
-        if (r > 0) total_h += v_separation;
-    }
+    float total_h = (rows > 1) ? static_cast<float>(rows - 1) * v_separation : 0.0f;
+    for (float h : row_heights) total_h += h;
 
-    return Vector2(total_w, total_h);
+    Vector2 custom = get_custom_minimum_size();
+    return Vector2(std::max(total_w, custom.x), std::max(total_h, custom.y));
 }
 
 void GridContainer::_sort_children() {
@@ -74,39 +76,41 @@ void GridContainer::_sort_children() {
     if (children.empty()) return;
 
     int cols = std::max(1, columns);
-    int rows = static_cast<int>((children.size() + cols - 1) / cols);
+    int rows = static_cast<int>((children.size() + static_cast<size_t>(cols) - 1) / static_cast<size_t>(cols));
 
-    std::vector<float> col_widths(cols, 0.0f);
-    std::vector<float> row_heights(rows, 0.0f);
+    std::vector<float> col_widths(static_cast<size_t>(cols), 0.0f);
+    std::vector<float> row_heights(static_cast<size_t>(rows), 0.0f);
 
     for (size_t i = 0; i < children.size(); ++i) {
-        int c = static_cast<int>(i) % cols;
-        int r = static_cast<int>(i) / cols;
+        size_t c = i % static_cast<size_t>(cols);
+        size_t r = i / static_cast<size_t>(cols);
         Vector2 min_sz = children[i]->get_minimum_size();
         col_widths[c]  = std::max(col_widths[c],  min_sz.x);
         row_heights[r] = std::max(row_heights[r], min_sz.y);
     }
 
-    // Calcular posiciones acumuladas de cada columna y fila
-    std::vector<float> col_x(cols, 0.0f);
+    // Calcula coordenadas acumuladas de inicio para cada columna y fila
+    std::vector<float> col_x(static_cast<size_t>(cols), 0.0f);
     for (int c = 1; c < cols; ++c) {
         col_x[c] = col_x[c - 1] + col_widths[c - 1] + h_separation;
     }
 
-    std::vector<float> row_y(rows, 0.0f);
+    std::vector<float> row_y(static_cast<size_t>(rows), 0.0f);
     for (int r = 1; r < rows; ++r) {
         row_y[r] = row_y[r - 1] + row_heights[r - 1] + v_separation;
     }
 
     for (size_t i = 0; i < children.size(); ++i) {
-        int c = static_cast<int>(i) % cols;
-        int r = static_cast<int>(i) / cols;
+        size_t c = i % static_cast<size_t>(cols);
+        size_t r = i / static_cast<size_t>(cols);
         fit_child_in_rect(children[i], Rect2(col_x[c], row_y[r], col_widths[c], row_heights[r]));
     }
 }
 
+/*registro de clase*/
+
 void GridContainer::_bind_methods() {
-    ClassDB::add_property("columns", &GridContainer::set_columns, &GridContainer::get_columns);
+    ClassDB::add_property("columns",      &GridContainer::set_columns,      &GridContainer::get_columns);
     ClassDB::add_property("h_separation", &GridContainer::set_h_separation, &GridContainer::get_h_separation);
     ClassDB::add_property("v_separation", &GridContainer::set_v_separation, &GridContainer::get_v_separation);
 }

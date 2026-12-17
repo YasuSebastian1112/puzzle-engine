@@ -12,6 +12,9 @@
 #include <vector>
 #include <unordered_map>
 
+/*estructuras*/
+
+// Enlace individual entre una accion logica y un evento de teclado o mouse
 struct ActionBinding {
     enum class Type : uint8_t {
         Key,
@@ -45,10 +48,19 @@ struct ActionBinding {
         b.alt = p_alt;
         return b;
     }
+
+    // Compara tipo, codigo de entrada y estado de modificadores para evitar duplicados
+    bool operator==(const ActionBinding& p_other) const {
+        if (type != p_other.type || shift != p_other.shift || ctrl != p_other.ctrl || alt != p_other.alt) {
+            return false;
+        }
+        return (type == Type::Key) ? (key == p_other.key) : (mouse_button == p_other.mouse_button);
+    }
 };
 
 class InputMap {
 public:
+    /*gestion de acciones*/
     static void load_default_actions();
 
     static void add_action(const std::string& p_action);
@@ -59,12 +71,15 @@ public:
     static void action_add_mouse_button(const std::string& p_action, MouseButton p_button, bool p_shift = false, bool p_ctrl = false, bool p_alt = false);
     static void action_erase_events(const std::string& p_action);
 
+    /*consultas*/
     static const std::vector<ActionBinding>* get_action_bindings(const std::string& p_action);
     static std::vector<std::string> get_actions();
 
 private:
+    /*estado interno*/
     static std::unordered_map<std::string, std::vector<ActionBinding>> actions;
     static bool defaults_loaded;
 
     static void _ensure_defaults();
+    static void _add_binding(const std::string& p_action, const ActionBinding& p_binding);
 };

@@ -10,20 +10,10 @@
 #include "core/scene_tree.h"
 #include <algorithm>
 
-void Object::_bind_methods() {
-    // La raíz Object no expone propiedades específicas por defecto
-}
-
-bool Object::set(const std::string& p_property, const std::vector<std::string>& p_args) {
-    return ClassDB::get_singleton().set_property(this, get_class_name(), p_property, p_args);
-}
-
-std::string Object::get(const std::string& p_property) const {
-    return ClassDB::get_singleton().get_property(this, get_class_name(), p_property);
-}
+/*ciclo de vida*/
 
 Object::Object() {
-    instance_id = next_instance_id++;
+    instance_id = next_instance_id.fetch_add(1, std::memory_order_relaxed);
 }
 
 Object::~Object() = default;
@@ -35,15 +25,22 @@ void Object::queue_free() {
     }
 }
 
+/*propiedades dinamicas*/
 
-// -----------------------------------------------------------------------------
-// SEÑALES
-// -----------------------------------------------------------------------------
+bool Object::set(const std::string& p_property, const std::vector<std::string>& p_args) {
+    return ClassDB::get_singleton().set_property(this, get_class_name(), p_property, p_args);
+}
+
+std::string Object::get(const std::string& p_property) const {
+    return ClassDB::get_singleton().get_property(this, get_class_name(), p_property);
+}
+
+/*senales*/
+
 void Object::add_user_signal(const std::string& p_signal) {
     if (!signal_map) {
         signal_map = std::make_unique<SignalMap>();
     }
-    // Crea la entrada vacía en el mapa (marca la señal como válida en esta instancia)
     (*signal_map)[p_signal];
 }
 
@@ -55,6 +52,8 @@ bool Object::has_signal(const std::string& p_signal) const {
 }
 
 void Object::connect(const std::string& p_signal, const SignalCallback& p_callback) {
+    if (!p_callback) return;
+
     if (!signal_map) {
         signal_map = std::make_unique<SignalMap>();
     }
@@ -83,15 +82,23 @@ void Object::disconnect(const std::string& p_signal, Object* p_target, const std
         }),
         list.end()
     );
+
+    // Libera la entrada y el mapa completo si ya no quedan conexiones activas
+    if (list.empty()) {
+        signal_map->erase(it);
+        if (signal_map->empty()) {
+            signal_map.reset();
+        }
+    }
 }
 
 void Object::emit_signal(const std::string& p_signal, const std::vector<Variant>& p_args) {
     if (!signal_map) return;
 
     auto it = signal_map->find(p_signal);
-    if (it == signal_map->end()) return;
+    if (it == signal_map->end() || it->second.empty()) return;
 
-    // Copia local segura por si un callback conecta/desconecta durante la emisión
+    // Copia local para tolerar conexiones o desconexiones durante la emision
     auto connections = it->second;
     for (const auto& conn : connections) {
         if (conn.callback) {
@@ -116,9 +123,8 @@ void Object::disconnect_all(const std::string& p_signal) {
     }
 }
 
-// -----------------------------------------------------------------------------
-// METADATA
-// -----------------------------------------------------------------------------
+/*metadatos*/
+
 void Object::set_meta(const std::string& p_name, const Variant& p_value) {
     if (!metadata) {
         metadata = std::make_unique<MetaMap>();
@@ -148,4 +154,9 @@ void Object::remove_meta(const std::string& p_name) {
     if (metadata->empty()) {
         metadata.reset();
     }
+}
+
+/*registro de clase*/
+
+void Object::_bind_methods() {
 }

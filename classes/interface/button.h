@@ -19,6 +19,9 @@ class Button : public Interface {
     CLASS_TYPE(Button, Interface);
 
 public:
+    /*tipos y enums*/
+
+    // Estado visual actual del boton
     enum class DrawMode {
         Normal,
         Hover,
@@ -26,45 +29,48 @@ public:
         Disabled
     };
 
-    void set_text(const String& p_text);
-    String get_text() const { return text; }
-
-    void set_font(const Ref<FontResource>& p_font);
-    Ref<FontResource> get_font() const { return font; }
-
-    void set_texture(const Ref<Texture>& p_texture);
-    Ref<Texture> get_texture() const { return texture; }
-
-    void set_disabled(bool p_disabled);
-    bool is_disabled() const { return disabled; }
-
-    void set_style_normal(const Ref<StyleBox>& p_style);
-    Ref<StyleBox> get_style_normal() const { return style_normal; }
-
-    void set_style_hover(const Ref<StyleBox>& p_style);
-    Ref<StyleBox> get_style_hover() const { return style_hover; }
-
-    void set_style_pressed(const Ref<StyleBox>& p_style);
-    Ref<StyleBox> get_style_pressed() const { return style_pressed; }
-
-    void set_style_disabled(const Ref<StyleBox>& p_style);
-    Ref<StyleBox> get_style_disabled() const { return style_disabled; }
-
-    void set_style_focus(const Ref<StyleBox>& p_style);
-    Ref<StyleBox> get_style_focus() const { return style_focus; }
-
-    DrawMode get_draw_mode() const { return current_draw_mode; }
-
-    void set_on_pressed(std::function<void()> p_callback) { on_pressed_callback = std::move(p_callback); }
+    /*ciclo de vida*/
+    Button(const String& p_name = "Button");
+    virtual ~Button() override = default;
 
     virtual Vector2 get_minimum_size() const override;
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
-    Button(const String& p_name = "Button");
-    virtual ~Button() override = default;
+    /*propiedades*/
+    void set_text(const String& p_text);
+    const String& get_text() const { return text; }
+
+    void set_font(const Ref<FontResource>& p_font);
+    const Ref<FontResource>& get_font() const { return font; }
+
+    void set_texture(const Ref<Texture>& p_texture);
+    const Ref<Texture>& get_texture() const { return texture; }
+
+    void set_disabled(bool p_disabled);
+    bool is_disabled() const { return disabled; }
+
+    /*estilos*/
+    void set_style_normal(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_style_normal() const { return style_normal; }
+
+    void set_style_hover(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_style_hover() const { return style_hover; }
+
+    void set_style_pressed(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_style_pressed() const { return style_pressed; }
+
+    void set_style_disabled(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_style_disabled() const { return style_disabled; }
+
+    void set_style_focus(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_style_focus() const { return style_focus; }
+
+    DrawMode get_draw_mode() const { return current_draw_mode; }
+    void set_on_pressed(std::function<void()> p_callback) { on_pressed_callback = std::move(p_callback); }
 
 private:
+    /*estado interno*/
     String text = "Button";
     Ref<FontResource> font;
     Ref<Texture> texture;
@@ -75,14 +81,13 @@ private:
     Ref<StyleBox> style_disabled;
     Ref<StyleBox> style_focus;
 
+    std::function<void()> on_pressed_callback;
+    Color color_text = Color(0.95f, 0.95f, 0.98f, 1.0f);
+
+    DrawMode current_draw_mode = DrawMode::Normal;
     bool disabled = false;
     bool is_hovered = false;
     bool is_pressed = false;
-
-    DrawMode current_draw_mode = DrawMode::Normal;
-    std::function<void()> on_pressed_callback;
-
-    Color color_text = Color(0.95f, 0.95f, 0.98f, 1.0f);
 
     void _ensure_default_font() const;
     void _ensure_default_styles() const;

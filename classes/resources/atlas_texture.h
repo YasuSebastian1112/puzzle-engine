@@ -15,23 +15,27 @@ class AtlasTexture : public Texture {
     CLASS_TYPE(AtlasTexture, Texture);
 
 private:
+    /*estado interno*/
     Ref<Texture> atlas;
     Rect2 region = Rect2(0.0f, 0.0f, 0.0f, 0.0f);
     Rect2 margin = Rect2(0.0f, 0.0f, 0.0f, 0.0f);
 
 public:
+    /*ciclo de vida*/
     AtlasTexture() = default;
     virtual ~AtlasTexture() override = default;
 
+    /*propiedades*/
     void set_atlas(const Ref<Texture>& p_atlas) { atlas = p_atlas; }
-    Ref<Texture> get_atlas() const { return atlas; }
+    const Ref<Texture>& get_atlas() const { return atlas; }
 
     void set_region(const Rect2& p_region) { region = p_region; }
-    Rect2 get_region() const { return region; }
+    const Rect2& get_region() const { return region; }
 
     void set_margin(const Rect2& p_margin) { margin = p_margin; }
-    Rect2 get_margin() const { return margin; }
+    const Rect2& get_margin() const { return margin; }
 
+    /*coordenadas uv*/
     Rect2 get_uv_rect() const {
         if (!atlas.is_valid() || !atlas->is_valid()) return Rect2(0.0f, 0.0f, 1.0f, 1.0f);
 
@@ -43,6 +47,7 @@ public:
         float rh = (region.size.y > 0.0f) ? region.size.y : h;
         Rect2 local_uv(region.position.x / w, region.position.y / h, rw / w, rh / h);
 
+        // Compone coordenadas UV de forma recursiva si el atlas padre tambien es un AtlasTexture
         if (const AtlasTexture* parent_atlas = Object::cast_to<AtlasTexture>(atlas.ptr())) {
             Rect2 parent_uv = parent_atlas->get_uv_rect();
             return Rect2(
@@ -56,6 +61,7 @@ public:
         return local_uv;
     }
 
+    /*consultas*/
     virtual int get_width() const override {
         if (region.size.x > 0.0f) return static_cast<int>(region.size.x);
         return atlas.is_valid() ? atlas->get_width() : 0;

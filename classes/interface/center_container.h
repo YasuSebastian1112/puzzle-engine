@@ -13,9 +13,11 @@ class CenterContainer : public Container {
     CLASS_TYPE(CenterContainer, Container);
 
 public:
+    /*ciclo de vida*/
     CenterContainer(const String& p_name = "CenterContainer");
     virtual ~CenterContainer() override = default;
 
+    /*layout*/
     virtual Vector2 get_minimum_size() const override;
 
 protected:

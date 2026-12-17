@@ -15,11 +15,14 @@
 
 class Input {
 public:
+    /*constantes*/
     static constexpr size_t KEY_COUNT = 512;
     static constexpr size_t MOUSE_BUTTON_COUNT = 8;
 
+    /*ciclo de actualizacion*/
     static void update();
 
+    /*teclado*/
     static bool is_key_pressed(Key p_key);
     static bool is_key_just_pressed(Key p_key);
     static bool is_key_just_released(Key p_key);
@@ -28,10 +31,12 @@ public:
     static bool is_ctrl_pressed();
     static bool is_alt_pressed();
 
+    /*acciones*/
     static bool is_action_pressed(const std::string& p_action);
     static bool is_action_just_pressed(const std::string& p_action);
     static bool is_action_just_released(const std::string& p_action);
 
+    /*mouse*/
     static bool is_mouse_button_pressed(MouseButton p_button);
     static bool is_mouse_button_just_pressed(MouseButton p_button);
     static bool is_mouse_button_just_released(MouseButton p_button);
@@ -45,16 +50,19 @@ public:
     static Vector2 get_mouse_drag_origin(MouseButton p_button = MouseButton::Left);
     static Vector2 get_mouse_drag_delta(MouseButton p_button = MouseButton::Left);
 
+    /*texto*/
+    static const std::string& get_text_input();
+    static void clear_text_input();
+
+    /*eventos de plataforma*/
     static void on_key_event(int p_key, int p_action);
     static void on_mouse_button_event(int p_button, int p_action);
     static void on_mouse_moved_event(double p_xpos, double p_ypos);
     static void on_mouse_scrolled_event(double p_xoffset, double p_yoffset);
-
-    static const std::string& get_text_input();
     static void on_char_event(uint32_t p_codepoint);
-    static void clear_text_input();
 
 private:
+    /*estado interno*/
     static std::array<bool, KEY_COUNT> current_keys;
     static std::array<bool, KEY_COUNT> previous_keys;
 
@@ -71,4 +79,5 @@ private:
     static constexpr float DRAG_THRESHOLD = 3.0f;
 
     static bool _modifiers_match(const ActionBinding& p_binding);
+    static bool _check_action(const std::string& p_action, bool (*p_key_fn)(Key), bool (*p_mouse_fn)(MouseButton));
 };

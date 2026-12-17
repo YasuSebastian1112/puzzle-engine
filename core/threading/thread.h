@@ -16,25 +16,34 @@
 
 class Thread {
 public:
+    /*tipos y enums*/
+
+    // Modalidades de ejecucion del hilo encapsulado
     enum Mode {
         MODE_SINGLE_TASK,
         MODE_PERSISTENT
     };
 
+    /*ciclo de vida*/
     Thread(Mode p_mode = MODE_SINGLE_TASK);
     ~Thread();
 
     Thread(const Thread&) = delete;
     Thread& operator=(const Thread&) = delete;
 
+    /*control de ejecucion*/
     void start(std::function<void()> p_callable);
     void start_persistent();
-    void post_task(std::function<void()> p_task);
+    bool post_task(std::function<void()> p_task);
     void wait_to_finish();
 
+    /*consultas*/
     bool is_alive() const;
+    bool is_current_thread() const;
+    size_t get_pending_task_count();
 
 private:
+    /*estado interno*/
     void persistent_loop();
 
     Mode m_mode;

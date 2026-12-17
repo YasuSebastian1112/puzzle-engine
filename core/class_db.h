@@ -16,6 +16,8 @@
 
 class Object;
 
+/*metadatos de reflexion*/
+
 struct SignalInfo {
     std::string name;
     std::vector<std::string> arguments;
@@ -23,8 +25,17 @@ struct SignalInfo {
 
 using MethodCallback = std::function<void(Object*, const std::vector<Variant>&)>;
 
+struct EnumConstantInfo {
+    std::string name;
+    int64_t value = 0;
+};
+
+// Descriptor de propiedad con tipo y pista visual para el futuro inspector UI
 struct PropertyInfo {
     std::string name;
+    PropertyType type = PropertyType::Nil;
+    PropertyHint hint = PropertyHint::None;
+    std::string hint_string;
     std::function<void(Object*, const std::vector<std::string>&)> setter;
     std::function<std::string(const Object*)> getter;
 };
@@ -32,146 +43,170 @@ struct PropertyInfo {
 struct ClassInfo {
     std::string name;
     std::string parent_class;
+    std::function<Object*()> creator;
     std::unordered_map<std::string, PropertyInfo> properties;
     std::unordered_map<std::string, SignalInfo> signals;
     std::unordered_map<std::string, MethodCallback> methods;
+    std::unordered_map<std::string, std::vector<EnumConstantInfo>> enums;
 };
 
 class ClassDB {
 public:
+    /*ciclo de vida*/
     static ClassDB& get_singleton() {
         static ClassDB singleton;
         return singleton;
     }
+
+    /*registro de clases y miembros*/
 
     template <typename T>
     static void register_class() {
         std::string class_name = T::get_class_static();
         std::string parent_name = T::get_parent_class_static();
 
-        get_singleton().register_class_internal(class_name, parent_name);
+        std::function<Object*()> factory = nullptr;
+        if constexpr (std::is_default_constructible_v<T>) {
+            factory = []() -> Object* { return new T(); };
+        }
+
+        get_singleton().register_class_internal(class_name, parent_name, std::move(factory));
         T::_bind_methods();
     }
 
-    
     template <typename T, typename PropType, typename RetType>
     static void add_property(
-        const std::string& prop_name,
-        void (T::*setter)(PropType),
-        RetType (T::*getter)() const
+        const std::string& p_prop_name,
+        void (T::*p_setter)(PropType),
+        RetType (T::*p_getter)() const,
+        PropertyHint p_hint = PropertyHint::None,
+        const std::string& p_hint_string = ""
     ) {
         using CleanType = std::decay_t<PropType>;
-
-        PropertyInfo prop;
-        prop.name = prop_name;
-
-        prop.setter = [setter](Object* obj, const std::vector<std::string>& args) {
-            T* instance = static_cast<T*>(obj);
-            if (instance) {
-                (instance->*setter)(PropertyConverter<CleanType>::from_args(args));
-            }
-        };
-
-        prop.getter = [getter](const Object* obj) -> std::string {
-            const T* instance = static_cast<const T*>(obj);
-            if (instance) {
-                return PropertyConverter<CleanType>::to_string((instance->*getter)());
-            }
-            return "";
-        };
-
-        get_singleton().add_property_internal(T::get_class_static(), prop);
+        _register_property_impl<T, CleanType>(
+            p_prop_name,
+            [p_setter](T* p_inst, const CleanType& p_val) { (p_inst->*p_setter)(p_val); },
+            p_getter,
+            p_hint,
+            p_hint_string
+        );
     }
 
     template <typename T, typename PropType, typename RetType>
     static void add_property(
-        const std::string& prop_name,
-        void (T::*setter)(const PropType&),
-        RetType (T::*getter)() const
+        const std::string& p_prop_name,
+        void (T::*p_setter)(const PropType&),
+        RetType (T::*p_getter)() const,
+        PropertyHint p_hint = PropertyHint::None,
+        const std::string& p_hint_string = ""
     ) {
         using CleanType = std::decay_t<PropType>;
+        _register_property_impl<T, CleanType>(
+            p_prop_name,
+            [p_setter](T* p_inst, const CleanType& p_val) { (p_inst->*p_setter)(p_val); },
+            p_getter,
+            p_hint,
+            p_hint_string
+        );
+    }
 
-        PropertyInfo prop;
-        prop.name = prop_name;
-
-        prop.setter = [setter](Object* obj, const std::vector<std::string>& args) {
-            T* instance = static_cast<T*>(obj);
-            if (instance) {
-                (instance->*setter)(PropertyConverter<CleanType>::from_args(args));
-            }
-        };
-
-        prop.getter = [getter](const Object* obj) -> std::string {
-            const T* instance = static_cast<const T*>(obj);
-            if (instance) {
-                return PropertyConverter<CleanType>::to_string((instance->*getter)());
-            }
-            return "";
-        };
-
-        get_singleton().add_property_internal(T::get_class_static(), prop);
+    template <typename T, typename EnumType>
+    static void bind_enum_constant(const std::string& p_enum_name, const std::string& p_const_name, EnumType p_value) {
+        static_assert(std::is_enum_v<EnumType>, "bind_enum_constant requiere un tipo enum.");
+        get_singleton().add_enum_constant_internal(
+            T::get_class_static(),
+            p_enum_name,
+            p_const_name,
+            static_cast<int64_t>(p_value)
+        );
     }
 
     template <typename T>
-    static void add_signal(const std::string& signal_name, const std::vector<std::string>& args = {}) {
-        SignalInfo sig{ signal_name, args };
+    static void add_signal(const std::string& p_signal_name, const std::vector<std::string>& p_args = {}) {
+        SignalInfo sig{ p_signal_name, p_args };
         get_singleton().add_signal_internal(T::get_class_static(), sig);
     }
 
     template <typename T>
-    static void bind_method(const std::string& method_name, void (T::*method)()) {
-        MethodCallback cb = [method](Object* obj, const std::vector<Variant>&) {
-            if (T* instance = static_cast<T*>(obj)) {
-                (instance->*method)();
+    static void bind_method(const std::string& p_method_name, void (T::*p_method)()) {
+        MethodCallback cb = [p_method](Object* p_obj, const std::vector<Variant>&) {
+            if (T* instance = static_cast<T*>(p_obj)) {
+                (instance->*p_method)();
             }
         };
-        get_singleton().add_method_internal(T::get_class_static(), method_name, std::move(cb));
+        get_singleton().add_method_internal(T::get_class_static(), p_method_name, std::move(cb));
     }
 
     template <typename T>
-    static void bind_method(const std::string& method_name, void (T::*method)(const std::vector<Variant>&)) {
-        MethodCallback cb = [method](Object* obj, const std::vector<Variant>& args) {
-            if (T* instance = static_cast<T*>(obj)) {
-                (instance->*method)(args);
+    static void bind_method(const std::string& p_method_name, void (T::*p_method)(const std::vector<Variant>&)) {
+        MethodCallback cb = [p_method](Object* p_obj, const std::vector<Variant>& p_args) {
+            if (T* instance = static_cast<T*>(p_obj)) {
+                (instance->*p_method)(p_args);
             }
         };
-        get_singleton().add_method_internal(T::get_class_static(), method_name, std::move(cb));
+        get_singleton().add_method_internal(T::get_class_static(), p_method_name, std::move(cb));
     }
 
-    bool set_property(Object* obj, const std::string& class_name, const std::string& prop_name, const std::vector<std::string>& args);
-    std::string get_property(const Object* obj, const std::string& class_name, const std::string& prop_name) const;
-    const ClassInfo* get_class_info(const std::string& class_name) const;
-    std::vector<std::pair<std::string, std::vector<std::string>>> get_property_list(const std::string& class_name) const;
-    bool has_signal(const std::string& class_name, const std::string& signal_name) const;
-    std::vector<std::pair<std::string, std::vector<SignalInfo>>> get_signal_list(const std::string& class_name) const;
-    bool call_method(Object* obj, const std::string& class_name, const std::string& method_name, const std::vector<Variant>& args = {}) const;
+    /*instanciacion y consultas*/
+    Object* instantiate(const std::string& p_class_name) const;
+    bool can_instantiate(const std::string& p_class_name) const;
+    std::vector<std::string> get_registered_classes() const;
+    const ClassInfo* get_class_info(const std::string& p_class_name) const;
 
+    /*propiedades, senales y metodos*/
+    bool set_property(Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name, const std::vector<std::string>& p_args);
+    std::string get_property(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const;
+    std::vector<std::pair<std::string, std::vector<std::string>>> get_property_list(const std::string& p_class_name) const;
 
+    /*soporte para inspector ui*/
+    std::vector<std::pair<std::string, std::vector<PropertyInfo>>> get_property_info_list(const std::string& p_class_name) const;
+    const PropertyInfo* get_property_info(const std::string& p_class_name, const std::string& p_prop_name) const;
+    std::vector<EnumConstantInfo> get_enum_constants(const std::string& p_class_name, const std::string& p_enum_name) const;
+
+    bool has_signal(const std::string& p_class_name, const std::string& p_signal_name) const;
+    std::vector<std::pair<std::string, std::vector<SignalInfo>>> get_signal_list(const std::string& p_class_name) const;
+    bool call_method(Object* p_obj, const std::string& p_class_name, const std::string& p_method_name, const std::vector<Variant>& p_args = {}) const;
 
 private:
+    /*estado interno*/
     ClassDB() = default;
     ~ClassDB() = default;
 
-    void register_class_internal(const std::string& class_name, const std::string& parent_name);
-    void add_property_internal(const std::string& class_name, const PropertyInfo& prop);
+    template <typename T, typename CleanType, typename SetterFn, typename RetType>
+    static void _register_property_impl(
+        const std::string& p_prop_name,
+        SetterFn p_setter_fn,
+        RetType (T::*p_getter)() const,
+        PropertyHint p_hint,
+        const std::string& p_hint_string
+    ) {
+        PropertyInfo prop;
+        prop.name = p_prop_name;
+        prop.type = PropertyConverter<CleanType>::get_type();
+        prop.hint = (p_hint == PropertyHint::None && prop.type == PropertyType::Enum) ? PropertyHint::Enum : p_hint;
+        prop.hint_string = p_hint_string;
 
-    void add_signal_internal(const std::string& class_name, const SignalInfo& sig);
-    void add_method_internal(const std::string& class_name, const std::string& method_name, MethodCallback cb);
+        prop.setter = [p_setter_fn](Object* p_obj, const std::vector<std::string>& p_args) {
+            if (T* instance = static_cast<T*>(p_obj)) {
+                p_setter_fn(instance, PropertyConverter<CleanType>::from_args(p_args));
+            }
+        };
+
+        prop.getter = [p_getter](const Object* p_obj) -> std::string {
+            if (const T* instance = static_cast<const T*>(p_obj)) {
+                return PropertyConverter<CleanType>::to_string((instance->*p_getter)());
+            }
+            return "";
+        };
+
+        get_singleton().add_property_internal(T::get_class_static(), prop);
+    }
+
+    void register_class_internal(const std::string& p_class_name, const std::string& p_parent_name, std::function<Object*()> p_creator);
+    void add_property_internal(const std::string& p_class_name, const PropertyInfo& p_prop);
+    void add_enum_constant_internal(const std::string& p_class_name, const std::string& p_enum_name, const std::string& p_const_name, int64_t p_value);
+    void add_signal_internal(const std::string& p_class_name, const SignalInfo& p_sig);
+    void add_method_internal(const std::string& p_class_name, const std::string& p_method_name, MethodCallback p_cb);
 
     std::unordered_map<std::string, ClassInfo> classes;
-};
-
-template <typename T> // generica, para cada recurso nuveo 
-struct PropertyConverter<Ref<T>> {
-    static Ref<T> from_args(const std::vector<std::string>& args) {
-        (void)args;
-        return Ref<T>();
-    }
-
-    static std::string to_string(const Ref<T>& val) {
-        if (!val.is_valid()) {
-            return "null";
-        }
-        return std::string("<") + val->get_class_name() + ">";
-    }
 };

@@ -6,88 +6,102 @@
 // ========================================================================= //
 
 #include "sprite_2d.h"
+#include "classes/resources/atlas_texture.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include "core/class_db.h"
 
+/*ciclo de vida*/
+
 Sprite2D::Sprite2D(const String& p_name) : Node2D(p_name) {}
 
-void Sprite2D::set_texture(const Ref<Texture2D>& p_texture) {
+/*propiedades*/
+
+void Sprite2D::set_texture(const Ref<Texture>& p_texture) {
+    if (texture == p_texture) return;
     texture = p_texture;
     queue_redraw();
 }
 
 void Sprite2D::set_centered(bool p_centered) {
+    if (centered == p_centered) return;
     centered = p_centered;
     queue_redraw();
 }
 
 void Sprite2D::set_offset(const Vector2& p_offset) {
+    if (offset == p_offset) return;
     offset = p_offset;
     queue_redraw();
 }
 
 void Sprite2D::set_flip_h(bool p_flip) {
+    if (flip_h == p_flip) return;
     flip_h = p_flip;
     queue_redraw();
 }
 
 void Sprite2D::set_flip_v(bool p_flip) {
+    if (flip_v == p_flip) return;
     flip_v = p_flip;
     queue_redraw();
 }
 
-void Sprite2D::_draw(RenderingGeometry* p_geometry) {
-    if (!p_geometry || !texture.is_valid()) return;
+/*render y limites*/
 
-    const RenderingTexture& r_tex = texture->get_rendering_texture();
-
-    Size2i raw_size = texture->get_size();
-    if (raw_size.width <= 0 || raw_size.height <= 0) return;
-
-    // Origen local según centrado y offset
-    Vector2 tex_size(static_cast<float>(raw_size.width), static_cast<float>(raw_size.height));
-    Vector2 local_pos = offset;
-    if (centered) {
-        local_pos -= tex_size * 0.5f;
+Rect2 Sprite2D::get_editable_rect() const {
+    if (!texture.is_valid() || !texture->is_valid()) {
+        return Spatial2D::get_editable_rect();
     }
 
-    // Proyección mediante la matriz afín global de Node2D
-    Transform2D xform = get_global_transform();
-
-    // Definición de las 4 esquinas del quad en espacio local (incorporando offset y centrado)
-    Vector2 p0 = local_pos;                                      // Top-Left local
-    Vector2 p1 = local_pos + Vector2(tex_size.x, 0.0f);          // Top-Right local
-    Vector2 p2 = local_pos + tex_size;                           // Bottom-Right local
-    Vector2 p3 = local_pos + Vector2(0.0f, tex_size.y);          // Bottom-Left local
-
-    // Transformación de cada vértice al espacio de pantalla aplicando posición, rotación y escala
-    Vector2 v0 = xform.xform(p0);
-    Vector2 v1 = xform.xform(p1);
-    Vector2 v2 = xform.xform(p2);
-    Vector2 v3 = xform.xform(p3);
-
-    // Coordenadas UV base con soporte de volteo horizontal y vertical (flip_h y flip_v)
-    Vector2 uv_min(flip_h ? 1.0f : 0.0f, flip_v ? 1.0f : 0.0f);
-    Vector2 uv_max(flip_h ? 0.0f : 1.0f, flip_v ? 0.0f : 1.0f);
-
-    Vector2 uv0(uv_min.x, uv_min.y);
-    Vector2 uv1(uv_max.x, uv_min.y);
-    Vector2 uv2(uv_max.x, uv_max.y);
-    Vector2 uv3(uv_min.x, uv_max.y);
-
-    // Emisión al batcher existente con modulación de color y vértices transformados
-    r_tex.draw_quad(p_geometry, v0, v1, v2, v3, uv0, uv1, uv2, uv3, get_global_modulate());
+    Vector2 tex_size(static_cast<float>(texture->get_width()), static_cast<float>(texture->get_height()));
+    Vector2 local_pos = centered ? (offset - tex_size * 0.5f) : offset;
+    return Rect2(local_pos, tex_size);
 }
 
-// -----------------------------------------------------------------------------
-// VINCULACIÓN AL SISTEMA DE REFLEXIÓN (ClassDB)
-// -----------------------------------------------------------------------------
+void Sprite2D::_draw(RenderingGeometry* p_geometry) {
+    if (!p_geometry || !texture.is_valid() || !texture->is_valid()) return;
+
+    int w = texture->get_width();
+    int h = texture->get_height();
+    if (w <= 0 || h <= 0) return;
+
+    Vector2 tex_size(static_cast<float>(w), static_cast<float>(h));
+    Vector2 local_pos = centered ? (offset - tex_size * 0.5f) : offset;
+
+    // Proyeccion de las cuatro esquinas locales al espacio global mediante la matriz afin de Node2D
+    Transform2D xform = get_global_transform();
+    Vector2 v0 = xform.xform(local_pos);
+    Vector2 v1 = xform.xform(local_pos + Vector2(tex_size.x, 0.0f));
+    Vector2 v2 = xform.xform(local_pos + tex_size);
+    Vector2 v3 = xform.xform(local_pos + Vector2(0.0f, tex_size.y));
+
+    float u0 = 0.0f, v_uv0 = 0.0f, u1 = 1.0f, v_uv1 = 1.0f;
+    // Aplica recorte UV si la textura asignada es un AtlasTexture
+    if (const AtlasTexture* atlas = Object::cast_to<AtlasTexture>(texture.ptr())) {
+        Rect2 uv = atlas->get_uv_rect();
+        u0 = uv.position.x;
+        v_uv0 = uv.position.y;
+        u1 = uv.position.x + uv.size.x;
+        v_uv1 = uv.position.y + uv.size.y;
+    }
+
+    if (flip_h) { float tmp = u0; u0 = u1; u1 = tmp; }
+    if (flip_v) { float tmp = v_uv0; v_uv0 = v_uv1; v_uv1 = tmp; }
+
+    p_geometry->push_quad(
+        v0, v1, v2, v3,
+        Vector2(u0, v_uv0), Vector2(u1, v_uv0), Vector2(u1, v_uv1), Vector2(u0, v_uv1),
+        get_global_modulate(),
+        texture->get_rid()
+    );
+}
+
+/*registro de clase*/
+
 void Sprite2D::_bind_methods() {
     ClassDB::add_property("centered", &Sprite2D::set_centered, &Sprite2D::is_centered);
     ClassDB::add_property("offset",   &Sprite2D::set_offset,   &Sprite2D::get_offset);
     ClassDB::add_property("flip_h",   &Sprite2D::set_flip_h,   &Sprite2D::is_flipped_h);
     ClassDB::add_property("flip_v",   &Sprite2D::set_flip_v,   &Sprite2D::is_flipped_v);
-
-    ClassDB::add_property("texture", &Sprite2D::set_texture, &Sprite2D::get_texture);
-
+    ClassDB::add_property("texture",  &Sprite2D::set_texture,  &Sprite2D::get_texture);
 }

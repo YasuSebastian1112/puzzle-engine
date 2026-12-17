@@ -10,16 +10,21 @@
 #include "object.h"
 #include <atomic>
 
+/*refcounted*/
+
 class RefCounted : public Object {
     CLASS_TYPE(RefCounted, Object);
 
 private:
+    /*estado interno*/
     mutable std::atomic<uint32_t> ref_count{0};
 
 public:
+    /*ciclo de vida*/
     RefCounted() = default;
     virtual ~RefCounted() = default;
 
+    /*conteo de referencias*/
     bool reference() const {
         ref_count.fetch_add(1, std::memory_order_relaxed);
         return true;
@@ -38,10 +43,13 @@ public:
     }
 };
 
-// Smart pointer intrusivo equivalente a Ref<T> de Godot
+/*puntero intrusivo ref*/
+
+// Smart pointer intrusivo con conteo de referencias atomico
 template <typename T>
 class Ref {
 private:
+    /*estado interno*/
     T* reference_ptr = nullptr;
 
     void ref(T* p_ptr) {
@@ -61,6 +69,7 @@ private:
     }
 
 public:
+    /*constructores y ciclo de vida*/
     Ref() = default;
 
     Ref(T* p_ptr) {
@@ -84,6 +93,7 @@ public:
         unref();
     }
 
+    /*operadores*/
     Ref& operator=(const Ref& p_other) {
         ref(p_other.reference_ptr);
         return *this;
@@ -103,6 +113,7 @@ public:
         return *this;
     }
 
+    /*acceso*/
     T* operator->() const { return reference_ptr; }
     T& operator*() const { return *reference_ptr; }
     T* ptr() const { return reference_ptr; }

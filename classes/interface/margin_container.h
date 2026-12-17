@@ -13,9 +13,11 @@ class MarginContainer : public Container {
     CLASS_TYPE(MarginContainer, Container);
 
 public:
+    /*ciclo de vida*/
     MarginContainer(const String& p_name = "MarginContainer");
     virtual ~MarginContainer() override = default;
 
+    /*margenes*/
     void set_margin_left(float p_val);
     float get_margin_left() const { return margin_left; }
 
@@ -31,12 +33,14 @@ public:
     void set_margins(float p_all);
     void set_margins(float p_left, float p_top, float p_right, float p_bottom);
 
+    /*layout*/
     virtual Vector2 get_minimum_size() const override;
 
 protected:
     virtual void _sort_children() override;
 
 private:
+    /*estado interno*/
     float margin_left   = 0.0f;
     float margin_top    = 0.0f;
     float margin_right  = 0.0f;

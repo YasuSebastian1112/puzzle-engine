@@ -15,11 +15,15 @@ class TextureRect : public Interface {
     CLASS_TYPE(TextureRect, Interface);
 
 public:
+    /*tipos y enums*/
+
+    // Comportamiento del tamano minimo respecto a las dimensiones de la textura
     enum class ExpandMode {
         KeepSize,
         IgnoreSize
     };
 
+    // Modo de ajuste visual de la textura dentro del rectangulo asignado
     enum class StretchMode {
         Scale,
         Keep,
@@ -28,11 +32,16 @@ public:
         KeepAspectCentered
     };
 
+    /*ciclo de vida*/
     TextureRect(const String& p_name = "TextureRect");
     virtual ~TextureRect() override = default;
 
+    virtual Vector2 get_minimum_size() const override;
+    virtual void _draw(RenderingGeometry* p_geometry) override;
+
+    /*propiedades*/
     void set_texture(const Ref<Texture>& p_texture);
-    Ref<Texture> get_texture() const { return texture; }
+    const Ref<Texture>& get_texture() const { return texture; }
 
     void set_expand_mode(ExpandMode p_mode);
     ExpandMode get_expand_mode() const { return expand_mode; }
@@ -46,10 +55,8 @@ public:
     void set_flip_v(bool p_flip);
     bool is_flipped_v() const { return flip_v; }
 
-    virtual Vector2 get_minimum_size() const override;
-    virtual void _draw(RenderingGeometry* p_geometry) override;
-
 private:
+    /*estado interno*/
     Ref<Texture> texture;
     ExpandMode expand_mode = ExpandMode::KeepSize;
     StretchMode stretch_mode = StretchMode::Scale;

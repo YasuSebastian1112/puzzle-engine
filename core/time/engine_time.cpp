@@ -8,8 +8,10 @@
 #include "core/time/engine_time.h"
 #include <thread>
 
+/*ciclo de vida*/
+
 void Time::init() {
-    start_time = std::chrono::high_resolution_clock::now();
+    start_time = Clock::now();
     prev_time = start_time;
     frame_start_time = start_time;
     delta = 0.0f;
@@ -18,52 +20,66 @@ void Time::init() {
     frame_count = 0;
     current_fps = 0;
     fps_counter = 0;
-    fps_timer = 0.0f;
+    fps_timer = 0.0;
 }
 
 void Time::update() {
-    auto current_time = std::chrono::high_resolution_clock::now();
-    std::chrono::duration<float> elapsed = current_time - prev_time;
+    auto current_time = Clock::now();
+    double raw_delta = std::chrono::duration<double>(current_time - prev_time).count();
     prev_time = current_time;
+    frame_start_time = current_time;
 
-    delta = elapsed.count();
-    
-    // Límite de seguridad contra espirales de la muerte / congelamientos (clamp a 10 FPS mínimo)
-    if (delta > 0.1f) {
-        delta = 0.1f;
+    delta = static_cast<float>(raw_delta);
+
+    // Acota el delta para evitar inestabilidad fisica tras pausas o congelamientos
+    if (delta > max_delta) {
+        delta = max_delta;
     }
 
     total_time = std::chrono::duration<double>(current_time - start_time).count();
     frame_count++;
 
-    // Cálculo de FPS estables por segundo
+    // Acumula el tiempo real sin acotar para calcular la tasa de fotogramas por segundo
     fps_counter++;
-    fps_timer += delta;
-    if (fps_timer >= 1.0f) {
+    fps_timer += raw_delta;
+    if (fps_timer >= 1.0) {
         current_fps = fps_counter;
         fps_counter = 0;
-        fps_timer -= 1.0f;
+        fps_timer = (fps_timer >= 2.0) ? 0.0 : (fps_timer - 1.0);
     }
-
-    frame_start_time = std::chrono::high_resolution_clock::now();
 }
+
+/*tiempo y delta*/
 
 uint64_t Time::get_ticks_msec() {
-    auto now = std::chrono::high_resolution_clock::now();
-    return std::chrono::duration_cast<std::chrono::milliseconds>(now - start_time).count();
+    auto now = Clock::now();
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now - start_time).count());
 }
+
+uint64_t Time::get_ticks_usec() {
+    auto now = Clock::now();
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now - start_time).count());
+}
+
+/*estadisticas y control de fps*/
 
 void Time::delay_to_target_fps() {
     if (target_fps == 0) return;
 
-    const double target_frame_time = 1.0 / static_cast<double>(target_fps);
+    const auto target_duration = std::chrono::duration<double>(1.0 / static_cast<double>(target_fps));
+    const auto target_end = frame_start_time + std::chrono::duration_cast<Clock::duration>(target_duration);
 
-    auto current_now = std::chrono::high_resolution_clock::now();
-    std::chrono::duration<double> frame_work = current_now - frame_start_time;
-    double sleep_seconds = target_frame_time - frame_work.count();
+    auto now = Clock::now();
+    if (now >= target_end) return;
 
-    // Si aún sobra tiempo antes de que empiece el siguiente fotograma, liberamos la CPU
-    if (sleep_seconds > 0.001) {
-        std::this_thread::sleep_for(std::chrono::duration<double>(sleep_seconds));
+    // Cede la CPU dejando un margen de 1.5 ms para compensar la imprecision del planificador del SO
+    const auto sleep_margin = std::chrono::microseconds(1500);
+    if (target_end - now > sleep_margin) {
+        std::this_thread::sleep_until(target_end - sleep_margin);
+    }
+
+    // Espera activa breve en el tramo final para estabilizar el frame pacing
+    while (Clock::now() < target_end) {
+        std::this_thread::yield();
     }
 }

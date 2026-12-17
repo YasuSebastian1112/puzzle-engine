@@ -10,94 +10,126 @@
 #include "core/scene_tree.h"
 #include <algorithm>
 
-// -----------------------------------------------------------------------------
-// GESTIÓN DEL ÁRBOL
-// -----------------------------------------------------------------------------
+/*ciclo de vida*/
 
-void Node::set_name(const String& new_name) {
-    if (name != new_name) {
-        name = new_name;
+Node::Node(const String& p_node_name)
+    : name(p_node_name), parent(nullptr), is_ready(false) {
+}
+
+Node::~Node() {
+    // Si tiene padre, remove_child ejecuta _exit_tree y desvincula; en caso contrario se invoca aqui
+    if (parent) {
+        parent->remove_child(this);
+    } else {
+        _exit_tree();
+    }
+
+    for (Node* child : children) {
+        if (child) {
+            child->parent = nullptr;
+            delete child;
+        }
+    }
+    children.clear();
+}
+
+SceneTree* Node::get_tree() const {
+    return &SceneTree::get();
+}
+
+/*jerarquia*/
+
+void Node::set_name(const String& p_new_name) {
+    if (name != p_new_name) {
+        name = p_new_name;
         emit_signal("renamed");
     }
 }
 
-void Node::add_child(Node* child) {
-    if (!child || child == this) return;
+void Node::add_child(Node* p_child) {
+    if (!p_child || p_child == this) return;
 
-    if (child->parent) {
-        child->parent->remove_child(child);
+    // Desvincula del padre anterior antes de reasignar jerarquia
+    if (p_child->parent) {
+        p_child->parent->remove_child(p_child);
     }
 
-    child->parent = this;
-    children.push_back(child);
+    p_child->parent = this;
+    children.push_back(p_child);
 
-    child->_enter_tree();
-    child->emit_signal("tree_entered");
+    p_child->_enter_tree();
+    p_child->emit_signal("tree_entered");
     emit_signal("child_entered_tree");
 
-    if (is_ready && !child->is_ready) {
-        child->propagate_ready();
+    // Inicializa al hijo de inmediato si el padre ya paso por _ready
+    if (is_ready && !p_child->is_ready) {
+        p_child->propagate_ready();
     }
 }
 
-void Node::remove_child(Node* child) {
-    if (!child) return;
+void Node::remove_child(Node* p_child) {
+    if (!p_child) return;
 
-    auto it = std::find(children.begin(), children.end(), child);
+    auto it = std::find(children.begin(), children.end(), p_child);
     if (it != children.end()) {
         emit_signal("child_exiting_tree");
-        child->emit_signal("tree_exiting");
-        child->_exit_tree();
-        child->parent = nullptr;
+        p_child->emit_signal("tree_exiting");
+        p_child->_exit_tree();
+        p_child->parent = nullptr;
         children.erase(it);
     }
 }
 
-Node* Node::get_child(size_t index) const {
-    if (index < children.size()) {
-        return children[index];
+Node* Node::get_child(size_t p_index) const {
+    if (p_index < children.size()) {
+        return children[p_index];
     }
     return nullptr;
 }
 
-Node* Node::find_child(const String& child_name) const {
+/*rutas y busqueda*/
+
+Node* Node::find_child(std::string_view p_child_name) const {
     for (Node* child : children) {
-        if (child && child->get_name() == child_name) {
+        if (child && child->get_name() == p_child_name) {
             return child;
         }
     }
     return nullptr;
 }
 
-Node* Node::get_node(const String& path) const {
-    if (path.empty()) return nullptr;
+Node* Node::get_node(std::string_view p_path) const {
+    if (p_path.empty()) return nullptr;
 
-    std::string s_path = path.c_str();
     const Node* current = this;
+    size_t start = 0;
 
-    // Manejo de ruta absoluta si inicia con '/'
-    if (s_path[0] == '/') {
+    // Sube hasta la raiz del arbol cuando la ruta comienza con '/'
+    if (p_path[0] == '/') {
         while (current->parent) {
             current = current->parent;
         }
+        start = 1;
     }
 
-    std::string segment;
-    for (size_t i = 0; i <= s_path.length(); ++i) {
-        if (i == s_path.length() || s_path[i] == '/') {
-            if (!segment.empty() && segment != ".") {
-                if (segment == "..") {
-                    current = current->get_parent();
-                    if (!current) return nullptr;
-                } else {
-                    current = current->find_child(segment.c_str());
-                    if (!current) return nullptr;
-                }
-                segment.clear();
+    // Recorre segmentos mediante vistas sin realizar asignaciones en heap
+    while (start < p_path.size()) {
+        size_t slash = p_path.find('/', start);
+        size_t end = (slash == std::string_view::npos) ? p_path.size() : slash;
+        std::string_view segment = p_path.substr(start, end - start);
+
+        if (!segment.empty() && segment != ".") {
+            if (segment == "..") {
+                current = current->get_parent();
+                if (!current) return nullptr;
+            } else {
+                current = current->find_child(segment);
+                if (!current) return nullptr;
             }
-        } else {
-            segment += s_path[i];
         }
+
+        if (slash == std::string_view::npos) break;
+        start = slash + 1;
     }
 
     return const_cast<Node*>(current);
@@ -110,13 +142,11 @@ String Node::get_path() const {
     return parent->get_path() + "/" + name;
 }
 
-// -----------------------------------------------------------------------------
-// PROPAGACIÓN DEL CICLO DE VIDA
-// -----------------------------------------------------------------------------
+/*propagacion*/
 
 void Node::propagate_ready() {
     for (Node* child : children) {
-        if (!child->is_ready) {
+        if (child && !child->is_ready) {
             child->propagate_ready();
         }
     }
@@ -128,38 +158,17 @@ void Node::propagate_ready() {
     }
 }
 
-void Node::propagate_process(float delta) {
-    _process(delta);
+void Node::propagate_process(float p_delta) {
+    _process(p_delta);
 
     for (size_t i = 0; i < children.size(); ++i) {
         if (children[i]) {
-            children[i]->propagate_process(delta);
+            children[i]->propagate_process(p_delta);
         }
     }
 }
 
-Node::Node(const String& node_name) 
-    : name(node_name), parent(nullptr), is_ready(false) {
-}
-
-Node::~Node() {
-    _exit_tree();
-
-    if (parent) {
-        parent->remove_child(this);
-    }
-
-    for (Node* child : children) {
-        child->parent = nullptr;
-        delete child;
-    }
-    children.clear();
-}
-
-SceneTree* Node::get_tree() const {
-    return &SceneTree::get();
-}
-
+/*registro de clase*/
 
 void Node::_bind_methods() {
     ClassDB::add_property("name", &Node::set_name, &Node::get_name);

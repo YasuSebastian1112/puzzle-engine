@@ -13,19 +13,21 @@ class Resource : public RefCounted {
     CLASS_TYPE(Resource, RefCounted);
 
 private:
+    /*estado interno*/
     String path;
     String name;
 
 public:
+    /*ciclo de vida*/
     Resource() = default;
     virtual ~Resource() = default;
 
-    void set_path(String p_path) { path = p_path; }
-    String get_path() const { return path; }
+    /*propiedades*/
+    void set_path(const String& p_path) { path = p_path; }
+    const String& get_path() const { return path; }
 
-    void set_name(String p_name) { name = p_name; }
-    String get_name() const { return name; }
+    void set_name(const String& p_name) { name = p_name; }
+    const String& get_name() const { return name; }
 
     virtual void reload_from_file() {}
 };
-

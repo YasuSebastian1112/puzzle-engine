@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -16,7 +17,9 @@
 #include <functional>
 #include "core/variant.h"
 
-// Macro de RTTI e introspección rápida inspirada en la arquitectura de Godot
+/*macro rtti*/
+
+// Macro de RTTI e introspeccion rapida para clases derivadas de Object
 #define CLASS_TYPE(m_class, m_inherits)                                            \
 private:                                                                           \
     void operator=(const m_class &);                                               \
@@ -42,8 +45,7 @@ public:                                                                         
 
 class Object {
 public:
-
-
+    /*tipos y estructuras*/
     using ObjectID = uint64_t;
     using SignalCallback = std::function<void(const std::vector<Variant>&)>;
 
@@ -52,7 +54,8 @@ public:
         Object* target = nullptr;
         std::string method_name;
     };
-    // RTTI BÁSICO DE LA RAÍZ
+
+    /*rtti y casting*/
     virtual const char* get_class_name() const { return "Object"; }
     virtual bool is_class(std::string_view p_name) const { return p_name == "Object"; }
     static const char* get_class_static() { return "Object"; }
@@ -60,7 +63,6 @@ public:
     static bool is_class_static(std::string_view p_name) { return p_name == "Object"; }
     static void _bind_methods();
 
-    // CASTING SEGURO
     template <typename T>
     static T* cast_to(Object* p_object) {
         if (!p_object) return nullptr;
@@ -79,17 +81,25 @@ public:
         return nullptr;
     }
 
-    ObjectID get_instance_id() const { return instance_id; }
+    /*ciclo de vida*/
+    Object();
+    virtual ~Object();
 
-    // Destrucción diferida segura
+    Object(const Object&) = delete;
+    Object& operator=(const Object&) = delete;
+    Object(Object&&) noexcept = default;
+    Object& operator=(Object&&) noexcept = default;
+
+    ObjectID get_instance_id() const { return instance_id; }
     void queue_free();
     bool is_queued_for_deletion() const { return queued_for_deletion; }
+    virtual void notification(int p_notification) { (void)p_notification; }
 
-    // SISTEMA DE PROPIEDADES DINÁMICAS (ClassDB)
+    /*propiedades dinamicas*/
     bool set(const std::string& p_property, const std::vector<std::string>& p_args);
     std::string get(const std::string& p_property) const;
 
-    // SISTEMA DE SEÑALES / EVENTOS (Observer Pattern)
+    /*senales*/
     void add_user_signal(const std::string& p_signal);
     bool has_signal(const std::string& p_signal) const;
     void connect(const std::string& p_signal, const SignalCallback& p_callback);
@@ -98,26 +108,14 @@ public:
     void emit_signal(const std::string& p_signal, const std::vector<Variant>& p_args = {});
     void disconnect_all(const std::string& p_signal);
 
-    // METADATOS Y PROPIEDADES DINÁMICAS (Variants)
+    /*metadatos*/
     void set_meta(const std::string& p_name, const Variant& p_value);
     Variant get_meta(const std::string& p_name, const Variant& p_default = Variant()) const;
     bool has_meta(const std::string& p_name) const;
     void remove_meta(const std::string& p_name);
 
-    // NOTIFICACIONES INTERNAS DEL MOTOR
-    virtual void notification(int p_notification) {}
-
-    // CONSTRUCTOR Y CICLO DE VIDA
-    Object();
-    virtual ~Object();
-
-    // No copiable, pero movible (compatible con std::unique_ptr y std::vector)
-    Object(const Object&) = delete;
-    Object& operator=(const Object&) = delete;
-    Object(Object&&) noexcept = default;
-    Object& operator=(Object&&) noexcept = default;
-
 private:
+    /*estado interno*/
     using SignalMap = std::unordered_map<std::string, std::vector<SignalConnection>>;
     using MetaMap   = std::unordered_map<std::string, Variant>;
 
@@ -126,5 +124,5 @@ private:
     std::unique_ptr<MetaMap> metadata;
     bool queued_for_deletion = false;
 
-    static inline ObjectID next_instance_id = 1;
+    static inline std::atomic<ObjectID> next_instance_id{1};
 };

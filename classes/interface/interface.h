@@ -19,6 +19,9 @@ class Interface : public Node {
     CLASS_TYPE(Interface, Node);
 
 public:
+    /*tipos y enums*/
+
+    // Preajustes de anclaje rapido respecto al contenedor padre
     enum class LayoutPreset {
         TopLeft,
         TopRight,
@@ -32,6 +35,7 @@ public:
         FullRect
     };
 
+    // Lados cardinales utilizados en anclajes y vecinos de foco
     enum class Side {
         Left   = 0,
         Top    = 1,
@@ -39,18 +43,28 @@ public:
         Bottom = 3
     };
 
+    // Politica de recepcion de foco por teclado y mouse
     enum class FocusMode {
         None,
         Click,
         All
     };
 
+    // Comportamiento de intercepcion de eventos de puntero
     enum class MouseFilter {
         Stop,
         Pass,
         Ignore
     };
 
+    /*ciclo de vida*/
+    Interface(const String& p_name = "Interface");
+    virtual ~Interface() override;
+
+    virtual void _enter_tree() override;
+    virtual void _process(float p_delta) override;
+
+    /*geometria y layout*/
     void set_position(const Vector2& p_pos);
     Vector2 get_position() const { return position; }
 
@@ -72,6 +86,11 @@ public:
     void set_anchor(Side p_side, float p_ratio);
     void set_anchors_preset(LayoutPreset p_preset);
 
+    void set_custom_minimum_size(const Vector2& p_size);
+    Vector2 get_custom_minimum_size() const { return custom_minimum_size; }
+    virtual Vector2 get_minimum_size() const { return custom_minimum_size; }
+
+    /*visibilidad y render*/
     void set_visible(bool p_visible);
     bool is_visible() const { return visible; }
     bool is_visible_in_tree() const;
@@ -80,7 +99,11 @@ public:
     Color get_modulate() const { return modulate; }
     Color get_global_modulate() const;
 
-    // Foco y vecinos
+    virtual void _draw(RenderingGeometry* p_geometry) { (void)p_geometry; }
+    void propagate_draw(RenderingGeometry* p_geometry);
+    void queue_redraw() { redraw_requested = true; }
+
+    /*foco e interaccion*/
     void set_focus_mode(FocusMode p_mode) { focus_mode = p_mode; }
     FocusMode get_focus_mode() const { return focus_mode; }
     bool has_focus() const { return focused; }
@@ -100,52 +123,43 @@ public:
     Node* get_shortcut_context() const { return shortcut_context; }
     bool is_shortcut_in_context() const;
 
-
-    void set_custom_minimum_size(const Vector2& p_size) { custom_minimum_size = p_size; queue_redraw(); }
-    Vector2 get_custom_minimum_size() const { return custom_minimum_size; }
-    virtual Vector2 get_minimum_size() const { return custom_minimum_size; }
-
-    // Mouse Filter y Hover por Z-Order
     void set_mouse_filter(MouseFilter p_filter) { mouse_filter = p_filter; }
     MouseFilter get_mouse_filter() const { return mouse_filter; }
     bool is_mouse_hovered() const { return mouse_hovered; }
 
-    virtual void _process(float p_delta) override;
-    virtual void _draw(RenderingGeometry* p_geometry) {}
-    void propagate_draw(RenderingGeometry* p_geometry);
-    void queue_redraw() { redraw_requested = true; }
-
     virtual bool has_point(const Vector2& p_point) const;
 
-    Interface(const String& p_name = "Interface");
-    virtual ~Interface() override;
+protected:
+    void _invalidate_global_rect();
 
 private:
+    /*estado interno*/
+    std::array<Interface*, 4> focus_neighbors = { nullptr, nullptr, nullptr, nullptr };
+    Interface* focus_next = nullptr;
+    Interface* focus_previous = nullptr;
+    Node* shortcut_context = nullptr;
+
+    mutable Rect2 cached_global_rect;
+    Color modulate = Color(1.0f, 1.0f, 1.0f, 1.0f);
     Vector2 position = Vector2(0.0f, 0.0f);
     Vector2 size = Vector2(40.0f, 40.0f);
     Vector2 scale = Vector2(1.0f, 1.0f);
     Vector2 pivot_offset = Vector2(0.0f, 0.0f);
     Vector2 custom_minimum_size = Vector2(0.0f, 0.0f);
-    float rotation = 0.0f;
 
+    float rotation = 0.0f;
     float anchor_left   = 0.0f;
     float anchor_top    = 0.0f;
     float anchor_right  = 0.0f;
     float anchor_bottom = 0.0f;
 
-    Color modulate = Color(1.0f, 1.0f, 1.0f, 1.0f);
-    bool visible = true;
-    bool redraw_requested = true;
-
     FocusMode focus_mode = FocusMode::None;
     MouseFilter mouse_filter = MouseFilter::Stop;
+    bool visible = true;
+    bool redraw_requested = true;
     bool mouse_hovered = false;
     bool focused = false;
-
-    std::array<Interface*, 4> focus_neighbors = { nullptr, nullptr, nullptr, nullptr };
-    Interface* focus_next = nullptr;
-    Interface* focus_previous = nullptr;
-    Node* shortcut_context = nullptr;
+    mutable bool global_rect_dirty = true;
 
     static Interface* current_hovered;
     static Interface* current_focused;

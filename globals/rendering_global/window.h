@@ -24,18 +24,16 @@ class Window : public Object {
     CLASS_TYPE(Window, Object);
 
 public:
+    /*tipos y enums*/
+
+    // Perfiles de ventana segun el uso de barra de titulo personalizada
     enum class Type {
         Editor,
         Game,
         Custom
     };
 
-    enum class ClosePolicy {
-        WhenAllClosed,
-        WhenPrimaryClosed,
-        WhenAnyClosed
-    };
-
+    // Mascara de bits para detectar bordes y esquinas durante redimensionado manual
     enum class ResizeDirection {
         None        = 0,
         Left        = 1 << 0,
@@ -48,9 +46,7 @@ public:
         BottomRight = Bottom | Right
     };
 
-
-
-    // Modos de visualización equivalentes a la arquitectura de Godot Engine
+    // Modos de visualizacion de la ventana
     enum class Mode {
         Windowed,
         Minimized,
@@ -62,6 +58,7 @@ public:
     using FrameCallback = std::function<void(double delta)>;
 
 private:
+    /*estado interno*/
     RenderingDevice rendering_device;
     RenderingGeometry m_geometry;
     RenderingTexture m_title_bar_icon;
@@ -69,7 +66,6 @@ private:
     bool m_icon_loaded = false;
     bool m_is_rendering = false;
 
-    // Viewports internos encapsulados
     Viewport m_game_viewport;
     Viewport m_title_bar_viewport;
 
@@ -84,18 +80,18 @@ private:
     Point2i m_saved_windowed_pos;
     Size2i m_saved_windowed_size;
 
-    // Estado de interacción con el ratón (por instancia de ventana)
-    int m_prev_mouse_left = 0; // GLFW_RELEASE
+    int m_prev_mouse_left = 0;
     double m_last_titlebar_click_time = 0.0;
+    bool m_hover_close = false;
+    bool m_hover_max = false;
+    bool m_hover_min = false;
 
-    // Estado del arrastre de ventana
     bool m_is_dragging = false;
     double m_drag_screen_start_x = 0.0;
     double m_drag_screen_start_y = 0.0;
     int m_drag_win_start_x = 0;
     int m_drag_win_start_y = 0;
 
-    // Estado del redimensionamiento manual de bordes
     ResizeDirection m_resize_direction = ResizeDirection::None;
     double m_resize_screen_start_x = 0.0;
     double m_resize_screen_start_y = 0.0;
@@ -104,14 +100,15 @@ private:
     int m_resize_win_start_w = 0;
     int m_resize_win_start_h = 0;
 
-    // Cursores del sistema
     GLFWcursor* m_cursor_arrow = nullptr;
     GLFWcursor* m_cursor_hresize = nullptr;
     GLFWcursor* m_cursor_vresize = nullptr;
     GLFWcursor* m_cursor_nesw = nullptr;
     GLFWcursor* m_cursor_nwse = nullptr;
 
-    // Métodos internos de control y partición de pantalla
+    FrameCallback m_frame_callback = nullptr;
+
+    /*metodos internos*/
     void start_dragging();
     void update_dragging();
     void stop_dragging();
@@ -122,40 +119,47 @@ private:
     void stop_resizing();
     void update_cursor_icon(ResizeDirection p_dir);
     void update_viewports(int p_fb_w, int p_fb_h);
+    bool is_minimized_native() const;
+    bool sync_framebuffer_and_viewports(int& r_fb_w, int& r_fb_h);
 
     void enable_native_windows_snap(void* p_native_window_handle);
     void disable_native_windows_snap(void* p_native_window_handle);
 
-    // Despacho de pases de renderizado independientes (escena y barra de título)
-    void render_frame_passes(const FrameCallback& p_frame_callback, int p_fb_w, int p_fb_h);
-
-    FrameCallback m_frame_callback = nullptr;
+    void render_frame_passes(const FrameCallback& p_frame_callback, double p_delta, int p_fb_w, int p_fb_h);
 
 public:
+    /*ciclo de vida*/
     Window();
     virtual ~Window();
 
     bool initialize(const String& p_title, const Size2i& p_size, const Point2i& p_pos, Type p_type);
     void run(FrameCallback p_frame_callback);
-    void set_frame_callback(FrameCallback p_callback) { m_frame_callback = std::move(p_callback); }
+    void set_frame_callback(FrameCallback p_callback);
     void process_frame(double p_delta);
     void close();
 
+    /*propiedades de ventana*/
     void set_position(const Point2i& p_pos);
     Point2i get_position() const;
 
-    // Resolución del área de trabajo (excluye la barra de título en modo Editor)
     void set_size(const Size2i& p_size);
     Size2i get_size() const;
 
-    // Tamaño mínimo permitido para el área de trabajo
     void set_min_size(const Size2i& p_size);
     Size2i get_min_size() const { return min_size; }
 
-    // Dimensiones totales de la ventana física en el sistema operativo
     Size2i get_os_window_size() const;
 
-    // Gestión de modos de ventana
+    void set_vsync(bool p_enabled);
+    bool is_vsync_enabled() const { return vsync; }
+
+    String get_title() const { return title; }
+    void set_title(const String& p_title);
+    bool set_icon(const String& p_filepath);
+    bool set_icon_from_memory(const uint8_t* p_buffer, size_t p_size);
+    void clear_icon();
+
+    /*modos de ventana*/
     void set_mode(Mode p_mode);
     Mode get_mode() const { return current_mode; }
 
@@ -169,12 +173,7 @@ public:
     bool is_dragging() const { return m_is_dragging; }
     bool is_resizing() const { return m_resize_direction != ResizeDirection::None; }
 
-    String get_title() const { return title; }
-    void set_title(const String& p_title);
-    bool set_icon(const String& p_filepath);
-    bool set_icon_from_memory(const uint8_t* p_buffer, size_t p_size);
-    void clear_icon();
-
+    /*interaccion y renderizado*/
     void process_window_interaction();
     void draw_title_bar(RenderingGeometry& p_geometry);
 
@@ -183,7 +182,7 @@ public:
     void poll_events();
     bool should_close() const;
 
-
+    /*escala y viewport*/
     void set_content_scale_size(const Size2i& p_size) { m_game_viewport.set_base_size(p_size); }
     Size2i get_content_scale_size() const { return m_game_viewport.get_base_size(); }
 
@@ -199,7 +198,6 @@ public:
     void set_content_scale_stretch(Viewport::StretchScaleMode p_mode) { m_game_viewport.set_stretch_scale_mode(p_mode); }
     Viewport::StretchScaleMode get_content_scale_stretch() const { return m_game_viewport.get_stretch_scale_mode(); }
 
-    // Resolución lógica actual del Viewport (usar para UI / layout)
     Vector2 get_viewport_size() const { return m_game_viewport.get_logical_size(); }
     Viewport& get_game_viewport() { return m_game_viewport; }
 

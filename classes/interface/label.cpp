@@ -7,9 +7,11 @@
 
 #include "classes/interface/label.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
-#include "licenses_generated/default_font.h"
 #include "core/class_db.h"
+#include <algorithm>
 #include <cmath>
+
+/*ciclo de vida*/
 
 Label::Label(const String& p_name)
     : Interface(p_name) {
@@ -21,9 +23,12 @@ void Label::_ensure_default_font() const {
     }
 }
 
+/*propiedades*/
+
 void Label::set_text(const String& p_text) {
     if (text != p_text) {
         text = p_text;
+        _invalidate_global_rect();
         queue_redraw();
         emit_signal("text_changed");
     }
@@ -32,13 +37,16 @@ void Label::set_text(const String& p_text) {
 void Label::set_font(const Ref<FontResource>& p_font) {
     if (font != p_font) {
         font = p_font;
+        _invalidate_global_rect();
         queue_redraw();
     }
 }
 
 void Label::set_font_color(const Color& p_color) {
-    font_color = p_color;
-    queue_redraw();
+    if (font_color != p_color) {
+        font_color = p_color;
+        queue_redraw();
+    }
 }
 
 void Label::set_horizontal_alignment(HorizontalAlignment p_alignment) {
@@ -55,12 +63,17 @@ void Label::set_vertical_alignment(VerticalAlignment p_alignment) {
     }
 }
 
+/*layout y render*/
+
 Vector2 Label::get_minimum_size() const {
     _ensure_default_font();
+    Vector2 min_sz = get_custom_minimum_size();
     if (font.is_valid() && !text.empty()) {
-        return font->get_string_size(text);
+        Vector2 text_sz = font->get_string_size(text);
+        min_sz.x = std::max(min_sz.x, text_sz.x);
+        min_sz.y = std::max(min_sz.y, text_sz.y);
     }
-    return Vector2(0.0f, 0.0f);
+    return min_sz;
 }
 
 void Label::_draw(RenderingGeometry* p_geometry) {
@@ -87,17 +100,28 @@ void Label::_draw(RenderingGeometry* p_geometry) {
         default: break;
     }
 
-    // Alinear a pixeles enteros para evitar desenfoque en glifos
     draw_pos.x = std::floor(draw_pos.x);
     draw_pos.y = std::floor(draw_pos.y);
 
     font->draw_text(p_geometry, draw_pos, text, font_color * get_global_modulate());
 }
 
+/*registro de clase*/
+
 void Label::_bind_methods() {
-    ClassDB::add_property("text", &Label::set_text, &Label::get_text);
-    ClassDB::add_property("font_color", &Label::set_font_color, &Label::get_font_color);
-    ClassDB::add_property("font", &Label::set_font, &Label::get_font);
+    ClassDB::add_property("text",                 &Label::set_text,                 &Label::get_text);
+    ClassDB::add_property("font_color",           &Label::set_font_color,           &Label::get_font_color);
+    ClassDB::add_property("font",                 &Label::set_font,                 &Label::get_font);
+    ClassDB::add_property("horizontal_alignment", &Label::set_horizontal_alignment, &Label::get_horizontal_alignment);
+    ClassDB::add_property("vertical_alignment",   &Label::set_vertical_alignment,   &Label::get_vertical_alignment);
+
+    ClassDB::bind_enum_constant<Label>("HorizontalAlignment", "ALIGN_LEFT",   ALIGN_LEFT);
+    ClassDB::bind_enum_constant<Label>("HorizontalAlignment", "ALIGN_CENTER", ALIGN_CENTER);
+    ClassDB::bind_enum_constant<Label>("HorizontalAlignment", "ALIGN_RIGHT",  ALIGN_RIGHT);
+
+    ClassDB::bind_enum_constant<Label>("VerticalAlignment", "VALIGN_TOP",    VALIGN_TOP);
+    ClassDB::bind_enum_constant<Label>("VerticalAlignment", "VALIGN_CENTER", VALIGN_CENTER);
+    ClassDB::bind_enum_constant<Label>("VerticalAlignment", "VALIGN_BOTTOM", VALIGN_BOTTOM);
 
     ClassDB::add_signal<Label>("text_changed");
 }

@@ -19,25 +19,27 @@ class FontResource : public Resource {
     CLASS_TYPE(FontResource, Resource);
 
 private:
+    /*estado interno*/
     RenderingText m_rendering_text;
     uint32_t m_font_size = 16;
     bool m_loaded = false;
     bool m_from_memory = false;
 
 public:
+    /*ciclo de vida*/
     FontResource() = default;
     virtual ~FontResource() override = default;
 
-    // Carga desde archivo en disco o desde buffer embebido en memoria
+    /*carga y cache*/
     bool load_from_file(const String& p_filepath, uint32_t p_pixel_size = 16);
     bool load_from_memory(const uint8_t* p_data, size_t p_size, uint32_t p_pixel_size = 16);
-
     virtual void reload_from_file() override;
 
-    // Caché global de fuente por defecto (evita duplicar atlas en Window, Label y Button)
     static Ref<FontResource> get_default_font(uint32_t p_pixel_size = 16);
+    static Ref<FontResource> load_cached(const String& p_filepath, uint32_t p_pixel_size = 16);
     static void clear_cache();
 
+    /*metricas y renderizado*/
     bool is_loaded() const { return m_loaded; }
     uint32_t get_font_size() const { return m_font_size; }
     float get_line_height() const { return m_rendering_text.get_line_height(); }

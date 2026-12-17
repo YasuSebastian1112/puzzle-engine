@@ -16,26 +16,35 @@ class Label : public Interface {
     CLASS_TYPE(Label, Interface);
 
 public:
+    /*tipos y enums*/
+
+    // Alineacion horizontal del texto dentro del rectangulo
     enum HorizontalAlignment {
         ALIGN_LEFT,
         ALIGN_CENTER,
         ALIGN_RIGHT
     };
 
+    // Alineacion vertical del texto dentro del rectangulo
     enum VerticalAlignment {
         VALIGN_TOP,
         VALIGN_CENTER,
         VALIGN_BOTTOM
     };
 
+    /*ciclo de vida*/
     Label(const String& p_name = "Label");
     virtual ~Label() override = default;
 
+    virtual Vector2 get_minimum_size() const override;
+    virtual void _draw(RenderingGeometry* p_geometry) override;
+
+    /*propiedades*/
     void set_text(const String& p_text);
-    String get_text() const { return text; }
+    const String& get_text() const { return text; }
 
     void set_font(const Ref<FontResource>& p_font);
-    Ref<FontResource> get_font() const { return font; }
+    const Ref<FontResource>& get_font() const { return font; }
 
     void set_font_color(const Color& p_color);
     Color get_font_color() const { return font_color; }
@@ -46,10 +55,8 @@ public:
     void set_vertical_alignment(VerticalAlignment p_alignment);
     VerticalAlignment get_vertical_alignment() const { return v_align; }
 
-    virtual Vector2 get_minimum_size() const override;
-    virtual void _draw(RenderingGeometry* p_geometry) override;
-
 private:
+    /*estado interno*/
     String text = "";
     Ref<FontResource> font;
     Color font_color = Color(0.92f, 0.92f, 0.95f, 1.0f);

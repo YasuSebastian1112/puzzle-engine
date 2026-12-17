@@ -12,7 +12,8 @@
 #include <windows.h>
 #endif
 
-// Secuencias de Color TrueColor basadas en el logotipo de la 'P'
+/*colores ansi*/
+
 #define ANSI_RESET      "\033[0m"
 #define ANSI_GRAY       "\033[38;2;110;115;135m"
 #define ANSI_DARK_GRAY  "\033[38;2;70;75;90m"
@@ -22,16 +23,21 @@
 #define ANSI_BLUE       "\033[38;2;40;105;218m"
 #define ANSI_PURPLE     "\033[38;2;130;53;245m"
 #define ANSI_WHITE      "\033[38;2;230;235;245m"
+#define ANSI_RED        "\033[38;2;245;70;70m"
+
+/*ciclo de vida*/
 
 EngineConsole::EngineConsole() {
     dispatcher.set_console(this);
+    dispatcher.set_output_callback([this](const std::string& p_text, CommandDispatcher::LogLevel p_level) {
+        record_output(p_text, p_level);
+    });
 
 #ifdef _WIN32
-    // 1. Establecer la página de códigos de entrada y salida a UTF-8 (65001)
+    // Configura la consola de Windows en UTF-8 y habilita secuencias ANSI
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 
-    // 2. Habilitar el procesamiento de secuencias de escape ANSI / Virtual Terminal
     HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
     if (hOut != INVALID_HANDLE_VALUE) {
         DWORD dwMode = 0;
@@ -47,63 +53,145 @@ EngineConsole::~EngineConsole() {
     stop();
 }
 
+void EngineConsole::start(bool p_enable_std_input) {
+    if (is_running) return;
+
+    std_input_enabled = p_enable_std_input;
+    is_running = true;
+
+    // Solo lanza hilo lector de std::cin cuando se utiliza la terminal del sistema
+    if (std_input_enabled) {
+        render_ui();
+        input_thread = std::thread(&EngineConsole::read_input_loop, this);
+        input_thread.detach();
+    }
+}
+
+void EngineConsole::stop() {
+    is_running = false;
+}
+
+CommandDispatcher& EngineConsole::get_dispatcher() {
+    return dispatcher;
+}
+
+/*soporte para cli integrado*/
+
+void EngineConsole::submit_command(const std::string& p_command) {
+    if (p_command.empty()) return;
+    std::lock_guard<std::mutex> lock(queue_mutex);
+    pending_commands.push(p_command);
+}
+
+void EngineConsole::set_external_output_callback(CommandDispatcher::OutputCallback p_callback) {
+    std::lock_guard<std::mutex> lock(log_mutex);
+    external_output = std::move(p_callback);
+}
+
+void EngineConsole::record_output(const std::string& p_text, CommandDispatcher::LogLevel p_level) {
+    // Almacena la salida en el buffer interno para consumo de la interfaz grafica
+    CommandDispatcher::OutputCallback ext_cb;
+    {
+        std::lock_guard<std::mutex> lock(log_mutex);
+        log_buffer.push_back({ p_text, p_level });
+        if (log_buffer.size() > 512) {
+            log_buffer.erase(log_buffer.begin());
+        }
+        ext_cb = external_output;
+    }
+
+    if (ext_cb) {
+        ext_cb(p_text, p_level);
+    }
+
+    // Imprime tambien en la terminal del sistema cuando el modo nativo esta activo
+    if (std_input_enabled) {
+        const char* color = ANSI_WHITE;
+        switch (p_level) {
+            case CommandDispatcher::LogLevel::Info:    color = ANSI_YELLOW; break;
+            case CommandDispatcher::LogLevel::Success: color = ANSI_GREEN;  break;
+            case CommandDispatcher::LogLevel::Warning: color = ANSI_ORANGE; break;
+            case CommandDispatcher::LogLevel::Error:   color = ANSI_RED;    break;
+            default: break;
+        }
+        std::cout << color << p_text << ANSI_RESET << "\n";
+    }
+}
+
+std::vector<ConsoleLogEntry> EngineConsole::get_log_entries() const {
+    std::lock_guard<std::mutex> lock(log_mutex);
+    return log_buffer;
+}
+
+std::vector<std::string> EngineConsole::get_history() const {
+    std::lock_guard<std::mutex> lock(history_mutex);
+    return command_history;
+}
+
+void EngineConsole::clear_log() {
+    std::lock_guard<std::mutex> lock(log_mutex);
+    log_buffer.clear();
+}
+
+/*terminal nativa*/
+
 void EngineConsole::print_logo() {
     std::cout << "\n";
     std::cout << ANSI_DARK_GRAY << "  ┌─────────────────────────────────────────────────────────────┐" << ANSI_RESET << "\n";
-    std::cout << ANSI_DARK_GRAY << "  │  " 
-              << ANSI_YELLOW << "██████╗ " 
-              << ANSI_ORANGE << "██╗   ██╗" 
-              << ANSI_GREEN  << "███████╗" 
-              << ANSI_BLUE   << "███████╗" 
-              << ANSI_PURPLE << "██╗     " 
-              << ANSI_YELLOW << "███████╗" 
+    std::cout << ANSI_DARK_GRAY << "  │  "
+              << ANSI_YELLOW << "██████╗ "
+              << ANSI_ORANGE << "██╗   ██╗"
+              << ANSI_GREEN  << "███████╗"
+              << ANSI_BLUE   << "███████╗"
+              << ANSI_PURPLE << "██╗     "
+              << ANSI_YELLOW << "███████╗"
               << ANSI_DARK_GRAY << "  │" << ANSI_RESET << "\n";
 
-    std::cout << ANSI_DARK_GRAY << "  │  " 
-              << ANSI_YELLOW << "██╔══██╗" 
-              << ANSI_ORANGE << "██║   ██║" 
-              << ANSI_GREEN  << "╚══███╔╝" 
-              << ANSI_BLUE   << "╚══███╔╝" 
-              << ANSI_PURPLE << "██║     " 
-              << ANSI_YELLOW << "██╔════╝" 
+    std::cout << ANSI_DARK_GRAY << "  │  "
+              << ANSI_YELLOW << "██╔══██╗"
+              << ANSI_ORANGE << "██║   ██║"
+              << ANSI_GREEN  << "╚══███╔╝"
+              << ANSI_BLUE   << "╚══███╔╝"
+              << ANSI_PURPLE << "██║     "
+              << ANSI_YELLOW << "██╔════╝"
               << ANSI_DARK_GRAY << "  │" << ANSI_RESET << "\n";
 
-    std::cout << ANSI_DARK_GRAY << "  │  " 
-              << ANSI_YELLOW << "██████╔╝" 
-              << ANSI_ORANGE << "██║   ██║" 
-              << ANSI_GREEN  << "  ███╔╝ " 
-              << ANSI_BLUE   << "  ███╔╝ " 
-              << ANSI_PURPLE << "██║     " 
-              << ANSI_YELLOW << "█████╗  " 
+    std::cout << ANSI_DARK_GRAY << "  │  "
+              << ANSI_YELLOW << "██████╔╝"
+              << ANSI_ORANGE << "██║   ██║"
+              << ANSI_GREEN  << "  ███╔╝ "
+              << ANSI_BLUE   << "  ███╔╝ "
+              << ANSI_PURPLE << "██║     "
+              << ANSI_YELLOW << "█████╗  "
               << ANSI_DARK_GRAY << "  │" << ANSI_RESET << "\n";
 
-    std::cout << ANSI_DARK_GRAY << "  │  " 
-              << ANSI_YELLOW << "██╔═══╝ " 
-              << ANSI_ORANGE << "██║   ██║" 
-              << ANSI_GREEN  << " ███╔╝  " 
-              << ANSI_BLUE   << " ███╔╝  " 
-              << ANSI_PURPLE << "██║     " 
-              << ANSI_YELLOW << "██╔══╝  " 
+    std::cout << ANSI_DARK_GRAY << "  │  "
+              << ANSI_YELLOW << "██╔═══╝ "
+              << ANSI_ORANGE << "██║   ██║"
+              << ANSI_GREEN  << " ███╔╝  "
+              << ANSI_BLUE   << " ███╔╝  "
+              << ANSI_PURPLE << "██║     "
+              << ANSI_YELLOW << "██╔══╝  "
               << ANSI_DARK_GRAY << "  │" << ANSI_RESET << "\n";
 
-    std::cout << ANSI_DARK_GRAY << "  │  " 
-              << ANSI_YELLOW << "██║     " 
-              << ANSI_ORANGE << "╚██████╔╝" 
-              << ANSI_GREEN  << "███████╗" 
-              << ANSI_BLUE   << "███████╗" 
-              << ANSI_PURPLE << "███████╗" 
-              << ANSI_YELLOW << "███████╗" 
+    std::cout << ANSI_DARK_GRAY << "  │  "
+              << ANSI_YELLOW << "██║     "
+              << ANSI_ORANGE << "╚██████╔╝"
+              << ANSI_GREEN  << "███████╗"
+              << ANSI_BLUE   << "███████╗"
+              << ANSI_PURPLE << "███████╗"
+              << ANSI_YELLOW << "███████╗"
               << ANSI_DARK_GRAY << "  │" << ANSI_RESET << "\n";
 
-    std::cout << ANSI_DARK_GRAY << "  │  " 
-              << ANSI_GRAY   << "╚═╝      ╚═════╝ ╚══════╝╚══════╝╚══════╝╚══════╝" 
+    std::cout << ANSI_DARK_GRAY << "  │  "
+              << ANSI_GRAY   << "╚═╝      ╚═════╝ ╚══════╝╚══════╝╚══════╝╚══════╝"
               << ANSI_DARK_GRAY << "  │" << ANSI_RESET << "\n";
     std::cout << ANSI_DARK_GRAY << "  └─────────────────────────────────────────────────────────────┘" << ANSI_RESET << "\n\n";
 
     std::cout << ANSI_GRAY << "  Tips para iniciar:\n"
-              << "  1. Modifica nodos en caliente con: " << ANSI_YELLOW << "$[Ruta/Nodo] [propiedad] [valor]" << ANSI_GRAY << "\n"
-              << "  2. Escribe " << ANSI_GREEN << "/tree" << ANSI_GRAY << " para inspeccionar la jerarquia de la escena activa.\n"
-              << "  3. Escribe " << ANSI_GREEN << "/help" << ANSI_GRAY << " para ver comandos auxiliares del CLI.\n\n" << ANSI_RESET;
+              << "  - Modifica nodos en caliente con: " << ANSI_YELLOW << "$[Ruta/Nodo] [propiedad] [valor]" << ANSI_GRAY << "\n"
+              << "  - Crea o borra nodos con: " << ANSI_GREEN << "/create" << ANSI_GRAY << " y " << ANSI_GREEN << "/delete" << ANSI_GRAY << "\n"
+              << "  - Escribe " << ANSI_GREEN << "/help" << ANSI_GRAY << " para ver comandos auxiliares del CLI.\n\n" << ANSI_RESET;
 }
 
 void EngineConsole::print_prompt_box() {
@@ -113,11 +201,10 @@ void EngineConsole::print_prompt_box() {
 }
 
 void EngineConsole::render_ui() {
-    // Código ANSI para limpiar pantalla y ubicar cursor en (0,0)
     std::cout << "\033[2J\033[H";
     print_logo();
 
-    // Mostrar el historial de comandos recientes
+    std::lock_guard<std::mutex> lock(history_mutex);
     if (!command_history.empty()) {
         std::cout << ANSI_GRAY << "  Historial reciente:\n";
         size_t start = (command_history.size() > 5) ? (command_history.size() - 5) : 0;
@@ -131,6 +218,7 @@ void EngineConsole::render_ui() {
 }
 
 void EngineConsole::print_history() const {
+    std::lock_guard<std::mutex> lock(history_mutex);
     std::cout << ANSI_YELLOW << "Historial completo de comandos:\n" << ANSI_RESET;
     for (size_t i = 0; i < command_history.size(); ++i) {
         std::cout << ANSI_GRAY << "  [" << (i + 1) << "] " << ANSI_WHITE << command_history[i] << ANSI_RESET << "\n";
@@ -138,34 +226,18 @@ void EngineConsole::print_history() const {
 }
 
 void EngineConsole::clear_history() {
+    std::lock_guard<std::mutex> lock(history_mutex);
     command_history.clear();
 }
 
-void EngineConsole::start() {
-    if (is_running) return;
-
-    is_running = true;
-    render_ui();
-
-    input_thread = std::thread(&EngineConsole::read_input_loop, this);
-    input_thread.detach();
-}
-
-void EngineConsole::stop() {
-    is_running = false;
-}
-
-CommandDispatcher& EngineConsole::get_dispatcher() {
-    return dispatcher;
-}
+/*procesamiento de comandos*/
 
 void EngineConsole::read_input_loop() {
     std::string line;
     while (is_running) {
         if (std::getline(std::cin, line)) {
             if (!line.empty()) {
-                std::lock_guard<std::mutex> lock(queue_mutex);
-                pending_commands.push(line);
+                submit_command(line);
             } else {
                 print_prompt_box();
             }
@@ -181,33 +253,47 @@ void EngineConsole::process_commands() {
     }
 
     while (!local_queue.empty()) {
-        std::string cmd = local_queue.front();
+        std::string cmd = std::move(local_queue.front());
         local_queue.pop();
 
-        // Cerrar caja visual del prompt actual
-        std::cout << ANSI_DARK_GRAY << "│\n"
-                  << "  └─────────────────────────────────────────────────────────────┘\n" << ANSI_RESET;
+        if (std_input_enabled) {
+            std::cout << ANSI_DARK_GRAY << "│\n"
+                      << "  └─────────────────────────────────────────────────────────────┘\n" << ANSI_RESET;
+        }
 
+        // Limpia pantalla y buffer preservando historial
         if (cmd == "/clear") {
-            command_history.push_back(cmd);
-            render_ui();
+            {
+                std::lock_guard<std::mutex> lock(history_mutex);
+                command_history.push_back(cmd);
+            }
+            clear_log();
+            if (std_input_enabled) render_ui();
             continue;
         }
 
+        // Limpia pantalla, buffer e historial completo
         if (cmd == "/clearall") {
             clear_history();
-            render_ui();
+            clear_log();
+            if (std_input_enabled) render_ui();
             continue;
         }
 
-        command_history.push_back(cmd);
+        {
+            std::lock_guard<std::mutex> lock(history_mutex);
+            command_history.push_back(cmd);
+        }
 
-        // Ejecutar comando a través del dispatcher
-        std::cout << ANSI_GRAY << "[cli] >> " << ANSI_WHITE << cmd << ANSI_RESET << "\n";
+        if (std_input_enabled) {
+            std::cout << ANSI_GRAY << "[cli] >> " << ANSI_WHITE << cmd << ANSI_RESET << "\n";
+        }
+
         dispatcher.execute(cmd);
-        std::cout << "\n";
 
-        // Presentar la siguiente caja de entrada
-        print_prompt_box();
+        if (std_input_enabled) {
+            std::cout << "\n";
+            print_prompt_box();
+        }
     }
 }

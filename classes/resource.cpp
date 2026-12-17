@@ -5,12 +5,12 @@
 // All rights reserved.
 // ========================================================================= //
 
-
-
+#include "resource.h"
 #include "core/class_db.h"
 
+/*registro de clase*/
 
-void Resource::_bind_methods(){
+void Resource::_bind_methods() {
     ClassDB::add_property("path", &Resource::set_path, &Resource::get_path);
     ClassDB::add_property("name", &Resource::set_name, &Resource::get_name);
 }

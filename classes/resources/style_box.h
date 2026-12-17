@@ -15,16 +15,17 @@
 
 class RenderingGeometry;
 
-// -----------------------------------------------------------------------------
-// StyleBox
-// -----------------------------------------------------------------------------
+/*stylebox base*/
+
 class StyleBox : public Resource {
     CLASS_TYPE(StyleBox, Resource);
 
 public:
+    /*ciclo de vida*/
     StyleBox() = default;
     virtual ~StyleBox() override = default;
 
+    /*margenes de contenido*/
     void set_content_margin_left(float p_val)   { content_margin_left = p_val; }
     float get_content_margin_left() const       { return content_margin_left; }
 
@@ -45,40 +46,44 @@ public:
         return Vector2(content_margin_left + content_margin_right, content_margin_top + content_margin_bottom);
     }
 
+    /*dibujo*/
     virtual void draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate = Color(1.0f, 1.0f, 1.0f, 1.0f)) const = 0;
 
 protected:
+    /*estado interno*/
     float content_margin_left   = 0.0f;
     float content_margin_top    = 0.0f;
     float content_margin_right  = 0.0f;
     float content_margin_bottom = 0.0f;
 };
 
-// -----------------------------------------------------------------------------
-// StyleBoxEmpty
-// -----------------------------------------------------------------------------
+/*stylebox vacio*/
+
 class StyleBoxEmpty : public StyleBox {
     CLASS_TYPE(StyleBoxEmpty, StyleBox);
 
 public:
+    /*ciclo de vida*/
     StyleBoxEmpty() = default;
     virtual ~StyleBoxEmpty() override = default;
 
+    /*dibujo*/
     virtual void draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate = Color(1.0f, 1.0f, 1.0f, 1.0f)) const override {
         (void)p_geometry; (void)p_rect; (void)p_modulate;
     }
 };
 
-// -----------------------------------------------------------------------------
-// StyleBoxFlat
-// -----------------------------------------------------------------------------
+/*stylebox plano*/
+
 class StyleBoxFlat : public StyleBox {
     CLASS_TYPE(StyleBoxFlat, StyleBox);
 
 public:
+    /*ciclo de vida*/
     StyleBoxFlat() = default;
     virtual ~StyleBoxFlat() override = default;
 
+    /*propiedades*/
     void set_bg_color(const Color& p_color) { bg_color = p_color; }
     Color get_bg_color() const { return bg_color; }
 
@@ -91,25 +96,28 @@ public:
     void set_draw_center(bool p_draw) { draw_center = p_draw; }
     bool is_draw_center_enabled() const { return draw_center; }
 
+    /*dibujo*/
     virtual void draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate = Color(1.0f, 1.0f, 1.0f, 1.0f)) const override;
 
 private:
+    /*estado interno*/
     Color bg_color     = Color(0.18f, 0.20f, 0.25f, 1.0f);
     Color border_color = Color(0.35f, 0.38f, 0.46f, 1.0f);
     float border_width = 1.0f;
     bool draw_center   = true;
 };
 
-// -----------------------------------------------------------------------------
-// StyleBoxLine
-// -----------------------------------------------------------------------------
+/*stylebox linea*/
+
 class StyleBoxLine : public StyleBox {
     CLASS_TYPE(StyleBoxLine, StyleBox);
 
 public:
+    /*ciclo de vida*/
     StyleBoxLine() = default;
     virtual ~StyleBoxLine() override = default;
 
+    /*propiedades*/
     void set_color(const Color& p_color) { color = p_color; }
     Color get_color() const { return color; }
 
@@ -119,29 +127,38 @@ public:
     void set_vertical(bool p_vertical) { vertical = p_vertical; }
     bool is_vertical() const { return vertical; }
 
+    /*dibujo*/
     virtual void draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate = Color(1.0f, 1.0f, 1.0f, 1.0f)) const override;
 
 private:
+    /*estado interno*/
     Color color     = Color(0.45f, 0.48f, 0.56f, 1.0f);
     float thickness = 1.0f;
     bool vertical   = false;
 };
 
+/*stylebox textura*/
+
 class StyleBoxTexture : public StyleBox {
     CLASS_TYPE(StyleBoxTexture, StyleBox);
 
 public:
+    /*tipos y enums*/
+
+    // Estrategia de escalado o repeticion para bordes y centro en 9-Slice
     enum class AxisStretchMode {
-        Stretch, // Estira bordes y centro
-        Tile,    // Repite al tamaño original en pixeles (recorta el sobrante)
-        TileFit  // Repite ajustando el tamaño para que entren tiles enteros sin cortes
+        Stretch,
+        Tile,
+        TileFit
     };
 
+    /*ciclo de vida*/
     StyleBoxTexture() = default;
     virtual ~StyleBoxTexture() override = default;
 
+    /*propiedades*/
     void set_texture(const Ref<Texture>& p_texture) { texture = p_texture; }
-    Ref<Texture> get_texture() const { return texture; }
+    const Ref<Texture>& get_texture() const { return texture; }
 
     void set_modulate(const Color& p_color) { modulate_color = p_color; }
     Color get_modulate() const { return modulate_color; }
@@ -149,7 +166,7 @@ public:
     void set_region_rect(const Rect2& p_rect) { region_rect = p_rect; }
     Rect2 get_region_rect() const { return region_rect; }
 
-    // Margenes de corte 9-Slice (en pixeles de la textura origen)
+    /*margenes 9-slice*/
     void set_texture_margin_left(float p_val)   { texture_margin_left = p_val; }
     float get_texture_margin_left() const       { return texture_margin_left; }
 
@@ -175,9 +192,11 @@ public:
     void set_draw_center(bool p_draw) { draw_center = p_draw; }
     bool is_draw_center_enabled() const { return draw_center; }
 
+    /*dibujo*/
     virtual void draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate = Color(1.0f, 1.0f, 1.0f, 1.0f)) const override;
 
 private:
+    /*estado interno*/
     Ref<Texture> texture;
     Color modulate_color = Color(1.0f, 1.0f, 1.0f, 1.0f);
     Rect2 region_rect = Rect2(0.0f, 0.0f, 0.0f, 0.0f);

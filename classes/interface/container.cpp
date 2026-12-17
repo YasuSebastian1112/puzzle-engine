@@ -9,9 +9,27 @@
 #include "core/class_db.h"
 #include <algorithm>
 
+/*ciclo de vida*/
+
 Container::Container(const String& p_name)
     : Interface(p_name) {
 }
+
+Vector2 Container::get_minimum_size() const {
+    return get_custom_minimum_size();
+}
+
+void Container::_process(float p_delta) {
+    Interface::_process(p_delta);
+    _check_and_sort();
+}
+
+void Container::_draw(RenderingGeometry* p_geometry) {
+    (void)p_geometry;
+    _check_and_sort();
+}
+
+/*ordenamiento y layout*/
 
 void Container::_notify_parent_container() {
     Container* parent_container = Object::cast_to<Container>(get_parent());
@@ -65,10 +83,6 @@ std::vector<Interface*> Container::get_visible_children() const {
     return result;
 }
 
-Vector2 Container::get_minimum_size() const {
-    return Vector2(0.0f, 0.0f);
-}
-
 void Container::_sort_children() {
 }
 
@@ -80,24 +94,18 @@ void Container::_check_and_sort() {
     bool min_changed = (current_min_size != last_min_size);
     bool count_changed = (current_children != last_child_count);
 
+    // Propaga invalidacion hacia contenedores ancestros si cambio el tamano minimo o el numero de hijos
     if (min_changed || count_changed) {
         _notify_parent_container();
     }
 
+    // Reordena los hijos solo cuando el layout fue marcado o cambio alguna metrica estructural
     if (pending_sort || current_size != last_layout_size || min_changed || count_changed) {
         sort_children();
     }
 }
 
-void Container::_process(float p_delta) {
-    (void)p_delta;
-    _check_and_sort();
-}
-
-void Container::_draw(RenderingGeometry* p_geometry) {
-    (void)p_geometry;
-    _check_and_sort();
-}
+/*registro de clase*/
 
 void Container::_bind_methods() {
 }

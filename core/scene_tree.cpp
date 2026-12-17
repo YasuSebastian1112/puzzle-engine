@@ -10,9 +10,26 @@
 #include "classes/node.h"
 #include <algorithm>
 
+/*ciclo de vida*/
+
 SceneTree::~SceneTree() {
     shutdown();
 }
+
+void SceneTree::shutdown() {
+    flush_deferred_calls();
+    flush_deletion_queue();
+
+    if (root) {
+        delete root;
+        root = nullptr;
+    }
+
+    deferred_calls.clear();
+    deletion_queue.clear();
+}
+
+/*escena y raiz*/
 
 void SceneTree::set_root(Node* p_root) {
     if (root == p_root) return;
@@ -29,9 +46,9 @@ void SceneTree::set_root(Node* p_root) {
 }
 
 void SceneTree::change_scene_to_node(Node* p_new_scene) {
-    if (!p_new_scene) return;
+    if (!p_new_scene || p_new_scene == root) return;
 
-    // Marcamos la raíz actual para borrado diferido si existe
+    // Envia la raiz previa a la cola diferida para no invalidar iteraciones en curso
     if (root) {
         queue_delete(root);
         root = nullptr;
@@ -40,38 +57,64 @@ void SceneTree::change_scene_to_node(Node* p_new_scene) {
     set_root(p_new_scene);
 }
 
+/*procesamiento*/
+
 void SceneTree::iteration(float p_delta) {
-    // 1. Procesar la lógica de los nodos si no está en pausa
+    // Ejecuta la logica del arbol mientras el juego no este pausado
     if (root && !paused) {
         root->propagate_process(p_delta);
     }
 
-    // 2. Al final de la iteración, vaciar de forma segura la cola de queue_free
+    flush_deferred_calls();
     flush_deletion_queue();
 }
+
+void SceneTree::call_deferred(std::function<void()> p_callable) {
+    if (p_callable) {
+        deferred_calls.push_back(std::move(p_callable));
+    }
+}
+
+void SceneTree::flush_deferred_calls() {
+    if (deferred_calls.empty()) return;
+
+    // Intercambia el buffer antes de invocar por si una llamada encola nuevas tareas
+    std::vector<std::function<void()>> calls;
+    calls.swap(deferred_calls);
+
+    for (auto& fn : calls) {
+        if (fn) {
+            fn();
+        }
+    }
+}
+
+/*eliminacion diferida*/
 
 void SceneTree::queue_delete(Object* p_object) {
     if (!p_object) return;
 
-    // Evitar duplicados en la cola si se llama queue_free() varias veces al mismo objeto
-    auto it = std::find(deletion_queue.begin(), deletion_queue.end(), p_object);
-    if (it == deletion_queue.end()) {
+    // Evita registrar el mismo objeto multiples veces en el mismo frame
+    if (!is_queued_for_deletion(p_object)) {
         deletion_queue.push_back(p_object);
     }
+}
+
+bool SceneTree::is_queued_for_deletion(const Object* p_object) const {
+    return std::find(deletion_queue.begin(), deletion_queue.end(), p_object) != deletion_queue.end();
 }
 
 void SceneTree::flush_deletion_queue() {
     if (deletion_queue.empty()) return;
 
-    // Copiamos la lista y limpiamos el vector original de inmediato
-    // por si algún destructor llama indirectamente a queue_free de otro objeto
-    std::vector<Object*> to_delete = std::move(deletion_queue);
-    deletion_queue.clear();
+    // Mueve la cola a un buffer local por si algun destructor invoca queue_delete
+    std::vector<Object*> to_delete;
+    to_delete.swap(deletion_queue);
 
     for (Object* obj : to_delete) {
         if (!obj) continue;
 
-        // Si el objeto es un Node, desvincularlo primero de su padre
+        // Desvincula el nodo de su padre antes de destruirlo para mantener el arbol consistente
         Node* node = Object::cast_to<Node>(obj);
         if (node) {
             if (node == root) {
@@ -81,16 +124,6 @@ void SceneTree::flush_deletion_queue() {
             }
         }
 
-        // Destrucción física en el heap
         delete obj;
-    }
-}
-
-void SceneTree::shutdown() {
-    flush_deletion_queue();
-
-    if (root) {
-        delete root;
-        root = nullptr;
     }
 }

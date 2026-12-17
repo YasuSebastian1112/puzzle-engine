@@ -10,67 +10,85 @@
 #include <cstdint>
 #include "math_functions.h"
 
+/*vector2*/
 
+// Vector bidimensional de punto flotante con alias para dimensiones
 struct Vector2 {
-    
-    // Ejes
     union {
         float x;
         float width;
     };
-    
+
     union {
         float y;
         float height;
     };
-    
-    // Acceder como si fuesen indices
-    _FORCE_INLINE_ float& operator[](int p_idx) {return p_idx?y:x;}
-    _FORCE_INLINE_ const float& operator[](int p_idx) const {return p_idx?y:x;}
 
-    
-    void normalize(); // Convertir el vector en algo unitario
-    Vector2 normalized() const; // Devuelve el vector de manera unitaria sin modificarla
+    _FORCE_INLINE_ float& operator[](int p_idx) { return p_idx ? y : x; }
+    _FORCE_INLINE_ const float& operator[](int p_idx) const { return p_idx ? y : x; }
 
-    float length() const; // Calcula la magnitud/longitud total del vector
-    float length_squared() const; // Retorna la logitud al cuadrado
+    /*magnitud y distancias*/
+    void normalize();
+    Vector2 normalized() const;
 
-    float get_distance_to(const Vector2& p_vec2) const; // Obtiene la distancia directa de un punto a otro
-    float get_distance_squared_to(const Vector2& p_vec2) const; // Obtiene la distancia cuadrada directa de un punto a otro
-    float get_angle_to(const Vector2& p_vec2) const; // Calcula el angulo relativo de diferencia de este vector a otro
-    float get_angle_to_point(const Vector2& p_vec2) const; // Devuelve el angulo hacia una posicion destino
+    float length() const;
+    float length_squared() const;
+    Vector2 limit_length(float p_max_len) const;
 
-    // Punto y escalar 2D
-    float dot(const Vector2& p_other) const; // Mide la alineacion de dos vectores
-    float cross(const Vector2& p_other) const; // Devuelve un escalar que indica si otro vector esta a la izquierda o derecha
-    Vector2 cross(float p_other) const; // Producto cruz entre un vector2D y un escalar; rota el vector 90° escalado
+    float get_distance_to(const Vector2& p_vec2) const;
+    float get_distance_squared_to(const Vector2& p_vec2) const;
+    Vector2 direction_to(const Vector2& p_to) const;
+    float get_angle_to(const Vector2& p_vec2) const;
+    float get_angle_to_point(const Vector2& p_vec2) const;
 
-    // Angulos y rotacion
-    float angle() const; // Retorna el angulo en radianes respecto al eje positivo X
-    Vector2 rotated(float p_radians) const; // Devuelve una copia del vector girada en el angulo especificado
-    Vector2 tangent() const; // Devuelve un vector perpendicular a tangente a la direccion actual
-    Vector2 orthogonal() const; // Devuelve un vector perpendicular a 90°
-    float atan2() const; // Obtiene el angulo del vector
+    /*operaciones vectoriales*/
+    float dot(const Vector2& p_other) const;
+    float cross(const Vector2& p_other) const;
+    Vector2 cross(float p_other) const;
+    Vector2 project(const Vector2& p_to) const;
+    Vector2 slide(const Vector2& p_normal) const;
 
-    // Rebotes y reflexiones contra normales de colision
-    Vector2 reflect(const Vector2& p_normal) const; // Calcula la direccion reflejada
-    Vector2 bounce(const Vector2& p_normal) const; // Calcula la velocidad resultante de un rebote
+    /*angulos y transformaciones*/
+    float angle() const;
+    Vector2 rotated(float p_radians) const;
+    Vector2 tangent() const;
+    Vector2 orthogonal() const;
+    float atan2() const;
 
-    // Constantes
+    Vector2 reflect(const Vector2& p_normal) const;
+    Vector2 bounce(const Vector2& p_normal) const;
+
+    /*interpolacion y ajuste*/
+    Vector2 lerp(const Vector2& p_to, float p_weight) const;
+    Vector2 move_toward(const Vector2& p_to, float p_delta) const;
+    Vector2 clamp(const Vector2& p_min, const Vector2& p_max) const;
+    Vector2 snapped(const Vector2& p_step) const;
+    Vector2 abs() const;
+    Vector2 sign() const;
+    Vector2 floor() const;
+    Vector2 ceil() const;
+    Vector2 round() const;
+    bool is_zero_approx() const;
+    bool is_equal_approx(const Vector2& p_v) const;
+
+    /*constantes*/
     static const Vector2 ZERO;
+    static const Vector2 ONE;
+    static const Vector2 UP;
+    static const Vector2 DOWN;
+    static const Vector2 LEFT;
+    static const Vector2 RIGHT;
 
-    // Operadores aritmeticos de vector-vector
+    /*operadores*/
     Vector2 operator+(const Vector2& p_v) const;
     Vector2 operator-(const Vector2& p_v) const;
     Vector2 operator-() const;
     Vector2 operator*(const Vector2& p_v) const;
     Vector2 operator/(const Vector2& p_v) const;
 
-    // Operadores aritmeticos vector-escalar
     Vector2 operator*(float p_scalar) const;
     Vector2 operator/(float p_scalar) const;
 
-    // Asignacion compuesta
     Vector2& operator+=(const Vector2& p_v);
     Vector2& operator-=(const Vector2& p_v);
     Vector2& operator*=(const Vector2& p_v);
@@ -78,7 +96,6 @@ struct Vector2 {
     Vector2& operator*=(float p_scalar);
     Vector2& operator/=(float p_scalar);
 
-    // Comparadores
     bool operator==(const Vector2& p_v) const;
     bool operator!=(const Vector2& p_v) const;
     bool operator<(const Vector2& p_v) const;
@@ -86,22 +103,21 @@ struct Vector2 {
     bool operator>(const Vector2& p_v) const;
     bool operator>=(const Vector2& p_v) const;
 
-    // Constructores
     constexpr Vector2() : x(0.0f), y(0.0f) {}
     constexpr Vector2(float p_x, float p_y) : x(p_x), y(p_y) {}
 };
 
-inline Vector2 operator*(float p_scalar, const Vector2 &p_v) { // return p_scalar * p_v
+inline Vector2 operator*(float p_scalar, const Vector2& p_v) {
     return p_v * p_scalar;
 }
 
-// Sobrenombres para Vector2
 using Point2 = Vector2;
-using Size2 = Vector2;
+using Size2  = Vector2;
 
+/*vector2i*/
 
+// Vector bidimensional entero de 32 bits para grillas, pixeles y resoluciones
 struct Vector2i {
-    // Ejes
     union {
         int32_t x;
         int32_t width;
@@ -112,42 +128,42 @@ struct Vector2i {
         int32_t height;
     };
 
-    // Acceder como si fuesen indices
     _FORCE_INLINE_ int32_t& operator[](int p_idx) { return p_idx ? y : x; }
     _FORCE_INLINE_ const int32_t& operator[](int p_idx) const { return p_idx ? y : x; }
 
+    /*magnitud y distancias*/
     void normalize();
     Vector2i normalized() const;
 
-    // Magnitud y distancias
-    float length() const; // Calcula la magnitud total
-    int64_t length_squared() const; // Retorna la longitud al cuadrado en 64 bits para evitar overflow
+    float length() const;
+    int64_t length_squared() const;
 
-    float get_distance_to(const Vector2i& p_vec2) const; // Distancia euclidiana directa
-    int64_t get_distance_squared_to(const Vector2i& p_vec2) const; // Distancia cuadrada directa
-    int32_t distance_manhattan_to(const Vector2i& p_vec2) const; // Distancia Manhattan en celdas (|dx| + |dy|)
-    float get_angle_to(const Vector2i& p_vec2) const; // Angulo relativo respecto a otro vector
-    float get_angle_to_point(const Vector2i& p_vec2) const; // Angulo hacia una celda destino
+    float get_distance_to(const Vector2i& p_vec2) const;
+    int64_t get_distance_squared_to(const Vector2i& p_vec2) const;
+    int32_t distance_manhattan_to(const Vector2i& p_vec2) const;
+    float get_angle_to(const Vector2i& p_vec2) const;
+    float get_angle_to_point(const Vector2i& p_vec2) const;
 
-    // Operaciones vectoriales 2D
-    int64_t dot(const Vector2i& p_other) const; // Producto punto
-    int64_t cross(const Vector2i& p_other) const; // Pseudo-producto cruz 2D
+    /*operaciones vectoriales*/
+    int64_t dot(const Vector2i& p_other) const;
+    int64_t cross(const Vector2i& p_other) const;
     Vector2i cross(int32_t p_other) const;
 
-    // Angulos y rotacion
-    float angle() const; // Retorna el angulo en radianes
+    /*angulos y utilidades*/
+    float angle() const;
     Vector2i rotated(float p_radians) const;
     Vector2i tangent() const;
-    Vector2i orthogonal() const; // Devuelve un vector perpendicular a 90 grados (-y, x)
+    Vector2i orthogonal() const;
     float atan2() const;
-    Vector2i abs() const; // Devuelve el vector con componentes absolutos
-    Vector2i sign() const; // Devuelve la direccion de signos (-1, 0, 1)
+    Vector2i abs() const;
+    Vector2i sign() const;
+    Vector2i clamp(const Vector2i& p_min, const Vector2i& p_max) const;
+    Vector2 to_vector2() const { return Vector2(static_cast<float>(x), static_cast<float>(y)); }
 
-    // Rebotes y reflexiones contra normales de colision
     Vector2i reflect(const Vector2i& p_normal) const;
     Vector2i bounce(const Vector2i& p_normal) const;
 
-    // Constantes
+    /*constantes*/
     static const Vector2i ZERO;
     static const Vector2i ONE;
     static const Vector2i UP;
@@ -155,7 +171,7 @@ struct Vector2i {
     static const Vector2i LEFT;
     static const Vector2i RIGHT;
 
-    // Operadores aritmeticos vector-vector
+    /*operadores*/
     Vector2i operator+(const Vector2i& p_v) const;
     Vector2i operator-(const Vector2i& p_v) const;
     Vector2i operator-() const;
@@ -163,12 +179,10 @@ struct Vector2i {
     Vector2i operator/(const Vector2i& p_v) const;
     Vector2i operator%(const Vector2i& p_v) const;
 
-    // Operadores aritmeticos vector-escalar
     Vector2i operator*(int32_t p_scalar) const;
     Vector2i operator/(int32_t p_scalar) const;
     Vector2i operator%(int32_t p_scalar) const;
 
-    // Asignacion compuesta
     Vector2i& operator+=(const Vector2i& p_v);
     Vector2i& operator-=(const Vector2i& p_v);
     Vector2i& operator*=(const Vector2i& p_v);
@@ -178,7 +192,6 @@ struct Vector2i {
     Vector2i& operator/=(int32_t p_scalar);
     Vector2i& operator%=(int32_t p_scalar);
 
-    // Comparadores
     bool operator==(const Vector2i& p_v) const;
     bool operator!=(const Vector2i& p_v) const;
     bool operator<(const Vector2i& p_v) const;
@@ -186,13 +199,11 @@ struct Vector2i {
     bool operator>(const Vector2i& p_v) const;
     bool operator>=(const Vector2i& p_v) const;
 
-    // Constructores
     constexpr Vector2i() : x(0), y(0) {}
     constexpr Vector2i(int32_t p_x, int32_t p_y) : x(p_x), y(p_y) {}
     explicit Vector2i(const Vector2& p_vec2);
 };
 
-// Multiplicacion escalar conmutativa libre
 inline Vector2i operator*(int32_t p_scalar, const Vector2i& p_v) {
     return p_v * p_scalar;
 }
@@ -200,11 +211,13 @@ inline Vector2i operator*(int32_t p_scalar, const Vector2i& p_v) {
 using Point2i = Vector2i;
 using Size2i  = Vector2i;
 
+/*rect2*/
+
+// Rectangulo alineado a los ejes (AABB 2D) definido por posicion y tamano
 struct Rect2 {
     Vector2 position;
     Vector2 size;
 
-    // --- Constructores e Inline rápidos ---
     constexpr Rect2() : position(0.0f, 0.0f), size(0.0f, 0.0f) {}
     constexpr Rect2(float p_x, float p_y, float p_width, float p_height)
         : position(p_x, p_y), size(p_width, p_height) {}
@@ -229,11 +242,11 @@ struct Rect2 {
         return (p_point.x >= position.x && p_point.x <= position.x + size.x &&
                 p_point.y >= position.y && p_point.y <= position.y + size.y);
     }
-    
+
     bool contains(const Vector2& p_point) const {
         return has_point(p_point);
     }
-    
+
     bool operator==(const Rect2& p_other) const {
         return position == p_other.position && size == p_other.size;
     }
@@ -242,7 +255,6 @@ struct Rect2 {
         return !(*this == p_other);
     }
 
-    // --- Métodos complejos (implementados en math_2d.cpp) ---
     Rect2 abs() const;
     bool intersects(const Rect2& p_other) const;
     bool encloses(const Rect2& p_other) const;
@@ -250,4 +262,6 @@ struct Rect2 {
     Rect2 merge(const Rect2& p_other) const;
     Rect2 expand(const Vector2& p_vector) const;
     Rect2 grow(float p_by) const;
+    Rect2 grow_individual(float p_left, float p_top, float p_right, float p_bottom) const;
+    bool is_equal_approx(const Rect2& p_other) const;
 };

@@ -9,21 +9,27 @@
 #include "core/class_db.h"
 #include <algorithm>
 
+/*ciclo de vida*/
+
 MarginContainer::MarginContainer(const String& p_name)
     : Container(p_name) {
 }
 
-void MarginContainer::set_margin_left(float p_val)   { margin_left   = p_val; queue_sort(); }
-void MarginContainer::set_margin_top(float p_val)    { margin_top    = p_val; queue_sort(); }
-void MarginContainer::set_margin_right(float p_val)  { margin_right  = p_val; queue_sort(); }
-void MarginContainer::set_margin_bottom(float p_val) { margin_bottom = p_val; queue_sort(); }
+/*margenes*/
+
+void MarginContainer::set_margin_left(float p_val)   { if (margin_left != p_val)   { margin_left   = p_val; queue_sort(); } }
+void MarginContainer::set_margin_top(float p_val)    { if (margin_top != p_val)    { margin_top    = p_val; queue_sort(); } }
+void MarginContainer::set_margin_right(float p_val)  { if (margin_right != p_val)  { margin_right  = p_val; queue_sort(); } }
+void MarginContainer::set_margin_bottom(float p_val) { if (margin_bottom != p_val) { margin_bottom = p_val; queue_sort(); } }
 
 void MarginContainer::set_margins(float p_all) {
-    margin_left = margin_top = margin_right = margin_bottom = p_all;
-    queue_sort();
+    set_margins(p_all, p_all, p_all, p_all);
 }
 
 void MarginContainer::set_margins(float p_left, float p_top, float p_right, float p_bottom) {
+    if (margin_left == p_left && margin_top == p_top && margin_right == p_right && margin_bottom == p_bottom) {
+        return;
+    }
     margin_left   = p_left;
     margin_top    = p_top;
     margin_right  = p_right;
@@ -31,32 +37,44 @@ void MarginContainer::set_margins(float p_left, float p_top, float p_right, floa
     queue_sort();
 }
 
+/*layout*/
+
 Vector2 MarginContainer::get_minimum_size() const {
-    auto children = get_visible_children();
     Vector2 max_sz(0.0f, 0.0f);
-    for (Interface* child : children) {
+    const size_t count = get_child_count();
+
+    for (size_t i = 0; i < count; ++i) {
+        Interface* child = Object::cast_to<Interface>(get_child(i));
+        if (!child || !child->is_visible()) continue;
+
         Vector2 min_sz = child->get_minimum_size();
         max_sz.x = std::max(max_sz.x, min_sz.x);
         max_sz.y = std::max(max_sz.y, min_sz.y);
     }
+
+    Vector2 custom = get_custom_minimum_size();
     return Vector2(
-        max_sz.x + margin_left + margin_right,
-        max_sz.y + margin_top + margin_bottom
+        std::max(max_sz.x + margin_left + margin_right, custom.x),
+        std::max(max_sz.y + margin_top + margin_bottom, custom.y)
     );
 }
 
 void MarginContainer::_sort_children() {
-    auto children = get_visible_children();
     Vector2 container_size = get_global_rect().size;
-
     float inner_w = std::max(0.0f, container_size.x - margin_left - margin_right);
     float inner_h = std::max(0.0f, container_size.y - margin_top - margin_bottom);
     Rect2 inner_rect(margin_left, margin_top, inner_w, inner_h);
 
-    for (Interface* child : children) {
-        fit_child_in_rect(child, inner_rect);
+    const size_t count = get_child_count();
+    for (size_t i = 0; i < count; ++i) {
+        Interface* child = Object::cast_to<Interface>(get_child(i));
+        if (child && child->is_visible()) {
+            fit_child_in_rect(child, inner_rect);
+        }
     }
 }
+
+/*registro de clase*/
 
 void MarginContainer::_bind_methods() {
     ClassDB::add_property("margin_left",   &MarginContainer::set_margin_left,   &MarginContainer::get_margin_left);

@@ -15,7 +15,9 @@
 
 class RenderingGlobal {
 public:
+    /*tipos y enums*/
 
+    // Politicas de cierre para el bucle principal multi-ventana
     enum class ClosePolicy {
         WhenAllClosed,
         WhenPrimaryClosed,
@@ -24,20 +26,19 @@ public:
 
     using GlobalUpdateCallback = std::function<void(double delta)>;
 
-    // Acceso a la instancia única global (Singleton)
+    /*ciclo de vida*/
     static RenderingGlobal& get();
 
-    // Ciclo de vida del subsistema
     bool init();
     void poll_events();
     void shutdown();
 
-    // Bucle principal multi-ventana del motor
+    /*bucle principal*/
     void run(GlobalUpdateCallback p_global_update = nullptr,
              ClosePolicy p_close_policy = ClosePolicy::WhenPrimaryClosed);
     void stop() { m_running = false; }
 
-    // Creación y administración de ventanas
+    /*ventanas*/
     std::shared_ptr<Window> create_window(
         const Size2i& p_size,
         const String& p_title,
@@ -50,10 +51,10 @@ public:
     const std::vector<std::shared_ptr<Window>>& get_windows() const { return windows; }
     bool has_active_windows() const { return !windows.empty(); }
 
-    // Limpieza de búfer sobre la ventana primaria
     void clear_screen(const Color& p_color);
 
 private:
+    /*estado interno*/
     RenderingGlobal() = default;
     ~RenderingGlobal();
 
