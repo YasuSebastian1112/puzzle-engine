@@ -10,6 +10,7 @@
 #include "core/class_db.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
+#include <cmath>
 
 /*ciclo de vida*/
 
@@ -27,6 +28,13 @@ void SplitContainer::set_split_offset(float p_offset) {
         queue_redraw();
         emit_signal("dragged");
     }
+}
+
+float SplitContainer::get_clamped_split_offset() const {
+    Interface* first = nullptr;
+    Interface* second = nullptr;
+    _get_split_children(first, second);
+    return _get_clamped_offset(get_global_rect(), first, second);
 }
 
 void SplitContainer::set_vertical(bool p_vertical) {
@@ -55,7 +63,7 @@ void SplitContainer::set_dragger_visibility(DraggerVisibility p_vis) {
 }
 
 void SplitContainer::set_dragger_thickness(float p_thickness) {
-    float clamped = std::max(2.0f, p_thickness);
+    float clamped = std::max(4.0f, p_thickness);
     if (dragger_thickness != clamped) {
         dragger_thickness = clamped;
         _sort_children();
@@ -192,7 +200,16 @@ void SplitContainer::_process(float p_delta) {
     if (dragging) {
         if (Input::is_mouse_button_pressed(MouseButton::Left)) {
             float curr_coord = vertical ? mouse_pos.y : mouse_pos.x;
-            set_split_offset(drag_start_offset + (curr_coord - drag_start_coord));
+            float raw_offset = drag_start_offset + (curr_coord - drag_start_coord);
+
+            // Acota el desplazamiento dentro de los limites validos para evitar desbordes
+            float sep = dragger_thickness;
+            float total = vertical ? rect.size.y : rect.size.x;
+            float min_first = vertical ? first->get_minimum_size().y : first->get_minimum_size().x;
+            float min_second = vertical ? second->get_minimum_size().y : second->get_minimum_size().x;
+            float max_offset = std::max(min_first, total - sep - min_second);
+
+            set_split_offset(std::clamp(raw_offset, min_first, max_offset));
         } else {
             dragging = false;
         }
@@ -210,14 +227,29 @@ void SplitContainer::_draw(RenderingGeometry* p_geometry) {
     Rect2 dragger_r = _get_dragger_rect(get_global_rect());
     Color mod = get_global_modulate();
 
-    Color bar_col(0.22f, 0.25f, 0.32f, 1.0f);
+    // Dibuja una linea sutil centrada dentro del margen de agarre para no pegarse a los paneles
+    constexpr float END_INSET = 4.0f;
+    float line_thickness = (dragging || hovering_dragger) ? 2.0f : 1.0f;
+
+    Color bar_col(0.18f, 0.24f, 0.32f, 1.0f);
     if (dragging) {
-        bar_col = Color(0.24f, 0.62f, 0.96f, 1.0f);
+        bar_col = Color(0.27f, 0.51f, 0.72f, 1.0f);
     } else if (hovering_dragger) {
-        bar_col = Color(0.36f, 0.42f, 0.54f, 1.0f);
+        bar_col = Color(0.28f, 0.38f, 0.50f, 1.0f);
     }
 
-    p_geometry->draw_rect(dragger_r, bar_col * mod, true);
+    Rect2 visual_bar;
+    if (vertical) {
+        float cy = std::floor(dragger_r.position.y + (dragger_r.size.y - line_thickness) * 0.5f);
+        float w  = std::max(0.0f, dragger_r.size.x - END_INSET * 2.0f);
+        visual_bar = Rect2(dragger_r.position.x + END_INSET, cy, w, line_thickness);
+    } else {
+        float cx = std::floor(dragger_r.position.x + (dragger_r.size.x - line_thickness) * 0.5f);
+        float h  = std::max(0.0f, dragger_r.size.y - END_INSET * 2.0f);
+        visual_bar = Rect2(cx, dragger_r.position.y + END_INSET, line_thickness, h);
+    }
+
+    p_geometry->draw_rect(visual_bar, bar_col * mod, true);
 }
 
 /*registro de clase*/

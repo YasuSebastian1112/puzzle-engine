@@ -33,6 +33,7 @@ public:
     /*propiedades*/
     void set_split_offset(float p_offset);
     float get_split_offset() const { return split_offset; }
+    float get_clamped_split_offset() const;
 
     void set_vertical(bool p_vertical);
     bool is_vertical() const { return vertical; }
@@ -53,7 +54,7 @@ private:
     /*estado interno*/
     DraggerVisibility dragger_visibility = DraggerVisibility::Visible;
     float split_offset = 240.0f;
-    float dragger_thickness = 6.0f;
+    float dragger_thickness = 10.0f;
     float drag_start_coord = 0.0f;
     float drag_start_offset = 0.0f;
 

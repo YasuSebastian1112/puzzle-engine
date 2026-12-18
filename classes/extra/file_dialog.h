@@ -171,8 +171,9 @@ private:
     VBoxContainer* recent_box = nullptr;
 
     VBoxContainer* files_column = nullptr;
-    HBoxContainer* view_bar = nullptr;
+    Interface* view_bar = nullptr;
     Label* lbl_dir_files = nullptr;
+    HBoxContainer* view_buttons_hbox = nullptr;
     Button* btn_hidden = nullptr;
     Button* btn_mode_grid = nullptr;
     Button* btn_mode_list = nullptr;
@@ -192,7 +193,7 @@ private:
 
     /*metodos internos*/
     void _build_ui();
-    void _update_responsive_layout();
+    bool _update_responsive_layout();
     void _clear_children(Node* p_parent);
     void _refresh_entries();
     void _rebuild_entry_widgets();

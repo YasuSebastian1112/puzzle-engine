@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -83,8 +84,11 @@ bool FileDialog::popup(const Size2i& p_size, const Point2i& p_pos) {
             RenderingGeometry& geom = get_rendering_geometry();
             geom.set_logical_viewport_size(vp);
 
-            _update_responsive_layout();
             ui_root->propagate_process(static_cast<float>(p_delta));
+            // Si el layout se reajusto, asienta los contenedores antes de dibujar el frame
+            if (_update_responsive_layout()) {
+                ui_root->propagate_process(0.0f);
+            }
 
             geom.draw_rect(Rect2(0.0f, 0.0f, vp.x, vp.y), Color::from_hex("#10161E"), true);
             ui_root->propagate_draw(&geom);
@@ -99,6 +103,15 @@ bool FileDialog::popup(const Size2i& p_size, const Point2i& p_pos) {
         start_dir = fs::current_path(ec).generic_string();
     }
     _navigate_to(start_dir, true);
+
+    // Asienta el layout antes del primer render para evitar saltos visuales al abrir
+    if (ui_root) {
+        _update_responsive_layout();
+        ui_root->propagate_process(0.0f);
+        _update_responsive_layout();
+        ui_root->propagate_process(0.0f);
+    }
+
     return true;
 }
 
@@ -119,7 +132,7 @@ void FileDialog::_build_ui() {
 
     root_margin = new MarginContainer("FDRootMargin");
     root_margin->set_anchors_preset(Interface::LayoutPreset::FullRect);
-    root_margin->set_margins(12.0f, 10.0f, 12.0f, 10.0f);
+    root_margin->set_margins(16.0f, 12.0f, 16.0f, 12.0f);
     ui_root->add_child(root_margin);
 
     main_vbox = new VBoxContainer("FDMainVBox");
@@ -186,7 +199,7 @@ void FileDialog::_build_ui() {
     Label* lbl_fav = new Label("LblFavorites");
     lbl_fav->set_text("Favorites:");
     lbl_fav->set_font(FontResource::get_default_font(13));
-    lbl_fav->set_custom_minimum_size(Vector2(120.0f, 22.0f));
+    lbl_fav->set_custom_minimum_size(Vector2(100.0f, 22.0f));
     side_vbox->add_child(lbl_fav);
 
     fav_panel = new PanelContainer("FavPanel");
@@ -199,7 +212,7 @@ void FileDialog::_build_ui() {
     Label* lbl_rec = new Label("LblRecent");
     lbl_rec->set_text("Recent:");
     lbl_rec->set_font(FontResource::get_default_font(13));
-    lbl_rec->set_custom_minimum_size(Vector2(120.0f, 22.0f));
+    lbl_rec->set_custom_minimum_size(Vector2(100.0f, 22.0f));
     side_vbox->add_child(lbl_rec);
 
     rec_panel = new PanelContainer("RecPanel");
@@ -209,40 +222,45 @@ void FileDialog::_build_ui() {
     recent_box->set_separation(4.0f);
     rec_panel->add_child(recent_box);
 
-    // Columna derecha: barra de vista y area de archivos
+    // Columna derecha: barra de vista independiente y area de archivos
     files_column = new VBoxContainer("FDFilesColumn");
     files_column->set_separation(6.0f);
     body_split->add_child(files_column);
 
-    view_bar = new HBoxContainer("FDViewBar");
-    view_bar->set_separation(6.0f);
+    view_bar = new Interface("FDViewBar");
+    view_bar->set_mouse_filter(Interface::MouseFilter::Ignore);
     files_column->add_child(view_bar);
 
     lbl_dir_files = new Label("LblDirFiles");
     lbl_dir_files->set_text("Directories & Files:");
     lbl_dir_files->set_font(FontResource::get_default_font(13));
     lbl_dir_files->set_vertical_alignment(Label::VALIGN_CENTER);
+    lbl_dir_files->set_custom_minimum_size(Vector2(100.0f, 26.0f));
     view_bar->add_child(lbl_dir_files);
+
+    view_buttons_hbox = new HBoxContainer("FDViewButtonsHBox");
+    view_buttons_hbox->set_separation(6.0f);
+    view_bar->add_child(view_buttons_hbox);
 
     btn_hidden = new Button("BtnHidden");
     btn_hidden->set_text("Ocultos");
     btn_hidden->set_custom_minimum_size(Vector2(68.0f, 26.0f));
-    view_bar->add_child(btn_hidden);
+    view_buttons_hbox->add_child(btn_hidden);
 
     btn_mode_grid = new Button("BtnGrid");
     btn_mode_grid->set_text("Grid");
     btn_mode_grid->set_custom_minimum_size(Vector2(50.0f, 26.0f));
-    view_bar->add_child(btn_mode_grid);
+    view_buttons_hbox->add_child(btn_mode_grid);
 
     btn_mode_list = new Button("BtnList");
     btn_mode_list->set_text("List");
     btn_mode_list->set_custom_minimum_size(Vector2(50.0f, 26.0f));
-    view_bar->add_child(btn_mode_list);
+    view_buttons_hbox->add_child(btn_mode_list);
 
     btn_sort = new Button("BtnSort");
     btn_sort->set_text("A-Z");
     btn_sort->set_custom_minimum_size(Vector2(48.0f, 26.0f));
-    view_bar->add_child(btn_sort);
+    view_buttons_hbox->add_child(btn_sort);
 
     entries_panel = new PanelContainer("EntriesPanel");
     files_column->add_child(entries_panel);
@@ -366,44 +384,44 @@ void FileDialog::_build_ui() {
 
 /*layout adaptable*/
 
-/*layout adaptable*/
-
-void FileDialog::_update_responsive_layout() {
-    if (!ui_root || !root_margin || !main_vbox) return;
+bool FileDialog::_update_responsive_layout() {
+    if (!ui_root || !root_margin || !main_vbox) return false;
 
     Vector2 vp = get_viewport_size();
-    float split_x = body_split ? body_split->get_split_offset() : 170.0f;
-    if (vp.x <= 1.0f || vp.y <= 1.0f) return;
+    float split_x = body_split ? std::floor(body_split->get_clamped_split_offset()) : 170.0f;
+    if (vp.x <= 1.0f || vp.y <= 1.0f) return false;
 
-    constexpr float MARGIN_X  = 24.0f;
-    constexpr float MARGIN_Y  = 20.0f;
-    constexpr float NAV_H     = 32.0f;
-    constexpr float FILE_H    = 32.0f;
-    constexpr float ACTIONS_H = 34.0f;
-    constexpr float V_SEPS    = 24.0f;
+    constexpr float MARGIN_X  = 32.0f;
+    constexpr float MARGIN_Y  = 24.0f;
+    constexpr float NAV_H     = 34.0f;
+    constexpr float FILE_H    = 34.0f;
+    constexpr float ACTIONS_H = 36.0f;
+    constexpr float V_SEPS    = 28.0f;
 
-    float content_w = std::max(540.0f, vp.x - MARGIN_X);
-    float content_h = std::max(320.0f, vp.y - MARGIN_Y);
-    float body_h    = std::max(160.0f, content_h - NAV_H - FILE_H - ACTIONS_H - V_SEPS);
+    float content_w = std::floor(std::max(540.0f, vp.x - MARGIN_X));
+    float content_h = std::floor(std::max(320.0f, vp.y - MARGIN_Y));
+    float body_h    = std::floor(std::max(140.0f, content_h - NAV_H - FILE_H - ACTIONS_H - V_SEPS));
 
-    // Mide el ancho real de los controles fijos en la barra superior para evitar recortes
-    float fixed_nav_w = 0.0f;
-    size_t nav_children = nav_hbox->get_child_count();
-    for (size_t i = 0; i < nav_children; ++i) {
-        Interface* child_ui = Object::cast_to<Interface>(nav_hbox->get_child(i));
-        if (!child_ui || child_ui == path_edit) continue;
-        fixed_nav_w += std::max(child_ui->get_custom_minimum_size().x, child_ui->get_size().x);
-    }
-    if (nav_children > 1) {
-        fixed_nav_w += 6.0f * static_cast<float>(nav_children - 1);
-    }
+    // Mide solo el tamano minimo real de los controles fijos para evitar lecturas sucias antes del primer sort
+    auto measure_fixed_row = [](HBoxContainer* p_box, Interface* p_expand_target, float p_sep) -> float {
+        float total = 0.0f;
+        size_t count = p_box->get_child_count();
+        for (size_t i = 0; i < count; ++i) {
+            Interface* child_ui = Object::cast_to<Interface>(p_box->get_child(i));
+            if (!child_ui || child_ui == p_expand_target) continue;
+            total += child_ui->get_minimum_size().x;
+        }
+        if (count > 1) {
+            total += p_sep * static_cast<float>(count - 1);
+        }
+        return std::floor(total);
+    };
 
-    float path_w = std::max(140.0f, content_w - fixed_nav_w);
-    float path_diff = path_edit->get_size().x - path_w;
-    if (path_diff < 0.0f) path_diff = -path_diff;
+    float path_w = std::floor(std::max(140.0f, content_w - measure_fixed_row(nav_hbox, path_edit, 6.0f)));
+    float path_diff = std::abs(path_edit->get_custom_minimum_size().x - path_w);
 
     if (vp == last_layout_size && split_x == last_split_offset && path_diff < 1.0f) {
-        return;
+        return false;
     }
 
     last_layout_size = vp;
@@ -422,30 +440,40 @@ void FileDialog::_update_responsive_layout() {
     body_split->set_custom_minimum_size(Vector2(content_w, body_h));
     body_split->set_size(Vector2(content_w, body_h));
 
-    float side_w  = std::clamp(split_x, 120.0f, std::max(120.0f, content_w - 300.0f));
-    float right_w = std::max(280.0f, content_w - side_w - 10.0f);
+    // Mantiene minimos fijos independientes del ancho actual para permitir arrastre fluido
+    constexpr float MIN_SIDE_W  = 140.0f;
+    constexpr float MIN_RIGHT_W = 360.0f;
+    float sep = body_split->get_dragger_thickness();
 
-    side_vbox->set_custom_minimum_size(Vector2(side_w, body_h));
+    side_vbox->set_custom_minimum_size(Vector2(MIN_SIDE_W, 120.0f));
+    files_column->set_custom_minimum_size(Vector2(MIN_RIGHT_W, 120.0f));
+
+    float max_side_w = std::max(MIN_SIDE_W, content_w - sep - MIN_RIGHT_W);
+    float side_w     = std::floor(std::clamp(split_x, MIN_SIDE_W, max_side_w));
+    float right_w    = std::floor(std::max(MIN_RIGHT_W, content_w - side_w - sep));
+
     side_vbox->set_size(Vector2(side_w, body_h));
-    float side_panel_h = std::max(56.0f, (body_h - 44.0f - 18.0f) * 0.5f);
-    fav_panel->set_custom_minimum_size(Vector2(side_w, side_panel_h));
+    float side_panel_h = std::floor(std::max(56.0f, (body_h - 44.0f - 18.0f) * 0.5f));
+    fav_panel->set_custom_minimum_size(Vector2(MIN_SIDE_W, side_panel_h));
     fav_panel->set_size(Vector2(side_w, side_panel_h));
-    rec_panel->set_custom_minimum_size(Vector2(side_w, side_panel_h));
+    rec_panel->set_custom_minimum_size(Vector2(MIN_SIDE_W, side_panel_h));
     rec_panel->set_size(Vector2(side_w, side_panel_h));
 
-    // Columna derecha: barra de vista y panel de archivos expansivo
-    files_column->set_custom_minimum_size(Vector2(right_w, body_h));
+    // Columna derecha: posiciona los botones de vista al borde derecho sin alterar el minimo de la columna
     files_column->set_size(Vector2(right_w, body_h));
 
-    view_bar->set_custom_minimum_size(Vector2(right_w, 28.0f));
+    view_bar->set_custom_minimum_size(Vector2(MIN_RIGHT_W, 28.0f));
     view_bar->set_size(Vector2(right_w, 28.0f));
-    float fixed_view_w = 68.0f + 50.0f + 50.0f + 48.0f + (6.0f * 4.0f);
-    float dir_lbl_w = std::max(100.0f, right_w - fixed_view_w);
-    lbl_dir_files->set_custom_minimum_size(Vector2(dir_lbl_w, 26.0f));
-    lbl_dir_files->set_size(Vector2(dir_lbl_w, 26.0f));
 
-    float entries_h = std::max(100.0f, body_h - 28.0f - 6.0f);
-    entries_panel->set_custom_minimum_size(Vector2(right_w, entries_h));
+    float view_btns_w = measure_fixed_row(view_buttons_hbox, nullptr, 6.0f);
+    view_buttons_hbox->set_size(Vector2(view_btns_w, 26.0f));
+    view_buttons_hbox->set_position(Vector2(std::floor(std::max(0.0f, right_w - view_btns_w)), 1.0f));
+
+    lbl_dir_files->set_position(Vector2(0.0f, 1.0f));
+    lbl_dir_files->set_size(Vector2(std::floor(std::max(80.0f, right_w - view_btns_w - 8.0f)), 26.0f));
+
+    float entries_h = std::floor(std::max(100.0f, body_h - 28.0f - 6.0f));
+    entries_panel->set_custom_minimum_size(Vector2(MIN_RIGHT_W, entries_h));
     entries_panel->set_size(Vector2(right_w, entries_h));
     entries_scroll->set_size(Vector2(std::max(100.0f, right_w - 12.0f), std::max(80.0f, entries_h - 12.0f)));
 
@@ -455,7 +483,7 @@ void FileDialog::_update_responsive_layout() {
             int cols = std::max(2, static_cast<int>((right_w - 24.0f) / 132.0f));
             grid->set_columns(cols);
         } else if (display_mode == DisplayMode::List) {
-            float row_w = std::max(220.0f, right_w - 28.0f);
+            float row_w = std::floor(std::max(220.0f, right_w - 28.0f));
             for (size_t i = 0; i < entries_container->get_child_count(); ++i) {
                 if (Interface* item_ui = Object::cast_to<Interface>(entries_container->get_child(i))) {
                     item_ui->set_custom_minimum_size(Vector2(row_w, 28.0f));
@@ -467,8 +495,7 @@ void FileDialog::_update_responsive_layout() {
     // Barra inferior de archivo y selector de filtros
     file_hbox->set_custom_minimum_size(Vector2(content_w, FILE_H));
     file_hbox->set_size(Vector2(content_w, FILE_H));
-    float fixed_file_w = 44.0f + 220.0f + (8.0f * 2.0f);
-    float file_edit_w = std::max(140.0f, content_w - fixed_file_w);
+    float file_edit_w = std::floor(std::max(140.0f, content_w - measure_fixed_row(file_hbox, file_edit, 8.0f)));
     file_edit->set_custom_minimum_size(Vector2(file_edit_w, 30.0f));
     file_edit->set_size(Vector2(file_edit_w, 30.0f));
 
@@ -477,6 +504,7 @@ void FileDialog::_update_responsive_layout() {
     actions_hbox->set_size(Vector2(content_w, ACTIONS_H));
 
     ui_root->queue_redraw();
+    return true;
 }
 
 void FileDialog::_clear_children(Node* p_parent) {
@@ -748,7 +776,7 @@ void FileDialog::_rebuild_entry_widgets() {
     }
     entries_scroll->add_child(entries_container);
 
-    float list_row_w = std::max(220.0f, panel_w - 28.0f);
+    float list_row_w = std::floor(std::max(220.0f, panel_w - 28.0f));
 
     for (const auto& entry : entries) {
         Button* btn = new Button("Entry_" + entry.name);
@@ -780,14 +808,13 @@ void FileDialog::_rebuild_sidebar() {
     _clear_children(favorites_box);
     _clear_children(recent_box);
 
-    float side_w = side_vbox ? std::max(110.0f, side_vbox->get_size().x - 16.0f) : 138.0f;
-
+    // Usa un ancho minimo fijo para que los elementos laterales no bloqueen el arrastre del divisor
     for (const auto& fav : favorites) {
         Button* btn = new Button("FavItem");
         String label = fs::path(fav).filename().generic_string();
         if (label.empty()) label = fav;
         btn->set_text(label);
-        btn->set_custom_minimum_size(Vector2(side_w, 26.0f));
+        btn->set_custom_minimum_size(Vector2(100.0f, 26.0f));
         btn->set_on_pressed([this, fav]() { _navigate_to(fav, true); });
         favorites_box->add_child(btn);
     }
@@ -797,7 +824,7 @@ void FileDialog::_rebuild_sidebar() {
         String label = fs::path(rec).filename().generic_string();
         if (label.empty()) label = rec;
         btn->set_text(label);
-        btn->set_custom_minimum_size(Vector2(side_w, 26.0f));
+        btn->set_custom_minimum_size(Vector2(100.0f, 26.0f));
         btn->set_on_pressed([this, rec]() { _navigate_to(rec, true); });
         recent_box->add_child(btn);
     }
