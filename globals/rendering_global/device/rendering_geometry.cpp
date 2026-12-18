@@ -7,6 +7,8 @@
 
 #include <glad/glad.h>
 #include "rendering_geometry.h"
+#include <algorithm>
+#include <cmath>
 
 /*ciclo de vida*/
 
@@ -17,10 +19,72 @@ RenderingGeometry::RenderingGeometry(RenderingDevice* p_device)
     batched_indices.reserve(MAX_BATCH_INDICES);
 }
 
+/*recorte por scissor*/
+
+void RenderingGeometry::_apply_scissor() {
+    if (clip_stack.empty()) {
+        glDisable(GL_SCISSOR_TEST);
+        return;
+    }
+
+    GLint vp[4] = { 0, 0, 0, 0 };
+    glGetIntegerv(GL_VIEWPORT, vp);
+
+    // Convierte coordenadas logicas (origen arriba-izquierda) a pixeles OpenGL (abajo-izquierda)
+    float scale_x = (logical_viewport_size.x > 0.0f) ? (static_cast<float>(vp[2]) / logical_viewport_size.x) : 1.0f;
+    float scale_y = (logical_viewport_size.y > 0.0f) ? (static_cast<float>(vp[3]) / logical_viewport_size.y) : 1.0f;
+
+    const Rect2& r = clip_stack.back();
+    GLint x = vp[0] + static_cast<GLint>(std::floor(r.position.x * scale_x));
+    GLint w = std::max<GLint>(0, static_cast<GLint>(std::ceil(r.size.x * scale_x)));
+    GLint h = std::max<GLint>(0, static_cast<GLint>(std::ceil(r.size.y * scale_y)));
+    GLint y = vp[1] + vp[3] - static_cast<GLint>(std::floor((r.position.y + r.size.y) * scale_y));
+
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(x, y, w, h);
+}
+
+void RenderingGeometry::push_clip_rect(const Rect2& p_rect) {
+    // Envia la geometria acumulada antes de cambiar la region de recorte activa
+    flush();
+
+    Rect2 next = p_rect.abs();
+    if (!clip_stack.empty()) {
+        // Intersecta con el recorte padre para soportar contenedores anidados
+        const Rect2& prev = clip_stack.back();
+        float x1 = std::max(prev.position.x, next.position.x);
+        float y1 = std::max(prev.position.y, next.position.y);
+        float x2 = std::min(prev.position.x + prev.size.x, next.position.x + next.size.x);
+        float y2 = std::min(prev.position.y + prev.size.y, next.position.y + next.size.y);
+        next = Rect2(x1, y1, std::max(0.0f, x2 - x1), std::max(0.0f, y2 - y1));
+    }
+
+    clip_stack.push_back(next);
+    _apply_scissor();
+}
+
+void RenderingGeometry::pop_clip_rect() {
+    flush();
+    if (!clip_stack.empty()) {
+        clip_stack.pop_back();
+    }
+    _apply_scissor();
+}
+
+void RenderingGeometry::clear_clip_rects() {
+    if (!clip_stack.empty()) {
+        flush();
+        clip_stack.clear();
+        glDisable(GL_SCISSOR_TEST);
+    }
+}
+
 /*control de lote*/
 
 void RenderingGeometry::begin() {
     m_draw_calls = 0;
+    clip_stack.clear();
+    glDisable(GL_SCISSOR_TEST);
     clear();
 }
 

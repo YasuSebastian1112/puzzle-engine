@@ -6,194 +6,234 @@
 // ========================================================================= //
 
 #include "globals/rendering_global/rendering_global.h"
-#include "globals/input/input.h"
 #include "core/scene_tree.h"
-#include "core/mathematics/math_functions.h"
+#include "core/class_db.h"
+#include "classes/register_class_types.h"
 #include "classes/node.h"
+#include "classes/2d/node_2d.h"
+#include "classes/2d/sprite_2d.h"
+#include "classes/2d/camera_2d.h"
+#include "classes/resources/scene.h"
 #include "classes/resources/font_resource.h"
-#include "classes/resources/gradient_texture_2d.h"
-#include "classes/interface/texture_rect.h"
-#include <array>
-#include <cmath>
+#include "classes/resources/texture_2d.h"
+
+#include "classes/interface/interface.h"
+#include "classes/interface/color_rect.h"
+#include "classes/interface/panel_container.h"
+#include "classes/interface/margin_container.h"
+#include "classes/interface/box_container.h"
+#include "classes/interface/scroll_container.h"
+#include "classes/interface/split_container.h"
+#include "classes/interface/tab_container.h"
+#include "classes/interface/tree.h"
+#include "classes/interface/separator.h"
+#include "classes/interface/slider.h"
+#include "classes/interface/label.h"
+#include "classes/interface/button.h"
+#include "classes/interface/check_box.h"
+#include "classes/interface/spin_box.h"
+
 #include <string>
+#include <vector>
+#include <iostream>
 
-/*constantes del mundo*/
+/*utilidades del editor*/
 
-static constexpr int TILE_SIZE = 32;
-static constexpr int WORLD_W   = 40;
-static constexpr int WORLD_H   = 22;
+// Agrega una linea de registro al panel de salida inferior
+static void push_log(VBoxContainer* p_log_list, const String& p_msg, const Color& p_color = Color(0.75f, 0.80f, 0.88f, 1.0f)) {
+    if (!p_log_list) return;
+    Label* line = new Label("LogLine");
+    line->set_text(p_msg);
+    line->set_font(FontResource::get_default_font(13));
+    line->set_font_color(p_color);
+    line->set_custom_minimum_size(Vector2(500.0f, 20.0f));
+    p_log_list->add_child(line);
+}
 
-enum class BlockType : uint8_t {
-    Air = 0,
-    Grass,
-    Dirt,
-    Stone,
-    Wood,
-    Leaves,
-    Diamond,
-    Bedrock
-};
-
-/*utilidades de bloques*/
-
-static Color get_block_color(BlockType p_type) {
-    switch (p_type) {
-        case BlockType::Grass:   return Color::from_hex("#4ea832");
-        case BlockType::Dirt:    return Color::from_hex("#7a5230");
-        case BlockType::Stone:   return Color::from_hex("#70757d");
-        case BlockType::Wood:    return Color::from_hex("#5c3a21");
-        case BlockType::Leaves:  return Color::from_hex("#2d7a2d");
-        case BlockType::Diamond: return Color::from_hex("#38d9e8");
-        case BlockType::Bedrock: return Color::from_hex("#222326");
-        default:                 return Color::transparent();
+// Elimina todos los hijos de un contenedor para reconstruir el inspector
+static void clear_container_children(Node* p_container) {
+    if (!p_container) return;
+    while (p_container->get_child_count() > 0) {
+        Node* child = p_container->get_child(p_container->get_child_count() - 1);
+        p_container->remove_child(child);
+        delete child;
     }
 }
 
-static const char* get_block_name(BlockType p_type) {
-    switch (p_type) {
-        case BlockType::Dirt:    return "Tierra";
-        case BlockType::Stone:   return "Piedra";
-        case BlockType::Wood:    return "Madera";
-        case BlockType::Leaves:  return "Hojas";
-        case BlockType::Diamond: return "Diamante";
-        default:                 return "Bloque";
+// Pobla el widget Tree de forma recursiva reflejando la jerarquia de la escena
+static void populate_scene_tree(Tree* p_tree, Node* p_node, TreeItem* p_parent_item = nullptr) {
+    if (!p_tree || !p_node) return;
+
+    TreeItem* item = p_tree->create_item(p_parent_item);
+    item->set_text(p_node->get_name() + " [" + p_node->get_class_name() + "]");
+    item->set_metadata(p_node);
+
+    for (size_t i = 0; i < p_node->get_child_count(); ++i) {
+        populate_scene_tree(p_tree, p_node->get_child(i), item);
     }
 }
 
-/*estado del mundo y jugador*/
+// Construye los controles del inspector consultando los metadatos en ClassDB
+static void build_inspector(VBoxContainer* p_inspector_box, Node* p_target, VBoxContainer* p_log_list) {
+    clear_container_children(p_inspector_box);
+    if (!p_inspector_box || !p_target) return;
 
-struct MaincaftWorld {
-    std::array<BlockType, WORLD_W * WORLD_H> tiles{};
+    const auto& db = ClassDB::get_singleton();
+    String class_name = p_target->get_class_name();
 
-    BlockType get_tile(int p_x, int p_y) const {
-        if (p_x < 0 || p_x >= WORLD_W || p_y < 0 || p_y >= WORLD_H) {
-            return BlockType::Bedrock;
-        }
-        return tiles[static_cast<size_t>(p_y * WORLD_W + p_x)];
-    }
+    Label* header = new Label("InspHeader");
+    header->set_text(p_target->get_name() + " (" + class_name + ")");
+    header->set_font(FontResource::get_default_font(16));
+    header->set_font_color(Color::from_hex("#ff3b4f"));
+    header->set_custom_minimum_size(Vector2(260.0f, 28.0f));
+    p_inspector_box->add_child(header);
 
-    void set_tile(int p_x, int p_y, BlockType p_type) {
-        if (p_x < 0 || p_x >= WORLD_W || p_y < 0 || p_y >= WORLD_H) return;
-        tiles[static_cast<size_t>(p_y * WORLD_W + p_x)] = p_type;
-    }
+    auto groups = db.get_property_info_list(class_name);
+    for (const auto& [owner_class, props] : groups) {
+        HSeparator* sep = new HSeparator("Sep_" + owner_class);
+        sep->set_custom_minimum_size(Vector2(260.0f, 8.0f));
+        p_inspector_box->add_child(sep);
 
-    bool is_solid(int p_x, int p_y) const {
-        return get_tile(p_x, p_y) != BlockType::Air;
-    }
+        Label* sec_lbl = new Label("Sec_" + owner_class);
+        sec_lbl->set_text(owner_class);
+        sec_lbl->set_font(FontResource::get_default_font(14));
+        sec_lbl->set_font_color(Color::from_hex("#5ea8ff"));
+        sec_lbl->set_custom_minimum_size(Vector2(260.0f, 22.0f));
+        p_inspector_box->add_child(sec_lbl);
 
-    void generate() {
-        tiles.fill(BlockType::Air);
-        Math::randomize();
+        for (const auto& prop : props) {
+            if (prop.name == "global_position" || prop.name == "global_rotation") continue;
 
-        double phase_a = Math::randf_range(0.0, 6.28);
-        double phase_b = Math::randf_range(0.0, 6.28);
+            std::vector<std::string> args = db.get_property_args(p_target, class_name, prop.name);
+            if (args.empty()) continue;
 
-        // Genera relieve superficial, subsuelo, roca, menas y lecho de roca
-        for (int x = 0; x < WORLD_W; ++x) {
-            double h = 11.0
-                     + Math::sin(x * 0.22 + phase_a) * 2.5
-                     + Math::sin(x * 0.55 + phase_b) * 1.1;
-            int surface_y = Math::clamp(static_cast<int>(h), 6, 15);
+            if (prop.type == PropertyType::Bool) {
+                CheckBox* chk = new CheckBox("Prop_" + prop.name);
+                chk->set_text(prop.name);
+                chk->set_button_pressed(args[0] == "true" || args[0] == "1");
+                chk->set_custom_minimum_size(Vector2(260.0f, 26.0f));
+                String prop_name = prop.name;
+                chk->set_on_toggled([p_target, prop_name](bool p_val) {
+                    p_target->set(prop_name, { p_val ? "true" : "false" });
+                });
+                p_inspector_box->add_child(chk);
+            } else if (prop.type == PropertyType::Float || prop.type == PropertyType::Int) {
+                Label* lbl = new Label("Lbl_" + prop.name);
+                lbl->set_text(prop.name);
+                lbl->set_font(FontResource::get_default_font(13));
+                lbl->set_custom_minimum_size(Vector2(260.0f, 18.0f));
+                p_inspector_box->add_child(lbl);
 
-            for (int y = surface_y; y < WORLD_H; ++y) {
-                if (y == WORLD_H - 1) {
-                    set_tile(x, y, BlockType::Bedrock);
-                } else if (y == surface_y) {
-                    set_tile(x, y, BlockType::Grass);
-                } else if (y < surface_y + 3) {
-                    set_tile(x, y, BlockType::Dirt);
-                } else {
-                    bool is_diamond = (y > surface_y + 4) && (Math::randi_range(0, 18) == 0);
-                    set_tile(x, y, is_diamond ? BlockType::Diamond : BlockType::Stone);
-                }
+                SpinBox* spin = new SpinBox("Prop_" + prop.name);
+                spin->set_min(-10000.0);
+                spin->set_max(10000.0);
+                spin->set_step(prop.type == PropertyType::Int ? 1.0 : 0.5);
+                spin->set_rounded(prop.type == PropertyType::Int);
+                try { spin->set_value(std::stod(args[0])); } catch (...) {}
+                spin->set_custom_minimum_size(Vector2(260.0f, 28.0f));
+                String prop_name = prop.name;
+                spin->set_on_value_changed([p_target, prop_name](double p_val) {
+                    p_target->set(prop_name, { std::to_string(p_val) });
+                });
+                p_inspector_box->add_child(spin);
+            } else if ((prop.type == PropertyType::Vector2 || prop.type == PropertyType::Vector2i) && args.size() >= 2) {
+                Label* lbl = new Label("Lbl_" + prop.name);
+                lbl->set_text(prop.name + " (X / Y)");
+                lbl->set_font(FontResource::get_default_font(13));
+                lbl->set_custom_minimum_size(Vector2(260.0f, 18.0f));
+                p_inspector_box->add_child(lbl);
+
+                HBoxContainer* row = new HBoxContainer("Row_" + prop.name);
+                row->set_separation(6.0f);
+                row->set_custom_minimum_size(Vector2(260.0f, 28.0f));
+                p_inspector_box->add_child(row);
+
+                SpinBox* sx = new SpinBox("X_" + prop.name);
+                SpinBox* sy = new SpinBox("Y_" + prop.name);
+                bool is_int = (prop.type == PropertyType::Vector2i);
+
+                sx->set_prefix("X:");
+                sy->set_prefix("Y:");
+                sx->set_min(-10000.0); sx->set_max(10000.0); sx->set_step(is_int ? 1.0 : 2.0); sx->set_rounded(is_int);
+                sy->set_min(-10000.0); sy->set_max(10000.0); sy->set_step(is_int ? 1.0 : 2.0); sy->set_rounded(is_int);
+                try { sx->set_value(std::stod(args[0])); } catch (...) {}
+                try { sy->set_value(std::stod(args[1])); } catch (...) {}
+                sx->set_custom_minimum_size(Vector2(126.0f, 28.0f));
+                sy->set_custom_minimum_size(Vector2(126.0f, 28.0f));
+
+                String prop_name = prop.name;
+                auto apply_vec = [p_target, prop_name, sx, sy]() {
+                    p_target->set(prop_name, { std::to_string(sx->get_value()), std::to_string(sy->get_value()) });
+                };
+                sx->set_on_value_changed([apply_vec](double) { apply_vec(); });
+                sy->set_on_value_changed([apply_vec](double) { apply_vec(); });
+
+                row->add_child(sx);
+                row->add_child(sy);
+            } else if (prop.type == PropertyType::Color && args.size() >= 4) {
+                Label* lbl = new Label("Lbl_" + prop.name);
+                lbl->set_text(prop.name + " (Alpha)");
+                lbl->set_font(FontResource::get_default_font(13));
+                lbl->set_custom_minimum_size(Vector2(260.0f, 18.0f));
+                p_inspector_box->add_child(lbl);
+
+                HSlider* alpha_slider = new HSlider("Prop_" + prop.name);
+                alpha_slider->set_min(0.0);
+                alpha_slider->set_max(1.0);
+                alpha_slider->set_step(0.05);
+                try { alpha_slider->set_value(std::stod(args[3])); } catch (...) {}
+                alpha_slider->set_custom_minimum_size(Vector2(260.0f, 22.0f));
+
+                String prop_name = prop.name;
+                String r_s = args[0], g_s = args[1], b_s = args[2];
+                alpha_slider->set_on_value_changed([p_target, prop_name, r_s, g_s, b_s](double p_a) {
+                    p_target->set(prop_name, { r_s, g_s, b_s, std::to_string(p_a) });
+                });
+                p_inspector_box->add_child(alpha_slider);
             }
-
-            // Planta arboles aleatorios dejando margen respecto a los bordes
-            if (x > 2 && x < WORLD_W - 3 && Math::randi_range(0, 7) == 0) {
-                int trunk_h = static_cast<int>(Math::randi_range(3, 4));
-                for (int ty = 1; ty <= trunk_h; ++ty) {
-                    set_tile(x, surface_y - ty, BlockType::Wood);
-                }
-                int top_y = surface_y - trunk_h;
-                for (int ly = top_y - 2; ly <= top_y; ++ly) {
-                    for (int lx = x - 1; lx <= x + 1; ++lx) {
-                        if (get_tile(lx, ly) == BlockType::Air) {
-                            set_tile(lx, ly, BlockType::Leaves);
-                        }
-                    }
-                }
-            }
         }
     }
-};
 
-struct Player {
-    Vector2 position = Vector2(WORLD_W * TILE_SIZE * 0.5f, 120.0f);
-    Vector2 velocity = Vector2::ZERO;
-    Vector2 size     = Vector2(22.0f, 46.0f);
-    bool on_ground   = false;
+    push_log(p_log_list, "[Inspector] Seleccionado: " + p_target->get_name() + " (" + class_name + ")");
+}
 
-    Rect2 get_rect() const {
-        return Rect2(position, size);
-    }
+/*escena editable de ejemplo*/
 
-    bool collides_world(const MaincaftWorld& p_world, const Vector2& p_pos) const {
-        int left   = static_cast<int>(Math::floor(p_pos.x / TILE_SIZE));
-        int right  = static_cast<int>(Math::floor((p_pos.x + size.x - 0.01f) / TILE_SIZE));
-        int top    = static_cast<int>(Math::floor(p_pos.y / TILE_SIZE));
-        int bottom = static_cast<int>(Math::floor((p_pos.y + size.y - 0.01f) / TILE_SIZE));
+static Node* create_editable_scene() {
+    Node* scene_root = new Node("EscenaPrincipal");
 
-        for (int y = top; y <= bottom; ++y) {
-            for (int x = left; x <= right; ++x) {
-                if (p_world.is_solid(x, y)) return true;
-            }
-        }
-        return false;
-    }
+    Node2D* world = new Node2D("World2D");
+    world->set_position(Vector2(540.0f, 260.0f));
+    scene_root->add_child(world);
 
-    void update(float p_dt, const MaincaftWorld& p_world) {
-        const float move_speed = 210.0f;
-        const float gravity    = 980.0f;
-        const float jump_speed = -430.0f;
+    Sprite2D* sprite = new Sprite2D("Personaje");
+    sprite->set_texture(Texture2D::load_cached("mario.png", false));
+    sprite->set_position(Vector2(0.0f, 0.0f));
+    sprite->set_scale(Vector2(1.0f, 1.0f));
+    world->add_child(sprite);
 
-        float dir_x = 0.0f;
-        if (Input::is_key_pressed(Key::A) || Input::is_key_pressed(Key::Left))  dir_x -= 1.0f;
-        if (Input::is_key_pressed(Key::D) || Input::is_key_pressed(Key::Right)) dir_x += 1.0f;
+    Camera2D* cam = new Camera2D();
+    cam->set_name("CamaraPrincipal");
+    cam->set_zoom(Vector2(1.0f, 1.0f));
+    world->add_child(cam);
 
-        velocity.x = dir_x * move_speed;
-        velocity.y += gravity * p_dt;
+    ColorRect* box = new ColorRect("CuadroUI");
+    box->set_position(Vector2(360.0f, 100.0f));
+    box->set_size(Vector2(140.0f, 140.0f));
+    box->set_color(Color::from_hex("#c92a3e"));
+    scene_root->add_child(box);
 
-        if (on_ground && (Input::is_key_just_pressed(Key::Space) || Input::is_key_just_pressed(Key::W) || Input::is_key_just_pressed(Key::Up))) {
-            velocity.y = jump_speed;
-            on_ground = false;
-        }
-
-        // Resolucion separada por eje X
-        Vector2 next_x(position.x + velocity.x * p_dt, position.y);
-        if (!collides_world(p_world, next_x)) {
-            position.x = next_x.x;
-        } else {
-            velocity.x = 0.0f;
-        }
-
-        // Resolucion separada por eje Y
-        Vector2 next_y(position.x, position.y + velocity.y * p_dt);
-        if (!collides_world(p_world, next_y)) {
-            position.y = next_y.y;
-            on_ground = false;
-        } else {
-            if (velocity.y > 0.0f) on_ground = true;
-            velocity.y = 0.0f;
-        }
-    }
-};
+    return scene_root;
+}
 
 /*punto de entrada*/
 
 int main() {
+    register_core_classes();
+
     auto window = RenderingGlobal::get().create_window(
         Size2i(1280, 720),
-        "MAINCAFT - Puzzle Engine v0.0.5",
+        "Puzzle Engine Editor - Prototipo v0.0.6",
         Point2i(100, 80),
         Window::Type::Editor
     );
@@ -202,179 +242,145 @@ int main() {
     window->set_content_scale_size(Size2i(1280, 720));
     window->set_content_scale_mode(Viewport::StretchMode::CanvasItems);
     window->set_content_scale_aspect(Viewport::StretchAspect::Keep);
+    window->get_rendering_geometry().set_logical_viewport_size(Vector2(1280.0f, 720.0f));
 
-    /*recursos y cielo*/
+    /*raiz del editor y escena editable*/
 
-    Ref<FontResource> font_ui = FontResource::get_default_font(15);
+    Node* editor_root = new Node("EditorRoot");
+    Node* editable_scene = create_editable_scene();
+    editor_root->add_child(editable_scene);
 
-    Ref<GradientTexture2D> sky_grad = new GradientTexture2D();
-    sky_grad->set_width(16);
-    sky_grad->set_height(128);
-    sky_grad->set_fill(GradientTexture2D::Fill::Linear);
-    sky_grad->set_fill_from(Vector2(0.0f, 0.0f));
-    sky_grad->set_fill_to(Vector2(0.0f, 1.0f));
-    sky_grad->clear_points();
-    sky_grad->add_point(0.0f, Color::from_hex("#4fa3e8"));
-    sky_grad->add_point(1.0f, Color::from_hex("#b7e2ff"));
+    Interface* ui_root = new Interface("EditorUI");
+    ui_root->set_size(Vector2(1280.0f, 720.0f));
+    ui_root->set_mouse_filter(Interface::MouseFilter::Ignore);
+    editor_root->add_child(ui_root);
 
-    TextureRect* sky_rect = new TextureRect("Sky");
-    sky_rect->set_texture(sky_grad);
-    sky_rect->set_expand_mode(TextureRect::ExpandMode::IgnoreSize);
-    sky_rect->set_stretch_mode(TextureRect::StretchMode::Scale);
-    sky_rect->set_size(Vector2(1280.0f, 720.0f));
+    // Distribucion de 3 columnas: Izquierda (Arbol) | Centro (Viewport+Consola) | Derecha (Inspector)
+    HSplitContainer* outer_split = new HSplitContainer("OuterSplit");
+    outer_split->set_anchors_preset(Interface::LayoutPreset::FullRect);
+    outer_split->set_split_offset(260.0f);
+    ui_root->add_child(outer_split);
 
-    Node* root = new Node("MaincaftRoot");
-    root->add_child(sky_rect);
-    SceneTree::get().set_root(root);
+    /*dock izquierdo: arbol de escena*/
 
-    /*inicializacion del juego*/
+    TabContainer* left_tabs = new TabContainer("LeftTabs");
+    left_tabs->set_custom_minimum_size(Vector2(200.0f, 0.0f));
+    outer_split->add_child(left_tabs);
 
-    MaincaftWorld world;
-    world.generate();
+    VBoxContainer* scene_dock = new VBoxContainer("Escena");
+    scene_dock->set_separation(6.0f);
+    left_tabs->add_child(scene_dock);
 
-    Player player;
+    Button* btn_save = new Button("BtnSavePzs");
+    btn_save->set_text("Guardar bin/editor_scene.pzs");
+    btn_save->set_custom_minimum_size(Vector2(240.0f, 32.0f));
+    scene_dock->add_child(btn_save);
 
-    const std::array<BlockType, 5> hotbar = {
-        BlockType::Dirt,
-        BlockType::Stone,
-        BlockType::Wood,
-        BlockType::Leaves,
-        BlockType::Diamond
-    };
-    int selected_slot = 0;
+    Tree* scene_tree = new Tree("SceneTree");
+    scene_tree->set_custom_minimum_size(Vector2(240.0f, 620.0f));
+    scene_dock->add_child(scene_tree);
+
+    Label* files_placeholder = new Label("Archivos");
+    files_placeholder->set_text("  Explorador de proyecto (.pzl / .pzs)");
+    files_placeholder->set_font(FontResource::get_default_font(13));
+    left_tabs->add_child(files_placeholder);
+
+    /*area central y derecha*/
+
+    HSplitContainer* inner_split = new HSplitContainer("InnerSplit");
+    inner_split->set_split_offset(680.0f);
+    outer_split->add_child(inner_split);
+
+    VSplitContainer* center_vsplit = new VSplitContainer("CenterVSplit");
+    center_vsplit->set_split_offset(540.0f);
+    inner_split->add_child(center_vsplit);
+
+    // Zona transparente del viewport para visualizar la escena detras de la interfaz
+    Interface* viewport_hole = new Interface("ViewportArea");
+    viewport_hole->set_mouse_filter(Interface::MouseFilter::Ignore);
+    viewport_hole->set_custom_minimum_size(Vector2(200.0f, 200.0f));
+    center_vsplit->add_child(viewport_hole);
+
+    // Consola inferior
+    TabContainer* bottom_tabs = new TabContainer("BottomTabs");
+    bottom_tabs->set_custom_minimum_size(Vector2(0.0f, 120.0f));
+    center_vsplit->add_child(bottom_tabs);
+
+    ScrollContainer* log_scroll = new ScrollContainer("Salida");
+    log_scroll->set_horizontal_scroll_mode(ScrollContainer::ScrollMode::Disabled);
+    bottom_tabs->add_child(log_scroll);
+
+    VBoxContainer* log_list = new VBoxContainer("LogList");
+    log_list->set_separation(3.0f);
+    log_scroll->add_child(log_list);
+
+    /*dock derecho: inspector dinamico*/
+
+    TabContainer* right_tabs = new TabContainer("RightTabs");
+    right_tabs->set_custom_minimum_size(Vector2(280.0f, 0.0f));
+    inner_split->add_child(right_tabs);
+
+    ScrollContainer* inspector_scroll = new ScrollContainer("Inspector");
+    inspector_scroll->set_horizontal_scroll_mode(ScrollContainer::ScrollMode::Disabled);
+    right_tabs->add_child(inspector_scroll);
+
+    MarginContainer* inspector_margin = new MarginContainer("InspectorMargin");
+    inspector_margin->set_margins(10.0f, 10.0f, 10.0f, 10.0f);
+    inspector_scroll->add_child(inspector_margin);
+
+    VBoxContainer* inspector_box = new VBoxContainer("InspectorBox");
+    inspector_box->set_separation(6.0f);
+    inspector_margin->add_child(inspector_box);
+
+    /*conexion de eventos del editor*/
+
+    populate_scene_tree(scene_tree, editable_scene);
+
+    scene_tree->set_on_item_selected([inspector_box, log_list](TreeItem* p_item) {
+        if (!p_item) return;
+        Node* target = static_cast<Node*>(p_item->get_metadata());
+        build_inspector(inspector_box, target, log_list);
+    });
+
+    btn_save->set_on_pressed([editable_scene, log_list]() {
+        Ref<Scene> saver = new Scene();
+        const String path = "bin/editor_scene.pzs";
+        if (saver->pack(editable_scene) && saver->save_to_file(path)) {
+            push_log(log_list, "[Scene] Guardado exitoso (" + std::to_string(saver->get_node_count()) + " nodos) en " + path,
+                     Color::from_hex("#88e0a0"));
+        } else {
+            push_log(log_list, "[Scene] Error al guardar: " + saver->get_last_error(), Color::from_hex("#ff5c5c"));
+        }
+    });
+
+    push_log(log_list, "[Editor] Puzzle Engine Editor iniciado. Selecciona un nodo en el arbol izquierdo.");
+    SceneTree::get().set_root(editor_root);
 
     /*bucle principal*/
 
     window->set_frame_callback([&](double p_delta) {
-        float dt = static_cast<float>(p_delta);
+        SceneTree::get().iteration(static_cast<float>(p_delta));
 
-        // Regeneracion de mundo con R
-        if (Input::is_key_just_pressed(Key::R)) {
-            world.generate();
-            player.position = Vector2(WORLD_W * TILE_SIZE * 0.5f, 80.0f);
-            player.velocity = Vector2::ZERO;
-        }
-
-        // Seleccion de bloque en hotbar por teclado o rueda del mouse
-        if (Input::is_key_just_pressed(Key::Num1)) selected_slot = 0;
-        if (Input::is_key_just_pressed(Key::Num2)) selected_slot = 1;
-        if (Input::is_key_just_pressed(Key::Num3)) selected_slot = 2;
-        if (Input::is_key_just_pressed(Key::Num4)) selected_slot = 3;
-        if (Input::is_key_just_pressed(Key::Num5)) selected_slot = 4;
-
-        float scroll_y = Input::get_mouse_scroll().y;
-        if (scroll_y != 0.0f) {
-            selected_slot = static_cast<int>(Math::posmod(selected_slot + (scroll_y > 0.0f ? -1 : 1), 5));
-        }
-
-        // Interaccion de picado (clic izquierdo) y construccion (clic derecho)
-        Vector2 mouse_pos = Input::get_mouse_position();
-        int hover_tx = static_cast<int>(Math::floor(mouse_pos.x / TILE_SIZE));
-        int hover_ty = static_cast<int>(Math::floor(mouse_pos.y / TILE_SIZE));
-
-        if (hover_tx >= 0 && hover_tx < WORLD_W && hover_ty >= 0 && hover_ty < WORLD_H) {
-            if (Input::is_mouse_button_pressed(MouseButton::Left)) {
-                if (world.get_tile(hover_tx, hover_ty) != BlockType::Bedrock) {
-                    world.set_tile(hover_tx, hover_ty, BlockType::Air);
-                }
-            } else if (Input::is_mouse_button_pressed(MouseButton::Right)) {
-                Rect2 tile_rect(
-                    static_cast<float>(hover_tx * TILE_SIZE),
-                    static_cast<float>(hover_ty * TILE_SIZE),
-                    static_cast<float>(TILE_SIZE),
-                    static_cast<float>(TILE_SIZE)
-                );
-                // Evita colocar bloques encima de la hitbox del jugador
-                if (!world.is_solid(hover_tx, hover_ty) && !tile_rect.intersects(player.get_rect())) {
-                    world.set_tile(hover_tx, hover_ty, hotbar[static_cast<size_t>(selected_slot)]);
-                }
-            }
-        }
-
-        player.update(dt, world);
-        SceneTree::get().iteration(dt);
-
-        /*renderizado*/
         RenderingGeometry& geom = window->get_rendering_geometry();
 
-        sky_rect->_draw(&geom);
-
-        // Sol cuadrado clasico
-        geom.draw_rect(Rect2(1110.0f, 55.0f, 68.0f, 68.0f), Color::from_hex("#ffe866"), true);
-
-        // Bloques del mundo
-        for (int y = 0; y < WORLD_H; ++y) {
-            for (int x = 0; x < WORLD_W; ++x) {
-                BlockType bt = world.get_tile(x, y);
-                if (bt == BlockType::Air) continue;
-
-                Rect2 r(
-                    static_cast<float>(x * TILE_SIZE),
-                    static_cast<float>(y * TILE_SIZE),
-                    static_cast<float>(TILE_SIZE),
-                    static_cast<float>(TILE_SIZE)
-                );
-
-                Color c = get_block_color(bt);
-                geom.draw_rect(r, c, true);
-
-                // Franja superior de cesped sobre el bloque Grass
-                if (bt == BlockType::Grass) {
-                    geom.draw_rect(Rect2(r.position.x, r.position.y + 8.0f, r.size.x, r.size.y - 8.0f),
-                                   Color::from_hex("#7a5230"), true);
-                }
-
-                geom.draw_rect(r, c.darkened(0.25f), false, 1.0f);
+        // Fondo oscuro del viewport y renderizado de la escena editable
+        geom.draw_rect(Rect2(0.0f, 0.0f, 1280.0f, 720.0f), Color::from_hex("#161820"), true);
+        for (size_t i = 0; i < editable_scene->get_child_count(); ++i) {
+            Node* child = editable_scene->get_child(i);
+            if (Spatial2D* s = Object::cast_to<Spatial2D>(child)) {
+                s->propagate_draw(&geom);
+            } else if (Interface* ui = Object::cast_to<Interface>(child)) {
+                ui->propagate_draw(&geom);
             }
         }
 
-        // Resaltado del bloque bajo el cursor
-        if (hover_tx >= 0 && hover_tx < WORLD_W && hover_ty >= 0 && hover_ty < WORLD_H) {
-            Rect2 cursor_rect(
-                static_cast<float>(hover_tx * TILE_SIZE),
-                static_cast<float>(hover_ty * TILE_SIZE),
-                static_cast<float>(TILE_SIZE),
-                static_cast<float>(TILE_SIZE)
-            );
-            geom.draw_rect(cursor_rect, Color::white(), false, 2.0f);
-        }
-
-        // Jugador (cabeza y cuerpo estilo bloque)
-        Rect2 pr = player.get_rect();
-        geom.draw_rect(Rect2(pr.position.x, pr.position.y, pr.size.x, 16.0f), Color::from_hex("#e0ac69"), true);
-        geom.draw_rect(Rect2(pr.position.x, pr.position.y + 16.0f, pr.size.x, 16.0f), Color::from_hex("#1e88e5"), true);
-        geom.draw_rect(Rect2(pr.position.x, pr.position.y + 32.0f, pr.size.x, 14.0f), Color::from_hex("#3949ab"), true);
-        geom.draw_rect(pr, Color::black(), false, 1.5f);
-
-        // Hotbar inferior
-        const float slot_sz = 44.0f;
-        const float gap = 6.0f;
-        const float bar_w = 5 * slot_sz + 4 * gap;
-        const float bar_x = (1280.0f - bar_w) * 0.5f;
-        const float bar_y = 662.0f;
-
-        for (int i = 0; i < 5; ++i) {
-            Rect2 slot_r(bar_x + i * (slot_sz + gap), bar_y, slot_sz, slot_sz);
-            geom.draw_rect(slot_r, Color(0.08f, 0.08f, 0.10f, 0.85f), true);
-            geom.draw_rect(Rect2(slot_r.position.x + 8.0f, slot_r.position.y + 8.0f, slot_sz - 16.0f, slot_sz - 16.0f),
-                           get_block_color(hotbar[static_cast<size_t>(i)]), true);
-
-            Color border = (i == selected_slot) ? Color::from_hex("#ffe866") : Color(0.4f, 0.4f, 0.45f, 1.0f);
-            geom.draw_rect(slot_r, border, false, (i == selected_slot) ? 3.0f : 1.0f);
-        }
-
-        // HUD superior
-        if (font_ui.is_valid()) {
-            std::string hud = std::string("MAINCAFT  |  [A/D] Mover  [Space] Saltar  [LMB] Picar  [RMB] Poner  [1-5] Bloque: ")
-                            + get_block_name(hotbar[static_cast<size_t>(selected_slot)])
-                            + "  |  [R] Nuevo mundo";
-            geom.draw_rect(Rect2(12.0f, 10.0f, 820.0f, 28.0f), Color(0.0f, 0.0f, 0.0f, 0.45f), true);
-            font_ui->draw_text(&geom, Vector2(20.0f, 16.0f), hud, Color::white());
-        }
+        // Interfaz del editor encima del viewport
+        ui_root->propagate_draw(&geom);
     });
 
     RenderingGlobal::get().run(nullptr, RenderingGlobal::ClosePolicy::WhenPrimaryClosed);
 
+    Texture2D::clear_cache();
     SceneTree::get().shutdown();
     return 0;
 }

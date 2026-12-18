@@ -1,5 +1,5 @@
 // =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
 // -----------------------------------------------------------------------------
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
@@ -64,6 +64,11 @@ struct PropertyConverter<float> {
     static std::string to_string(float p_val) {
         return std::to_string(p_val);
     }
+
+    // Serializa el valor en formato de argumentos compatible con from_args
+    static std::vector<std::string> to_args(float p_val) {
+        return { std::to_string(p_val) };
+    }
 };
 
 template <>
@@ -77,6 +82,10 @@ struct PropertyConverter<double> {
 
     static std::string to_string(double p_val) {
         return std::to_string(p_val);
+    }
+
+    static std::vector<std::string> to_args(double p_val) {
+        return { std::to_string(p_val) };
     }
 };
 
@@ -92,6 +101,10 @@ struct PropertyConverter<int> {
     static std::string to_string(int p_val) {
         return std::to_string(p_val);
     }
+
+    static std::vector<std::string> to_args(int p_val) {
+        return { std::to_string(p_val) };
+    }
 };
 
 template <>
@@ -105,6 +118,10 @@ struct PropertyConverter<uint32_t> {
 
     static std::string to_string(uint32_t p_val) {
         return std::to_string(p_val);
+    }
+
+    static std::vector<std::string> to_args(uint32_t p_val) {
+        return { std::to_string(p_val) };
     }
 };
 
@@ -120,6 +137,10 @@ struct PropertyConverter<bool> {
     static std::string to_string(bool p_val) {
         return p_val ? "true" : "false";
     }
+
+    static std::vector<std::string> to_args(bool p_val) {
+        return { p_val ? "true" : "false" };
+    }
 };
 
 template <>
@@ -132,6 +153,10 @@ struct PropertyConverter<std::string> {
 
     static std::string to_string(const std::string& p_val) {
         return p_val;
+    }
+
+    static std::vector<std::string> to_args(const std::string& p_val) {
+        return { p_val };
     }
 };
 
@@ -155,6 +180,10 @@ struct PropertyConverter<T, std::enable_if_t<std::is_enum_v<T>>> {
 
     static std::string to_string(T p_val) {
         return std::to_string(static_cast<Underlying>(p_val));
+    }
+
+    static std::vector<std::string> to_args(T p_val) {
+        return { std::to_string(static_cast<Underlying>(p_val)) };
     }
 };
 
@@ -180,6 +209,10 @@ struct PropertyConverter<Vector2> {
     static std::string to_string(const Vector2& p_v) {
         return "(" + std::to_string(p_v.x) + ", " + std::to_string(p_v.y) + ")";
     }
+
+    static std::vector<std::string> to_args(const Vector2& p_v) {
+        return { std::to_string(p_v.x), std::to_string(p_v.y) };
+    }
 };
 
 template <>
@@ -202,6 +235,10 @@ struct PropertyConverter<Vector2i> {
     static std::string to_string(const Vector2i& p_v) {
         return "(" + std::to_string(p_v.x) + ", " + std::to_string(p_v.y) + ")";
     }
+
+    static std::vector<std::string> to_args(const Vector2i& p_v) {
+        return { std::to_string(p_v.x), std::to_string(p_v.y) };
+    }
 };
 
 template <>
@@ -220,6 +257,13 @@ struct PropertyConverter<Rect2> {
     static std::string to_string(const Rect2& p_r) {
         return "[P: (" + std::to_string(p_r.position.x) + ", " + std::to_string(p_r.position.y) +
                ") S: (" + std::to_string(p_r.size.x) + ", " + std::to_string(p_r.size.y) + ")]";
+    }
+
+    static std::vector<std::string> to_args(const Rect2& p_r) {
+        return {
+            std::to_string(p_r.position.x), std::to_string(p_r.position.y),
+            std::to_string(p_r.size.x),     std::to_string(p_r.size.y)
+        };
     }
 };
 
@@ -251,6 +295,13 @@ struct PropertyConverter<Color> {
         return "Color(" + std::to_string(p_c.r) + ", " + std::to_string(p_c.g) + ", " +
                std::to_string(p_c.b) + ", " + std::to_string(p_c.a) + ")";
     }
+
+    static std::vector<std::string> to_args(const Color& p_c) {
+        return {
+            std::to_string(p_c.r), std::to_string(p_c.g),
+            std::to_string(p_c.b), std::to_string(p_c.a)
+        };
+    }
 };
 
 /*recursos*/
@@ -271,6 +322,39 @@ struct PropertyConverter<Ref<T>> {
         }
         return std::string("<") + p_val->get_class_name() + ">";
     }
+
+    static std::vector<std::string> to_args(const Ref<T>& p_val) {
+        (void)p_val;
+        return { "null" };
+    }
+};
+
+template <>
+struct PropertyConverter<Ref<Texture>> {
+    static constexpr PropertyType get_type() { return PropertyType::Resource; }
+
+    // Carga texturas polimorficas mediante cache compartida de Texture2D
+    static Ref<Texture> from_args(const std::vector<std::string>& p_args) {
+        if (p_args.empty() || p_args[0] == "null" || p_args[0] == "none") {
+            return Ref<Texture>();
+        }
+
+        bool filter_linear = (p_args.size() >= 2 && (p_args[1] == "linear" || p_args[1] == "true" || p_args[1] == "1"));
+        Ref<Texture2D> tex = Texture2D::load_cached(p_args[0], filter_linear);
+        return tex.is_valid() ? Ref<Texture>(tex) : Ref<Texture>();
+    }
+
+    static std::string to_string(const Ref<Texture>& p_val) {
+        if (!p_val.is_valid()) return "null";
+        const std::string& p = p_val->get_path();
+        return std::string(p_val->get_class_name()) + "(" + (p.empty() ? "memory" : p) + ", " +
+               std::to_string(p_val->get_width()) + "x" + std::to_string(p_val->get_height()) + ")";
+    }
+
+    static std::vector<std::string> to_args(const Ref<Texture>& p_val) {
+        if (!p_val.is_valid() || p_val->get_path().empty()) return { "null" };
+        return { p_val->get_path() };
+    }
 };
 
 template <>
@@ -283,11 +367,7 @@ struct PropertyConverter<Ref<Texture2D>> {
         }
 
         bool filter_linear = (p_args.size() >= 2 && (p_args[1] == "linear" || p_args[1] == "true" || p_args[1] == "1"));
-        Ref<Texture2D> tex = new Texture2D();
-        if (tex->load(p_args[0], filter_linear)) {
-            return tex;
-        }
-        return Ref<Texture2D>();
+        return Texture2D::load_cached(p_args[0], filter_linear);
     }
 
     static std::string to_string(const Ref<Texture2D>& p_val) {
@@ -295,6 +375,11 @@ struct PropertyConverter<Ref<Texture2D>> {
         const std::string& p = p_val->get_path();
         return "Texture2D(" + (p.empty() ? "memory" : p) + ", " +
                std::to_string(p_val->get_width()) + "x" + std::to_string(p_val->get_height()) + ")";
+    }
+
+    static std::vector<std::string> to_args(const Ref<Texture2D>& p_val) {
+        if (!p_val.is_valid() || p_val->get_path().empty()) return { "null" };
+        return { p_val->get_path() };
     }
 };
 
@@ -316,11 +401,7 @@ struct PropertyConverter<Ref<FontResource>> {
             return FontResource::get_default_font(px_size);
         }
 
-        Ref<FontResource> font = new FontResource();
-        if (font->load_from_file(p_args[0], px_size)) {
-            return font;
-        }
-        return Ref<FontResource>();
+        return FontResource::load_cached(p_args[0], px_size);
     }
 
     static std::string to_string(const Ref<FontResource>& p_val) {
@@ -328,5 +409,11 @@ struct PropertyConverter<Ref<FontResource>> {
         const std::string& p = p_val->get_path();
         return "FontResource(" + (p.empty() ? "embedded_default" : p) + ", " +
                std::to_string(p_val->get_font_size()) + "px)";
+    }
+
+    static std::vector<std::string> to_args(const Ref<FontResource>& p_val) {
+        if (!p_val.is_valid()) return { "null" };
+        const std::string& p = p_val->get_path();
+        return { p.empty() ? "default" : p, std::to_string(p_val->get_font_size()) };
     }
 };

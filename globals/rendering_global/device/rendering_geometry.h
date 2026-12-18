@@ -38,10 +38,12 @@ private:
 
     std::vector<Vertex2D> batched_vertices;
     std::vector<uint32_t> batched_indices;
+    std::vector<Rect2> clip_stack;
 
     std::array<uint32_t, MAX_TEXTURE_SLOTS> texture_slots{};
     uint32_t texture_slot_index = 1;
 
+    Vector2 logical_viewport_size = Vector2::ZERO;
     uint32_t m_draw_calls = 0;
 
     // Vacia el lote actual si la insercion excede la capacidad reservada
@@ -55,12 +57,19 @@ private:
     }
 
     float get_or_add_texture_slot(uint32_t p_texture_id);
+    void _apply_scissor();
 
 public:
     /*ciclo de vida*/
     RenderingGeometry() = default;
     explicit RenderingGeometry(RenderingDevice* p_device);
     ~RenderingGeometry() = default;
+
+    /*recorte por scissor*/
+    void set_logical_viewport_size(const Vector2& p_size) { logical_viewport_size = p_size; }
+    void push_clip_rect(const Rect2& p_rect);
+    void pop_clip_rect();
+    void clear_clip_rects();
 
     /*formas*/
     void draw_line(const Vector2& p_from, const Vector2& p_to, const Color& p_color, float p_width = 1.0f);

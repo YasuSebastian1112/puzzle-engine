@@ -100,7 +100,7 @@ public:
     Color get_global_modulate() const;
 
     virtual void _draw(RenderingGeometry* p_geometry) { (void)p_geometry; }
-    void propagate_draw(RenderingGeometry* p_geometry);
+    virtual void propagate_draw(RenderingGeometry* p_geometry);
     void queue_redraw() { redraw_requested = true; }
 
     /*foco e interaccion*/

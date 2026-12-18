@@ -30,7 +30,7 @@ struct EnumConstantInfo {
     int64_t value = 0;
 };
 
-// Descriptor de propiedad con tipo y pista visual para el futuro inspector UI
+// Descriptor de propiedad con tipo, pista visual y callbacks de serializacion
 struct PropertyInfo {
     std::string name;
     PropertyType type = PropertyType::Nil;
@@ -38,6 +38,7 @@ struct PropertyInfo {
     std::string hint_string;
     std::function<void(Object*, const std::vector<std::string>&)> setter;
     std::function<std::string(const Object*)> getter;
+    std::function<std::vector<std::string>(const Object*)> getter_args;
 };
 
 struct ClassInfo {
@@ -156,6 +157,7 @@ public:
     /*propiedades, senales y metodos*/
     bool set_property(Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name, const std::vector<std::string>& p_args);
     std::string get_property(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const;
+    std::vector<std::string> get_property_args(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const;
     std::vector<std::pair<std::string, std::vector<std::string>>> get_property_list(const std::string& p_class_name) const;
 
     /*soporte para inspector ui*/
@@ -197,6 +199,14 @@ private:
                 return PropertyConverter<CleanType>::to_string((instance->*p_getter)());
             }
             return "";
+        };
+
+        // Callback simetrico para serializacion de escenas en formato de tokens
+        prop.getter_args = [p_getter](const Object* p_obj) -> std::vector<std::string> {
+            if (const T* instance = static_cast<const T*>(p_obj)) {
+                return PropertyConverter<CleanType>::to_args((instance->*p_getter)());
+            }
+            return {};
         };
 
         get_singleton().add_property_internal(T::get_class_static(), prop);

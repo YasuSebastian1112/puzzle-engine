@@ -1,0 +1,81 @@
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
+// Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
+// All rights reserved.
+// ========================================================================= //
+
+#include "classes/interface/separator.h"
+#include "core/class_db.h"
+#include "globals/rendering_global/device/rendering_geometry.h"
+#include <algorithm>
+#include <cmath>
+
+/*ciclo de vida*/
+
+Separator::Separator(const String& p_name, bool p_vertical)
+    : Interface(p_name), vertical(p_vertical) {
+    set_mouse_filter(MouseFilter::Ignore);
+    set_size(p_vertical ? Vector2(6.0f, 40.0f) : Vector2(40.0f, 6.0f));
+}
+
+/*propiedades*/
+
+void Separator::set_vertical(bool p_vertical) {
+    if (vertical != p_vertical) {
+        vertical = p_vertical;
+        _invalidate_global_rect();
+        queue_redraw();
+    }
+}
+
+void Separator::set_color(const Color& p_color) {
+    if (color != p_color) {
+        color = p_color;
+        queue_redraw();
+    }
+}
+
+void Separator::set_thickness(float p_thickness) {
+    float clamped = std::max(1.0f, p_thickness);
+    if (thickness != clamped) {
+        thickness = clamped;
+        queue_redraw();
+    }
+}
+
+/*render y geometria*/
+
+Vector2 Separator::get_minimum_size() const {
+    Vector2 min_sz = get_custom_minimum_size();
+    if (vertical) {
+        return Vector2(std::max(min_sz.x, thickness + 4.0f), min_sz.y);
+    }
+    return Vector2(min_sz.x, std::max(min_sz.y, thickness + 4.0f));
+}
+
+void Separator::_draw(RenderingGeometry* p_geometry) {
+    if (!p_geometry) return;
+
+    Rect2 rect = get_global_rect();
+    Color col = color * get_global_modulate();
+
+    if (vertical) {
+        float x = std::floor(rect.position.x + rect.size.x * 0.5f);
+        p_geometry->draw_line(Vector2(x, rect.position.y), Vector2(x, rect.position.y + rect.size.y), col, thickness);
+    } else {
+        float y = std::floor(rect.position.y + rect.size.y * 0.5f);
+        p_geometry->draw_line(Vector2(rect.position.x, y), Vector2(rect.position.x + rect.size.x, y), col, thickness);
+    }
+}
+
+/*registro de clase*/
+
+void Separator::_bind_methods() {
+    ClassDB::add_property("vertical",  &Separator::set_vertical,  &Separator::is_vertical);
+    ClassDB::add_property("color",     &Separator::set_color,     &Separator::get_color);
+    ClassDB::add_property("thickness", &Separator::set_thickness, &Separator::get_thickness);
+}
+
+void HSeparator::_bind_methods() {}
+void VSeparator::_bind_methods() {}

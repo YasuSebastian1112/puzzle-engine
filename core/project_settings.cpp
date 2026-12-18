@@ -1,0 +1,315 @@
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
+// Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
+// All rights reserved.
+// ========================================================================= //
+
+#include "core/project_settings.h"
+#include "classes/file_access.h"
+#include <filesystem>
+#include <sstream>
+#include <cctype>
+
+namespace fs = std::filesystem;
+
+/*utilidades internas*/
+
+static String trim_ws(const String& p_str) {
+    size_t start = 0;
+    while (start < p_str.size() && std::isspace(static_cast<unsigned char>(p_str[start]))) {
+        start++;
+    }
+    size_t end = p_str.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(p_str[end - 1]))) {
+        end--;
+    }
+    return p_str.substr(start, end - start);
+}
+
+String ProjectSettings::_escape_value(const String& p_value) {
+    // Conserva numeros y booleanos sin comillas; envuelve cadenas con texto o espacios
+    bool needs_quotes = p_value.empty();
+    if (!needs_quotes) {
+        for (char c : p_value) {
+            if (std::isspace(static_cast<unsigned char>(c)) || c == '"' || c == '\\' || c == ':' || c == '/') {
+                needs_quotes = true;
+                break;
+            }
+        }
+    }
+
+    if (!needs_quotes) return p_value;
+
+    String out;
+    out.reserve(p_value.size() + 4);
+    out.push_back('"');
+    for (char c : p_value) {
+        switch (c) {
+            case '\\': out += "\\\\"; break;
+            case '"':  out += "\\\""; break;
+            case '\n': out += "\\n";  break;
+            case '\r': out += "\\r";  break;
+            case '\t': out += "\\t";  break;
+            default:   out.push_back(c); break;
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
+String ProjectSettings::_unescape_value(const String& p_raw) {
+    String trimmed = trim_ws(p_raw);
+    if (trimmed.size() < 2 || trimmed.front() != '"' || trimmed.back() != '"') {
+        return trimmed;
+    }
+
+    String out;
+    out.reserve(trimmed.size() - 2);
+    for (size_t i = 1; i + 1 < trimmed.size(); ++i) {
+        if (trimmed[i] == '\\' && i + 2 < trimmed.size()) {
+            i++;
+            switch (trimmed[i]) {
+                case 'n':  out.push_back('\n'); break;
+                case 'r':  out.push_back('\r'); break;
+                case 't':  out.push_back('\t'); break;
+                case '\\': out.push_back('\\'); break;
+                case '"':  out.push_back('"');  break;
+                default:   out.push_back(trimmed[i]); break;
+            }
+        } else {
+            out.push_back(trimmed[i]);
+        }
+    }
+    return out;
+}
+
+/*persistencia pzl*/
+
+void ProjectSettings::load_defaults() {
+    sections.clear();
+
+    set_setting("application", "name", "Puzzle Project");
+    set_setting("application", "version", "0.1.0");
+    set_setting("application", "main_scene", "");
+    set_setting("application", "icon", "");
+
+    set_int("display", "window_width", 1280);
+    set_int("display", "window_height", 720);
+    set_bool("display", "window_resizable", true);
+    set_bool("display", "window_fullscreen", false);
+    set_bool("display", "window_vsync", true);
+    set_int("display", "stretch_mode", 1);
+    set_int("display", "stretch_aspect", 1);
+    set_color("display", "clear_color", Color(0.08f, 0.08f, 0.10f, 1.0f));
+
+    set_int("rendering", "target_fps", 60);
+    set_setting("rendering", "default_texture_filter", "nearest");
+}
+
+void ProjectSettings::clear() {
+    sections.clear();
+    project_file.clear();
+    project_dir.clear();
+    last_error.clear();
+    loaded = false;
+}
+
+String ProjectSettings::_serialize_to_string() const {
+    std::ostringstream out;
+    out << "[pzl_project format=" << FORMAT_VERSION << "]\n";
+
+    for (const auto& [sec_name, entries] : sections) {
+        out << "\n[" << sec_name << "]\n";
+        for (const auto& [key, val] : entries) {
+            out << key << " = " << _escape_value(val) << '\n';
+        }
+    }
+
+    return out.str();
+}
+
+bool ProjectSettings::_deserialize_from_string(const String& p_content) {
+    load_defaults();
+    last_error.clear();
+
+    std::istringstream in(p_content);
+    String raw_line;
+    bool header_found = false;
+    String current_section;
+
+    while (std::getline(in, raw_line)) {
+        if (!raw_line.empty() && raw_line.back() == '\r') {
+            raw_line.pop_back();
+        }
+
+        String line = trim_ws(raw_line);
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+
+        if (line.rfind("[pzl_project", 0) == 0) {
+            header_found = true;
+            continue;
+        }
+
+        // Detecta encabezados de seccion [nombre]
+        if (line.front() == '[' && line.back() == ']') {
+            current_section = trim_ws(line.substr(1, line.size() - 2));
+            continue;
+        }
+
+        if (!current_section.empty()) {
+            size_t eq = line.find('=');
+            if (eq == String::npos) continue;
+
+            String key = trim_ws(line.substr(0, eq));
+            String val = _unescape_value(line.substr(eq + 1));
+            if (!key.empty()) {
+                sections[current_section][key] = val;
+            }
+        }
+    }
+
+    if (!header_found) {
+        last_error = "Archivo sin cabecera [pzl_project] valida.";
+        return false;
+    }
+
+    return true;
+}
+
+bool ProjectSettings::load_from_file(const String& p_path) {
+    if (!FileAccess::file_exists(p_path)) {
+        last_error = "El archivo de proyecto no existe: " + p_path;
+        return false;
+    }
+
+    String content = FileAccess::get_file_as_string(p_path);
+    if (!_deserialize_from_string(content)) {
+        return false;
+    }
+
+    std::error_code ec;
+    fs::path abs_path = fs::weakly_canonical(fs::path(p_path), ec);
+    project_file = ec ? p_path : abs_path.generic_string();
+    project_dir = fs::path(project_file).parent_path().generic_string();
+    loaded = true;
+    return true;
+}
+
+bool ProjectSettings::save_to_file(const String& p_path) {
+    String target = p_path.empty() ? project_file : p_path;
+    if (target.empty()) {
+        last_error = "Ruta de destino vacia para guardar el proyecto.";
+        return false;
+    }
+
+    String content = _serialize_to_string();
+    if (!FileAccess::store_string_atomic(target, content)) {
+        last_error = "No se pudo guardar el proyecto en: " + target;
+        return false;
+    }
+
+    std::error_code ec;
+    fs::path abs_path = fs::weakly_canonical(fs::path(target), ec);
+    project_file = ec ? target : abs_path.generic_string();
+    project_dir = fs::path(project_file).parent_path().generic_string();
+    loaded = true;
+    return true;
+}
+
+/*rutas del proyecto*/
+
+String ProjectSettings::resolve_path(const String& p_path) const {
+    const String prefix = "res://";
+    if (p_path.rfind(prefix, 0) == 0) {
+        String rel = p_path.substr(prefix.size());
+        if (project_dir.empty()) return rel;
+        return (fs::path(project_dir) / fs::path(rel)).generic_string();
+    }
+    return p_path;
+}
+
+String ProjectSettings::localize_path(const String& p_path) const {
+    if (project_dir.empty() || p_path.empty()) return p_path;
+    if (p_path.rfind("res://", 0) == 0) return p_path;
+
+    std::error_code ec;
+    fs::path rel = fs::relative(fs::path(p_path), fs::path(project_dir), ec);
+    if (ec || rel.empty()) return p_path;
+
+    String rel_str = rel.generic_string();
+    if (rel_str.rfind("..", 0) == 0) return p_path;
+    return "res://" + rel_str;
+}
+
+/*acceso generico*/
+
+bool ProjectSettings::has_setting(const String& p_section, const String& p_key) const {
+    auto sec_it = sections.find(p_section);
+    if (sec_it == sections.end()) return false;
+    return sec_it->second.find(p_key) != sec_it->second.end();
+}
+
+void ProjectSettings::set_setting(const String& p_section, const String& p_key, const String& p_value) {
+    sections[p_section][p_key] = p_value;
+}
+
+String ProjectSettings::get_string(const String& p_section, const String& p_key, const String& p_default) const {
+    auto sec_it = sections.find(p_section);
+    if (sec_it == sections.end()) return p_default;
+    auto key_it = sec_it->second.find(p_key);
+    return (key_it != sec_it->second.end()) ? key_it->second : p_default;
+}
+
+int ProjectSettings::get_int(const String& p_section, const String& p_key, int p_default) const {
+    String val = get_string(p_section, p_key, "");
+    if (val.empty()) return p_default;
+    try { return std::stoi(val); } catch (...) { return p_default; }
+}
+
+float ProjectSettings::get_float(const String& p_section, const String& p_key, float p_default) const {
+    String val = get_string(p_section, p_key, "");
+    if (val.empty()) return p_default;
+    try { return std::stof(val); } catch (...) { return p_default; }
+}
+
+bool ProjectSettings::get_bool(const String& p_section, const String& p_key, bool p_default) const {
+    String val = get_string(p_section, p_key, "");
+    if (val.empty()) return p_default;
+    return (val == "true" || val == "1");
+}
+
+Color ProjectSettings::get_color(const String& p_section, const String& p_key, const Color& p_default) const {
+    String val = get_string(p_section, p_key, "");
+    if (val.empty()) return p_default;
+    if (val[0] == '#') return Color::from_hex(val);
+
+    std::istringstream ss(val);
+    float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;
+    if (ss >> r >> g >> b) {
+        if (!(ss >> a)) a = 1.0f;
+        return Color(r, g, b, a);
+    }
+    return p_default;
+}
+
+void ProjectSettings::set_int(const String& p_section, const String& p_key, int p_value) {
+    set_setting(p_section, p_key, std::to_string(p_value));
+}
+
+void ProjectSettings::set_float(const String& p_section, const String& p_key, float p_value) {
+    set_setting(p_section, p_key, std::to_string(p_value));
+}
+
+void ProjectSettings::set_bool(const String& p_section, const String& p_key, bool p_value) {
+    set_setting(p_section, p_key, p_value ? "true" : "false");
+}
+
+void ProjectSettings::set_color(const String& p_section, const String& p_key, const Color& p_value) {
+    set_setting(
+        p_section,
+        p_key,
+        std::to_string(p_value.r) + " " + std::to_string(p_value.g) + " " +
+        std::to_string(p_value.b) + " " + std::to_string(p_value.a)
+    );
+}

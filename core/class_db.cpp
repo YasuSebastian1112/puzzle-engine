@@ -132,6 +132,26 @@ std::string ClassDB::get_property(const Object* p_obj, const std::string& p_clas
     return "";
 }
 
+std::vector<std::string> ClassDB::get_property_args(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const {
+    std::string current_class = p_class_name;
+
+    // Recorre la cadena de herencia ascendente hasta localizar el serializador de argumentos
+    while (!current_class.empty()) {
+        auto it = classes.find(current_class);
+        if (it == classes.end()) break;
+
+        const ClassInfo& info = it->second;
+        auto prop_it = info.properties.find(p_prop_name);
+        if (prop_it != info.properties.end() && prop_it->second.getter_args) {
+            return prop_it->second.getter_args(p_obj);
+        }
+
+        current_class = info.parent_class;
+    }
+
+    return {};
+}
+
 std::vector<std::pair<std::string, std::vector<std::string>>> ClassDB::get_property_list(const std::string& p_class_name) const {
     std::vector<std::pair<std::string, std::vector<std::string>>> result;
     std::string current_class = p_class_name;
