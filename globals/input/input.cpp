@@ -6,6 +6,7 @@
 // =============================================================================
 
 #include "input.h"
+#include <GLFW/glfw3.h>
 
 /*estado interno*/
 
@@ -197,6 +198,20 @@ const std::string& Input::get_text_input() {
 
 void Input::clear_text_input() {
     text_input_buffer.clear();
+}
+
+void Input::set_clipboard_text(const std::string& p_text) {
+    GLFWwindow* win = static_cast<GLFWwindow*>(focused_window ? focused_window : processing_window);
+    if (win) {
+        glfwSetClipboardString(win, p_text.c_str());
+    }
+}
+
+std::string Input::get_clipboard_text() {
+    GLFWwindow* win = static_cast<GLFWwindow*>(focused_window ? focused_window : processing_window);
+    if (!win) return "";
+    const char* clip = glfwGetClipboardString(win);
+    return clip ? std::string(clip) : "";
 }
 
 /*eventos de plataforma*/

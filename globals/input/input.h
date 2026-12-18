@@ -54,6 +54,8 @@ public:
     /*texto*/
     static const std::string& get_text_input();
     static void clear_text_input();
+    static void set_clipboard_text(const std::string& p_text);
+    static std::string get_clipboard_text();
 
     /*eventos de plataforma*/
     static void on_key_event(int p_key, int p_action);

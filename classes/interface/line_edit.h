@@ -10,10 +10,10 @@
 #include "classes/interface/interface.h"
 #include "classes/ref_counted.h"
 #include "classes/resources/font_resource.h"
-#include "classes/resources/texture.h"
 #include "classes/resources/style_box.h"
 #include "globals/input/key_codes.h"
 #include <string>
+#include <vector>
 
 class LineEdit : public Interface {
     CLASS_TYPE(LineEdit, Interface);
@@ -52,6 +52,14 @@ public:
     void set_caret_column(size_t p_col);
     size_t get_caret_column() const { return caret_column; }
 
+    /*seleccion e historial*/
+    bool has_selection() const { return selection_active && selection_anchor != caret_column; }
+    void select_all();
+    void deselect();
+    String get_selected_text() const;
+    void delete_selection();
+    void undo();
+    void redo();
     void clear();
 
     /*estilos*/
@@ -69,6 +77,12 @@ public:
     }
 
 private:
+    /*estructuras internas*/
+    struct UndoState {
+        String text;
+        size_t caret = 0;
+    };
+
     /*estado interno*/
     String text = "";
     String placeholder_text = "";
@@ -80,26 +94,41 @@ private:
     Ref<StyleBox> style_read_only;
 
     size_t caret_column = 0;
+    size_t selection_anchor = 0;
     size_t scroll_offset = 0;
+
+    std::vector<UndoState> undo_stack;
+    std::vector<UndoState> redo_stack;
 
     Color color_text        = Color(0.95f, 0.96f, 0.98f, 1.0f);
     Color color_placeholder = Color(0.50f, 0.53f, 0.60f, 0.85f);
     Color color_caret       = Color(0.95f, 0.96f, 0.98f, 1.0f);
+    Color color_selection   = Color(0.20f, 0.52f, 0.86f, 0.45f);
 
     int max_length = 0;
     float caret_blink_timer = 0.0f;
     float key_repeat_timer = 0.0f;
+    float click_timer = 0.0f;
+    int click_count = 0;
     Key held_key = Key::Unknown;
 
     bool editable = true;
     bool secret = false;
     bool caret_visible = true;
     bool key_repeating = false;
+    bool selection_active = false;
+    bool mouse_selecting = false;
 
     static constexpr float KEY_REPEAT_DELAY = 0.4f;
     static constexpr float KEY_REPEAT_RATE  = 0.04f;
+    static constexpr size_t MAX_UNDO_STEPS  = 128;
 
     void _ensure_default_font() const;
     void _ensure_default_styles() const;
     std::string _get_display_string() const;
+    size_t _get_column_from_mouse(const Vector2& p_mouse_pos) const;
+    void _get_selection_bounds(size_t& r_start, size_t& r_end) const;
+    size_t _find_word_start(size_t p_from) const;
+    size_t _find_word_end(size_t p_from) const;
+    void _push_undo_state();
 };

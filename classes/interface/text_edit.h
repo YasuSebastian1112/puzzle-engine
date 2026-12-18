@@ -54,7 +54,7 @@ public:
     void set_font(const Ref<FontResource>& p_font);
     const Ref<FontResource>& get_font() const { return font; }
 
-    /*cursor y lineas*/
+    /*cursor, seleccion y comandos*/
     size_t get_line_count() const { return lines.size(); }
     String get_line(size_t p_line) const;
     void set_caret_line(size_t p_line);
@@ -62,6 +62,24 @@ public:
     void set_caret_column(size_t p_col);
     size_t get_caret_column() const { return caret_column; }
     void insert_text_at_caret(const String& p_text);
+
+    bool has_selection() const {
+        return selection_active && (sel_anchor_line != caret_line || sel_anchor_col != caret_column);
+    }
+    void select_all();
+    void deselect();
+    String get_selected_text() const;
+    void delete_selection();
+
+    void indent_lines();
+    void unindent_lines();
+    void duplicate_selection_or_line();
+    void move_lines_up();
+    void move_lines_down();
+    void delete_selected_lines();
+
+    void undo();
+    void redo();
     void clear();
 
     /*estilos*/
@@ -75,6 +93,13 @@ public:
     const Ref<StyleBox>& get_style_read_only() const { return style_read_only; }
 
 private:
+    /*estructuras internas*/
+    struct UndoState {
+        std::vector<String> lines;
+        size_t caret_line = 0;
+        size_t caret_column = 0;
+    };
+
     /*estado interno*/
     std::vector<String> lines = { "" };
     String placeholder_text = "";
@@ -86,6 +111,11 @@ private:
 
     size_t caret_line = 0;
     size_t caret_column = 0;
+    size_t sel_anchor_line = 0;
+    size_t sel_anchor_col = 0;
+
+    std::vector<UndoState> undo_stack;
+    std::vector<UndoState> redo_stack;
 
     float scroll_x = 0.0f;
     float scroll_y = 0.0f;
@@ -97,10 +127,13 @@ private:
     Color color_gutter_bg    = Color(0.08f, 0.09f, 0.12f, 1.0f);
     Color color_line_number  = Color(0.46f, 0.50f, 0.58f, 1.0f);
     Color color_current_line = Color(0.16f, 0.19f, 0.25f, 0.70f);
+    Color color_selection    = Color(0.20f, 0.52f, 0.86f, 0.42f);
 
     int tab_size = 4;
     float caret_blink_timer = 0.0f;
     float key_repeat_timer = 0.0f;
+    float click_timer = 0.0f;
+    int click_count = 0;
     Key held_key = Key::Unknown;
 
     bool editable = true;
@@ -108,11 +141,14 @@ private:
     bool highlight_current_line = true;
     bool caret_visible = true;
     bool key_repeating = false;
+    bool selection_active = false;
+    bool mouse_selecting = false;
 
     static constexpr float KEY_REPEAT_DELAY = 0.4f;
     static constexpr float KEY_REPEAT_RATE  = 0.04f;
     static constexpr float PADDING_X = 8.0f;
     static constexpr float PADDING_Y = 6.0f;
+    static constexpr size_t MAX_UNDO_STEPS = 128;
 
     void _ensure_default_font() const;
     void _ensure_default_styles() const;
@@ -120,5 +156,7 @@ private:
     float _get_row_height() const;
     void _clamp_caret();
     void _ensure_caret_visible();
-    void _set_caret_from_mouse(const Vector2& p_mouse_pos);
+    void _get_pos_from_mouse(const Vector2& p_mouse_pos, size_t& r_line, size_t& r_col) const;
+    void _get_selection_bounds(size_t& r_from_line, size_t& r_from_col, size_t& r_to_line, size_t& r_to_col) const;
+    void _push_undo_state();
 };

@@ -28,6 +28,9 @@ public:
 
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
+    virtual void _draw_overlay(RenderingGeometry* p_geometry) override;
+    virtual bool has_overlay() const override { return popup_open && !items.empty(); }
+    virtual bool has_overlay_point(const Vector2& p_point) const override;
     virtual bool _consumes_focus_navigation(Side p_side) const override;
 
     /*gestion de elementos*/

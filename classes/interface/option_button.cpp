@@ -85,6 +85,11 @@ Rect2 OptionButton::_get_popup_rect(const Rect2& p_btn_rect) const {
     return Rect2(p_btn_rect.position.x, p_btn_rect.position.y + p_btn_rect.size.y + 2.0f, p_btn_rect.size.x, total_h);
 }
 
+bool OptionButton::has_overlay_point(const Vector2& p_point) const {
+    if (!popup_open || items.empty()) return false;
+    return _get_popup_rect(get_global_rect()).has_point(p_point);
+}
+
 /*procesamiento y render*/
 
 bool OptionButton::_consumes_focus_navigation(Side p_side) const {
@@ -169,10 +174,16 @@ void OptionButton::_draw(RenderingGeometry* p_geometry) {
         );
         active_font->draw_text(p_geometry, arrow_pos, arrow, Color(0.80f, 0.85f, 0.92f, 1.0f) * mod);
     }
+}
 
-    if (!popup_open || items.empty()) return;
+void OptionButton::_draw_overlay(RenderingGeometry* p_geometry) {
+    if (!p_geometry || !popup_open || items.empty()) return;
 
-    // Renderiza la lista flotante debajo del boton
+    Rect2 rect = get_global_rect();
+    Color mod = get_global_modulate();
+    Ref<FontResource> active_font = get_font().is_valid() ? get_font() : FontResource::get_default_font(15);
+
+    // Renderiza la lista flotante sobre el resto de la interfaz
     Rect2 popup_r = _get_popup_rect(rect);
     p_geometry->draw_rect(popup_r, Color(0.12f, 0.14f, 0.18f, 0.98f) * mod, true);
     p_geometry->draw_rect(popup_r, Color(0.32f, 0.54f, 0.85f, 1.0f) * mod, false, 1.0f);

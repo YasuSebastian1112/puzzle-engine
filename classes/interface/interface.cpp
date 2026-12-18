@@ -196,6 +196,13 @@ bool Interface::is_visible_in_tree() const {
     return parent_ui ? parent_ui->is_visible_in_tree() : true;
 }
 
+void Interface::set_top_level(bool p_top_level) {
+    if (top_level != p_top_level) {
+        top_level = p_top_level;
+        queue_redraw();
+    }
+}
+
 void Interface::set_modulate(const Color& p_color) {
     if (modulate != p_color) {
         modulate = p_color;
@@ -208,18 +215,52 @@ Color Interface::get_global_modulate() const {
     return parent_ui ? (parent_ui->get_global_modulate() * modulate) : modulate;
 }
 
-void Interface::propagate_draw(RenderingGeometry* p_geometry) {
+void Interface::_propagate_draw_internal(RenderingGeometry* p_geometry, std::vector<Interface*>& r_overlays, bool p_bypass_top_level) {
     // Corta la rama completa si este nodo esta oculto sin recorrer hacia la raiz
     if (!visible || !p_geometry) return;
+
+    // Difiere los nodos top_level para dibujarlos encima de todo el arbol principal
+    if (top_level && !p_bypass_top_level) {
+        r_overlays.push_back(this);
+        return;
+    }
 
     _draw(p_geometry);
     redraw_requested = false;
     emit_signal("draw");
 
+    if (has_overlay()) {
+        r_overlays.push_back(this);
+    }
+
     for (size_t i = 0; i < get_child_count(); ++i) {
         Interface* child_ui = Object::cast_to<Interface>(get_child(i));
         if (child_ui) {
-            child_ui->propagate_draw(p_geometry);
+            child_ui->_propagate_draw_internal(p_geometry, r_overlays, false);
+        }
+    }
+}
+
+void Interface::propagate_draw(RenderingGeometry* p_geometry) {
+    if (!visible || !p_geometry) return;
+
+    std::vector<Interface*> overlays;
+    _propagate_draw_internal(p_geometry, overlays, true);
+
+    // Dibuja los menus flotantes y overlays al final del pase para garantizar Z-Order superior
+    for (Interface* ov : overlays) {
+        if (!ov || !ov->is_visible_in_tree()) continue;
+
+        if (ov->is_top_level()) {
+            std::vector<Interface*> nested_overlays;
+            ov->_propagate_draw_internal(p_geometry, nested_overlays, true);
+            for (Interface* nested : nested_overlays) {
+                if (nested && nested->has_overlay()) {
+                    nested->_draw_overlay(p_geometry);
+                }
+            }
+        } else if (ov->has_overlay()) {
+            ov->_draw_overlay(p_geometry);
         }
     }
 }
@@ -277,8 +318,33 @@ bool Interface::has_point(const Vector2& p_point) const {
     return get_global_rect().has_point(p_point);
 }
 
-Interface* Interface::_pick_top_hovered(Interface* p_node, const Vector2& p_point) {
+Interface* Interface::_pick_top_overlay(Interface* p_node, const Vector2& p_point) {
     if (!p_node || !p_node->is_visible()) return nullptr;
+
+    const size_t count = p_node->get_child_count();
+    for (size_t i = count; i > 0; --i) {
+        Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i - 1));
+        if (!child_ui) continue;
+
+        Interface* hit = _pick_top_overlay(child_ui, p_point);
+        if (hit) return hit;
+    }
+
+    if (p_node->is_top_level()) {
+        Interface* hit = _pick_top_hovered(p_node, p_point, false);
+        if (hit) return hit;
+    }
+
+    if (p_node->has_overlay() && p_node->has_overlay_point(p_point)) {
+        return p_node;
+    }
+
+    return nullptr;
+}
+
+Interface* Interface::_pick_top_hovered(Interface* p_node, const Vector2& p_point, bool p_skip_top_level) {
+    if (!p_node || !p_node->is_visible()) return nullptr;
+    if (p_skip_top_level && p_node->is_top_level()) return nullptr;
 
     // Recorrido inverso de hijos para priorizar elementos dibujados encima en Z-Order
     const size_t count = p_node->get_child_count();
@@ -286,7 +352,7 @@ Interface* Interface::_pick_top_hovered(Interface* p_node, const Vector2& p_poin
         Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i - 1));
         if (!child_ui) continue;
 
-        Interface* hit = _pick_top_hovered(child_ui, p_point);
+        Interface* hit = _pick_top_hovered(child_ui, p_point, p_skip_top_level);
         if (hit) return hit;
     }
 
@@ -376,9 +442,13 @@ void Interface::_collect_focusable_nodes(Interface* p_node, std::vector<Interfac
 void Interface::_process(float p_delta) {
     (void)p_delta;
 
-    // El nodo Interface raiz resuelve hover por Z-Order y navegacion de foco una vez por frame
+    // El nodo Interface raiz resuelve hover priorizando overlays y luego el arbol normal
     if (!Object::cast_to<Interface>(get_parent())) {
-        current_hovered = _pick_top_hovered(this, Input::get_mouse_position());
+        Vector2 mouse_pos = Input::get_mouse_position();
+        current_hovered = _pick_top_overlay(this, mouse_pos);
+        if (!current_hovered) {
+            current_hovered = _pick_top_hovered(this, mouse_pos, true);
+        }
         _handle_focus_navigation(this);
     }
 
@@ -410,6 +480,7 @@ void Interface::_bind_methods() {
     ClassDB::add_property("rotation",            &Interface::set_rotation,            &Interface::get_rotation);
     ClassDB::add_property("pivot_offset",        &Interface::set_pivot_offset,        &Interface::get_pivot_offset);
     ClassDB::add_property("visible",             &Interface::set_visible,             &Interface::is_visible);
+    ClassDB::add_property("top_level",           &Interface::set_top_level,           &Interface::is_top_level);
     ClassDB::add_property("modulate",            &Interface::set_modulate,            &Interface::get_modulate);
     ClassDB::add_property("focus_mode",          &Interface::set_focus_mode,          &Interface::get_focus_mode);
     ClassDB::add_property("mouse_filter",        &Interface::set_mouse_filter,        &Interface::get_mouse_filter);

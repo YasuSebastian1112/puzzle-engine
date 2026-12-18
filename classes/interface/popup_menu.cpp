@@ -16,6 +16,7 @@
 
 PopupMenu::PopupMenu(const String& p_name) : Interface(p_name) {
     set_visible(false);
+    set_top_level(true);
     set_focus_mode(FocusMode::All);
 }
 

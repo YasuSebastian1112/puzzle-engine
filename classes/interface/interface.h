@@ -95,11 +95,17 @@ public:
     bool is_visible() const { return visible; }
     bool is_visible_in_tree() const;
 
+    void set_top_level(bool p_top_level);
+    bool is_top_level() const { return top_level; }
+
     void set_modulate(const Color& p_color);
     Color get_modulate() const { return modulate; }
     Color get_global_modulate() const;
 
     virtual void _draw(RenderingGeometry* p_geometry) { (void)p_geometry; }
+    virtual void _draw_overlay(RenderingGeometry* p_geometry) { (void)p_geometry; }
+    virtual bool has_overlay() const { return false; }
+    virtual bool has_overlay_point(const Vector2& p_point) const { (void)p_point; return false; }
     virtual void propagate_draw(RenderingGeometry* p_geometry);
     void queue_redraw() { redraw_requested = true; }
 
@@ -156,6 +162,7 @@ private:
     FocusMode focus_mode = FocusMode::None;
     MouseFilter mouse_filter = MouseFilter::Stop;
     bool visible = true;
+    bool top_level = false;
     bool redraw_requested = true;
     bool mouse_hovered = false;
     bool focused = false;
@@ -164,7 +171,9 @@ private:
     static Interface* current_hovered;
     static Interface* current_focused;
 
-    static Interface* _pick_top_hovered(Interface* p_node, const Vector2& p_point);
+    void _propagate_draw_internal(RenderingGeometry* p_geometry, std::vector<Interface*>& r_overlays, bool p_bypass_top_level);
+    static Interface* _pick_top_overlay(Interface* p_node, const Vector2& p_point);
+    static Interface* _pick_top_hovered(Interface* p_node, const Vector2& p_point, bool p_skip_top_level = true);
     static void _collect_focusable_nodes(Interface* p_node, std::vector<Interface*>& r_list);
     static Interface* _find_auto_neighbor(Interface* p_root, Interface* p_current, int p_step);
     static void _handle_focus_navigation(Interface* p_root);
