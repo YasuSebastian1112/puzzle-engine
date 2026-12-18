@@ -22,6 +22,11 @@ Vector2 Input::mouse_scroll_offset = Vector2(0.0f, 0.0f);
 
 std::string Input::text_input_buffer;
 
+void* Input::processing_window = nullptr;
+void* Input::hovered_window = nullptr;
+void* Input::focused_window = nullptr;
+std::string Input::empty_text_buffer;
+
 /*ciclo de actualizacion*/
 
 void Input::update() {
@@ -36,16 +41,23 @@ void Input::update() {
 /*teclado*/
 
 bool Input::is_key_pressed(Key p_key) {
+    // Descarta lecturas de teclado si la ventana en proceso no posee el foco activo
+    if (processing_window && focused_window && processing_window != focused_window) return false;
+
     uint16_t idx = static_cast<uint16_t>(p_key);
     return (idx < KEY_COUNT) ? current_keys[idx] : false;
 }
 
 bool Input::is_key_just_pressed(Key p_key) {
+    if (processing_window && focused_window && processing_window != focused_window) return false;
+
     uint16_t idx = static_cast<uint16_t>(p_key);
     return (idx < KEY_COUNT) ? (current_keys[idx] && !previous_keys[idx]) : false;
 }
 
 bool Input::is_key_just_released(Key p_key) {
+    if (processing_window && focused_window && processing_window != focused_window) return false;
+
     uint16_t idx = static_cast<uint16_t>(p_key);
     return (idx < KEY_COUNT) ? (!current_keys[idx] && previous_keys[idx]) : false;
 }
@@ -100,25 +112,39 @@ bool Input::is_action_just_released(const std::string& p_action) {
 /*mouse*/
 
 bool Input::is_mouse_button_pressed(MouseButton p_button) {
+    // Bloquea lecturas de mouse cuando el puntero pertenece a otra ventana
+    if (processing_window && processing_window != hovered_window) return false;
+
     uint8_t idx = static_cast<uint8_t>(p_button);
     return (idx < MOUSE_BUTTON_COUNT) ? current_mouse_buttons[idx] : false;
 }
 
 bool Input::is_mouse_button_just_pressed(MouseButton p_button) {
+    if (processing_window && processing_window != hovered_window) return false;
+
     uint8_t idx = static_cast<uint8_t>(p_button);
     return (idx < MOUSE_BUTTON_COUNT) ? (current_mouse_buttons[idx] && !previous_mouse_buttons[idx]) : false;
 }
 
 bool Input::is_mouse_button_just_released(MouseButton p_button) {
+    if (processing_window && processing_window != hovered_window) return false;
+
     uint8_t idx = static_cast<uint8_t>(p_button);
     return (idx < MOUSE_BUTTON_COUNT) ? (!current_mouse_buttons[idx] && previous_mouse_buttons[idx]) : false;
 }
 
 Vector2 Input::get_mouse_position() {
+    // Devuelve una coordenada fuera del viewport si la ventana no contiene el cursor
+    if (processing_window && processing_window != hovered_window) {
+        return Vector2(-100000.0f, -100000.0f);
+    }
     return mouse_position;
 }
 
 Vector2 Input::get_mouse_delta() {
+    if (processing_window && processing_window != hovered_window) {
+        return Vector2(0.0f, 0.0f);
+    }
     return mouse_position - previous_mouse_position;
 }
 
@@ -131,10 +157,15 @@ Vector2 Input::get_mouse_direction() {
 }
 
 Vector2 Input::get_mouse_scroll() {
+    if (processing_window && processing_window != hovered_window) {
+        return Vector2(0.0f, 0.0f);
+    }
     return mouse_scroll_offset;
 }
 
 bool Input::is_mouse_dragging(MouseButton p_button) {
+    if (processing_window && processing_window != hovered_window) return false;
+
     uint8_t idx = static_cast<uint8_t>(p_button);
     // Verifica rango valido y que el boton siga presionado antes de medir distancia
     if (idx >= MOUSE_BUTTON_COUNT || !current_mouse_buttons[idx]) return false;
@@ -157,6 +188,10 @@ Vector2 Input::get_mouse_drag_delta(MouseButton p_button) {
 /*texto*/
 
 const std::string& Input::get_text_input() {
+    // Evita entregar caracteres tecleados a ventanas que no tienen el foco activo
+    if (processing_window && focused_window && processing_window != focused_window) {
+        return empty_text_buffer;
+    }
     return text_input_buffer;
 }
 
@@ -218,5 +253,27 @@ void Input::on_char_event(uint32_t p_codepoint) {
         text_input_buffer += static_cast<char>(0x80 | ((p_codepoint >> 12) & 0x3F));
         text_input_buffer += static_cast<char>(0x80 | ((p_codepoint >> 6) & 0x3F));
         text_input_buffer += static_cast<char>(0x80 | (p_codepoint & 0x3F));
+    }
+}
+
+void Input::set_processing_window(void* p_window) {
+    processing_window = p_window;
+}
+
+void Input::on_window_hovered(void* p_window, bool p_entered) {
+    // Registra la ventana bajo el puntero o limpia el estado al abandonarla
+    if (p_entered) {
+        hovered_window = p_window;
+    } else if (hovered_window == p_window) {
+        hovered_window = nullptr;
+    }
+}
+
+void Input::on_window_focused(void* p_window, bool p_focused) {
+    // Actualiza la ventana propietaria del foco de teclado
+    if (p_focused) {
+        focused_window = p_window;
+    } else if (focused_window == p_window) {
+        focused_window = nullptr;
     }
 }

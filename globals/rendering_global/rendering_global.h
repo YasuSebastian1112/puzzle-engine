@@ -46,12 +46,15 @@ public:
         Window::Type p_type = Window::Type::Game
     );
 
+    void register_window(const std::shared_ptr<Window>& p_window);
+
     void destroy_window(const std::shared_ptr<Window>& p_window);
     std::shared_ptr<Window> get_primary_window() const;
     const std::vector<std::shared_ptr<Window>>& get_windows() const { return windows; }
     bool has_active_windows() const { return !windows.empty(); }
 
     void clear_screen(const Color& p_color);
+
 
 private:
     /*estado interno*/

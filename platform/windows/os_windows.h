@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <functional>
 #include <cstdint>
+#include <unordered_map>
 
 class OSWindows {
 public:
@@ -34,15 +35,19 @@ public:
 
 private:
     /*estado interno*/
+    struct WindowHookData {
+        WNDPROC original_wndproc = nullptr;
+        FramePumpCallback frame_callback = nullptr;
+        bool initial_trim_done = false;
+        bool in_callback = false;
+    };
+
     static constexpr UINT_PTR INITIAL_TRIM_TIMER_ID = 0x505A;
     static constexpr UINT INITIAL_TRIM_DELAY_MS = 250;
 
     static LRESULT CALLBACK custom_wndproc(HWND p_hwnd, UINT p_msg, WPARAM p_wparam, LPARAM p_lparam);
 
-    static inline WNDPROC s_original_wndproc = nullptr;
-    static inline FramePumpCallback s_frame_callback = nullptr;
+    static inline std::unordered_map<HWND, WindowHookData> s_hooks;
     static inline int s_timer_ref_count = 0;
-    static inline bool s_initial_trim_done = false;
-    static inline bool s_in_callback = false;
 };
 #endif

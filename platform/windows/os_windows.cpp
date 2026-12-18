@@ -66,10 +66,12 @@ void OSWindows::trim_memory() {
 /*hooks de ventana*/
 
 LRESULT CALLBACK OSWindows::custom_wndproc(HWND p_hwnd, UINT p_msg, WPARAM p_wparam, LPARAM p_lparam) {
-    WNDPROC orig_proc = s_original_wndproc;
-    if (!orig_proc) {
+    auto it = s_hooks.find(p_hwnd);
+    if (it == s_hooks.end() || !it->second.original_wndproc) {
         return DefWindowProc(p_hwnd, p_msg, p_wparam, p_lparam);
     }
+
+    WNDPROC orig_proc = it->second.original_wndproc;
 
     switch (p_msg) {
         // Elimina el marco nativo preservando animaciones de DWM y Snap Assist
@@ -83,10 +85,11 @@ LRESULT CALLBACK OSWindows::custom_wndproc(HWND p_hwnd, UINT p_msg, WPARAM p_wpa
         // Ejecuta un trim inmediato al mostrar la ventana y programa uno diferido tras estabilizarse DWM y OpenGL
         case WM_SHOWWINDOW: {
             LRESULT res = CallWindowProc(orig_proc, p_hwnd, p_msg, p_wparam, p_lparam);
-            if (p_wparam == TRUE && !s_initial_trim_done) {
+            auto cur = s_hooks.find(p_hwnd);
+            if (p_wparam == TRUE && cur != s_hooks.end() && !cur->second.initial_trim_done) {
                 trim_memory();
                 SetTimer(p_hwnd, INITIAL_TRIM_TIMER_ID, INITIAL_TRIM_DELAY_MS, nullptr);
-                s_initial_trim_done = true;
+                cur->second.initial_trim_done = true;
             }
             return res;
         }
@@ -122,10 +125,14 @@ LRESULT CALLBACK OSWindows::custom_wndproc(HWND p_hwnd, UINT p_msg, WPARAM p_wpa
         case WM_SIZING:
         case WM_MOVING: {
             LRESULT res = CallWindowProc(orig_proc, p_hwnd, p_msg, p_wparam, p_lparam);
-            if (s_frame_callback && !s_in_callback && !IsIconic(p_hwnd)) {
-                s_in_callback = true;
-                s_frame_callback();
-                s_in_callback = false;
+            auto cur = s_hooks.find(p_hwnd);
+            if (cur != s_hooks.end() && cur->second.frame_callback && !cur->second.in_callback && !IsIconic(p_hwnd)) {
+                cur->second.in_callback = true;
+                cur->second.frame_callback();
+                auto after = s_hooks.find(p_hwnd);
+                if (after != s_hooks.end()) {
+                    after->second.in_callback = false;
+                }
             }
             return res;
         }
@@ -150,10 +157,6 @@ void OSWindows::enable_borderless_snap(HWND p_hwnd) {
 void OSWindows::install_window_hooks(HWND p_hwnd, FramePumpCallback p_callback) {
     if (!p_hwnd) return;
 
-    s_frame_callback = std::move(p_callback);
-    s_initial_trim_done = false;
-    s_in_callback = false;
-
     // Carga iconos compartidos desde los recursos del ejecutable para evitar fugas de handles GDI
     HINSTANCE hInstance = GetModuleHandle(nullptr);
     HICON hIconBig = static_cast<HICON>(LoadImage(
@@ -174,10 +177,15 @@ void OSWindows::install_window_hooks(HWND p_hwnd, FramePumpCallback p_callback) 
         SendMessage(p_hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hIconSmall));
     }
 
-    // Subclasea el procedimiento de ventana de GLFW una unica vez
+    WindowHookData& data = s_hooks[p_hwnd];
+    data.frame_callback = std::move(p_callback);
+    data.initial_trim_done = false;
+    data.in_callback = false;
+
+    // Subclasea el procedimiento de ventana de GLFW una unica vez por HWND
     WNDPROC current_proc = reinterpret_cast<WNDPROC>(GetWindowLongPtr(p_hwnd, GWLP_WNDPROC));
     if (current_proc != custom_wndproc) {
-        s_original_wndproc = reinterpret_cast<WNDPROC>(
+        data.original_wndproc = reinterpret_cast<WNDPROC>(
             SetWindowLongPtr(p_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(custom_wndproc))
         );
     }
@@ -187,15 +195,16 @@ void OSWindows::install_window_hooks(HWND p_hwnd, FramePumpCallback p_callback) 
 }
 
 void OSWindows::remove_window_hooks(HWND p_hwnd) {
-    if (p_hwnd) {
-        KillTimer(p_hwnd, INITIAL_TRIM_TIMER_ID);
-    }
+    if (!p_hwnd) return;
 
-    if (p_hwnd && s_original_wndproc) {
-        SetWindowLongPtr(p_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(s_original_wndproc));
-        s_original_wndproc = nullptr;
-        s_frame_callback = nullptr;
-        s_in_callback = false;
+    KillTimer(p_hwnd, INITIAL_TRIM_TIMER_ID);
+
+    auto it = s_hooks.find(p_hwnd);
+    if (it != s_hooks.end()) {
+        if (it->second.original_wndproc) {
+            SetWindowLongPtr(p_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(it->second.original_wndproc));
+        }
+        s_hooks.erase(it);
     }
 }
 

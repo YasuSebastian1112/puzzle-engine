@@ -9,6 +9,7 @@
 
 #include "key_codes.h"
 #include "input_map.h"
+#include "globals/rendering_global/window.h"
 #include "core/mathematics/math_2d.h"
 #include <array>
 #include <string>
@@ -60,6 +61,9 @@ public:
     static void on_mouse_moved_event(double p_xpos, double p_ypos);
     static void on_mouse_scrolled_event(double p_xoffset, double p_yoffset);
     static void on_char_event(uint32_t p_codepoint);
+    static void set_processing_window(void* p_window);
+    static void on_window_hovered(void* p_window, bool p_entered);
+    static void on_window_focused(void* p_window, bool p_focused);
 
 private:
     /*estado interno*/
@@ -75,6 +79,10 @@ private:
     static Vector2 mouse_scroll_offset;
 
     static std::string text_input_buffer;
+    static void* processing_window;
+    static void* hovered_window;
+    static void* focused_window;
+    static std::string empty_text_buffer;
 
     static constexpr float DRAG_THRESHOLD = 3.0f;
 

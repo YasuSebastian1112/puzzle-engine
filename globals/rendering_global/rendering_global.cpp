@@ -71,6 +71,15 @@ std::shared_ptr<Window> RenderingGlobal::create_window(
     return new_window;
 }
 
+void RenderingGlobal::register_window(const std::shared_ptr<Window>& p_window) {
+    if (!p_window) return;
+
+    // Registra la ventana en el bucle multi-ventana evitando duplicados
+    if (std::find(windows.begin(), windows.end(), p_window) == windows.end()) {
+        windows.push_back(p_window);
+    }
+}
+
 void RenderingGlobal::destroy_window(const std::shared_ptr<Window>& p_window) {
     if (!p_window) return;
 

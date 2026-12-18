@@ -8,52 +8,90 @@
 #pragma once
 
 #include "classes/interface/interface.h"
-#include <vector>
+#include "globals/rendering_global/rendering_global.h"
+#include <memory>
 
-class Panel;
 class PanelContainer;
 class MarginContainer;
+class CenterContainer;
 class VBoxContainer;
 class HBoxContainer;
 class TextureRect;
 class Label;
 class LineEdit;
 class Button;
+class OptionButton;
+class HSeparator;
+class FileDialog;
 
 class ProjectManager : public Interface {
     CLASS_TYPE(ProjectManager, Interface);
 
 public:
+    /*ciclo de vida*/
     ProjectManager(const String& p_name = "ProjectManager");
-    virtual ~ProjectManager() override = default;
+    virtual ~ProjectManager() override;
+
+    virtual void _process(float p_delta) override;
+    virtual void _draw(RenderingGeometry* p_geometry) override;
 
 private:
-    Panel* background = nullptr;
+    /*layout principal*/
     MarginContainer* root_margin = nullptr;
     VBoxContainer* main_vbox = nullptr;
 
-    // Barra superior
-    PanelContainer* header_panel = nullptr;
+    /*barra superior*/
     HBoxContainer* header_hbox = nullptr;
+    HBoxContainer* brand_hbox = nullptr;
     TextureRect* header_logo = nullptr;
-    Label* header_title = nullptr;
-    Label* version_label = nullptr;
+    Label* header_brand = nullptr;
+    HBoxContainer* nav_hbox = nullptr;
+    Button* btn_tab_projects = nullptr;
+    Button* btn_tab_assets = nullptr;
+    Button* btn_settings = nullptr;
 
-    // Barra de herramientas (busqueda + acciones)
+    /*barra de herramientas*/
     HBoxContainer* toolbar_hbox = nullptr;
-    LineEdit* search_input = nullptr;
-    Button* btn_new_project = nullptr;
+    Button* btn_create = nullptr;
     Button* btn_import = nullptr;
-    Button* btn_open = nullptr;
+    Button* btn_scan = nullptr;
+    LineEdit* search_input = nullptr;
+    Label* sort_label = nullptr;
+    OptionButton* sort_option = nullptr;
 
-    // Area central de proyectos
+    /*cuerpo central*/
+    HBoxContainer* body_hbox = nullptr;
     PanelContainer* list_panel = nullptr;
-    VBoxContainer* projects_vbox = nullptr;
+    CenterContainer* empty_center = nullptr;
+    VBoxContainer* empty_vbox = nullptr;
+    Label* empty_title = nullptr;
+    Label* empty_subtitle = nullptr;
+
+    /*barra lateral de acciones*/
+    PanelContainer* side_panel = nullptr;
+    VBoxContainer* side_vbox = nullptr;
+    Button* btn_edit = nullptr;
+    Button* btn_run = nullptr;
+    Button* btn_rename = nullptr;
+    Button* btn_duplicate = nullptr;
+    Button* btn_tags = nullptr;
+    Button* btn_remove = nullptr;
+    Button* btn_remove_missing = nullptr;
+
+    /*pie de estado*/
+    HBoxContainer* footer_hbox = nullptr;
     Label* footer_status = nullptr;
+    Label* footer_version = nullptr;
 
-    std::vector<Button*> project_buttons;
-    String selected_project = "";
+    /*estado de layout y dialogo activo*/
+    Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
+    std::shared_ptr<FileDialog> active_dialog;
 
-    void _apply_button_theme(Button* p_btn, bool p_primary = false);
-    void _add_dummy_project(const String& p_name, const String& p_path);
+    /*utilidades internas*/
+    void _update_responsive_layout();
+    void _apply_button_theme(Button* p_btn, bool p_accent = false, bool p_positive = false);
+    void _set_status(const String& p_msg, const Color& p_color);
+    void _open_create_dialog();
+    void _open_import_dialog();
+    void _open_scan_dialog();
 };

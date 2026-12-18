@@ -21,6 +21,7 @@
 /*shaders base*/
 
 static int s_glfw_window_count = 0;
+static GLFWwindow* s_shared_context_window = nullptr;
 
 // Shader de vertices para transformacion ortografica 2D y paso de atributos por lote
 static const char* vertex_shader_src = R"(
@@ -145,6 +146,9 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
         }
     }
 
+    // Guarda el contexto activo previo para restaurarlo tras inicializar ventanas secundarias
+    GLFWwindow* prev_ctx = glfwGetCurrentContext();
+
     current_screen_size = p_size;
     windowed_size = p_size;
     windowed_pos = p_pos;
@@ -156,7 +160,8 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
 
-    GLFWwindow* window = glfwCreateWindow(p_size.width, p_size.height, p_title.c_str(), nullptr, nullptr);
+    // Comparte recursos de GPU (texturas, fuentes y shaders) con la ventana principal
+    GLFWwindow* window = glfwCreateWindow(p_size.width, p_size.height, p_title.c_str(), nullptr, s_shared_context_window);
     // Libera GLFW si falla la creacion y no existen otras ventanas activas
     if (!window) {
         std::cerr << "[RenderingDevice] Fallo al crear la instancia de GLFWwindow." << std::endl;
@@ -164,14 +169,19 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
         return false;
     }
 
+    if (!s_shared_context_window) {
+        s_shared_context_window = window;
+    }
+
     s_glfw_window_count++;
     native_window = static_cast<WindowHandle>(window);
     glfwSetWindowPos(window, p_pos.x, p_pos.y);
     glfwMakeContextCurrent(window);
 
-    // Carga punteros de funciones de OpenGL mediante GLAD antes de usar cualquier llamada grafica
-    if (!gladLoadGL()) {
+    // Carga punteros de funciones de OpenGL mediante GLAD al crear el primer contexto
+    if (s_glfw_window_count == 1 && !gladLoadGL()) {
         std::cerr << "[RenderingDevice] Fallo al inicializar los punteros de funciones con GLAD." << std::endl;
+        if (s_shared_context_window == window) s_shared_context_window = nullptr;
         glfwDestroyWindow(window);
         native_window = nullptr;
         s_glfw_window_count--;
@@ -222,6 +232,11 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
     SystemInfo::trim_memory();
 #endif
 
+    // Restaura el contexto previo si se creo una ventana secundaria durante el bucle activo
+    if (prev_ctx && prev_ctx != window) {
+        glfwMakeContextCurrent(prev_ctx);
+    }
+
     return true;
 }
 
@@ -231,13 +246,16 @@ void RenderingDevice::destroy_window() {
     // Libera hooks nativos, recursos de OpenGL y el contexto GLFW si la ventana sigue activa
     if (native_window) {
         GLFWwindow* win = static_cast<GLFWwindow*>(native_window);
+        GLFWwindow* prev_ctx = glfwGetCurrentContext();
 
 #if defined(_WIN32)
         HWND hwnd = glfwGetWin32Window(win);
         OSWindows::remove_window_hooks(hwnd);
 #endif
 
-        // Destruye objetos de GPU asociados al pipeline 2D
+        // Activa el contexto propietario antes de destruir objetos de GPU vinculados a esta ventana
+        glfwMakeContextCurrent(win);
+
         if (geom_vao)    { glDeleteVertexArrays(1, &geom_vao); geom_vao = 0; }
         if (geom_vbo)    { glDeleteBuffers(1, &geom_vbo); geom_vbo = 0; }
         if (geom_ebo)    { glDeleteBuffers(1, &geom_ebo); geom_ebo = 0; }
@@ -248,13 +266,23 @@ void RenderingDevice::destroy_window() {
             m_default_white_texture = 0;
         }
 
+        if (s_shared_context_window == win) {
+            s_shared_context_window = nullptr;
+        }
+
         glfwDestroyWindow(win);
         native_window = nullptr;
         s_glfw_window_count--;
 
+        // Restaura el contexto anterior si pertenece a otra ventana que sigue activa
+        if (prev_ctx && prev_ctx != win && s_glfw_window_count > 0) {
+            glfwMakeContextCurrent(prev_ctx);
+        }
+
         // Finaliza GLFW unicamente cuando se cierra la ultima ventana del proceso
         if (s_glfw_window_count <= 0) {
             s_glfw_window_count = 0;
+            s_shared_context_window = nullptr;
             glfwTerminate();
         }
     }
@@ -308,6 +336,8 @@ void RenderingDevice::trigger_frame_update() {
     if (fb_w <= 0 || fb_h <= 0) {
         return;
     }
+
+    make_current();
 
     // Reajusta viewport y marca la proyeccion cuando cambia el framebuffer
     if (fb_w != current_screen_size.width || fb_h != current_screen_size.height) {

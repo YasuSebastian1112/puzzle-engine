@@ -1,0 +1,108 @@
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
+// Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
+// All rights reserved.
+// ========================================================================= //
+
+#pragma once
+
+#include "classes/interface/interface.h"
+#include "classes/resources/font_resource.h"
+#include <vector>
+#include <functional>
+#include <cstdint>
+
+/*elemento de menu desplegable*/
+
+struct PopupMenuItem {
+    String text;
+    String shortcut_text;
+    int64_t id = 0;
+    bool is_separator = false;
+    bool disabled = false;
+    bool checkable = false;
+    bool checked = false;
+};
+
+/*menu emergente*/
+
+class PopupMenu : public Interface {
+    CLASS_TYPE(PopupMenu, Interface);
+
+public:
+    /*ciclo de vida*/
+    PopupMenu(const String& p_name = "PopupMenu");
+    virtual ~PopupMenu() override = default;
+
+    virtual void _process(float p_delta) override;
+    virtual void _draw(RenderingGeometry* p_geometry) override;
+
+    /*gestion de elementos*/
+    void add_item(const String& p_label, int64_t p_id = -1, const String& p_shortcut = "");
+    void add_check_item(const String& p_label, int64_t p_id = -1, bool p_checked = false);
+    void add_separator();
+    void clear();
+
+    int get_item_count() const { return static_cast<int>(items.size()); }
+    void set_item_disabled(int p_idx, bool p_disabled);
+    void set_item_checked(int p_idx, bool p_checked);
+    bool is_item_checked(int p_idx) const;
+
+    /*visibilidad emergente*/
+    void popup(const Vector2& p_position);
+    void hide_popup();
+    bool is_open() const { return is_visible(); }
+
+    void set_font(const Ref<FontResource>& p_font);
+    const Ref<FontResource>& get_font() const { return font; }
+
+    void set_on_id_pressed(std::function<void(int64_t)> p_cb) { on_id_pressed_cb = std::move(p_cb); }
+
+private:
+    /*estado interno*/
+    std::vector<PopupMenuItem> items;
+    Ref<FontResource> font;
+    std::function<void(int64_t)> on_id_pressed_cb;
+
+    int hovered_index = -1;
+    float item_height = 26.0f;
+    float separator_height = 9.0f;
+    bool opened_this_frame = false;
+
+    void _recalculate_size();
+    int _get_item_at_y(float p_local_y) const;
+    void _activate_item(int p_idx);
+};
+
+/*barra de menus superior*/
+
+class MenuBar : public Interface {
+    CLASS_TYPE(MenuBar, Interface);
+
+public:
+    /*ciclo de vida*/
+    MenuBar(const String& p_name = "MenuBar");
+    virtual ~MenuBar() override = default;
+
+    virtual Vector2 get_minimum_size() const override;
+    virtual void _process(float p_delta) override;
+    virtual void _draw(RenderingGeometry* p_geometry) override;
+
+    /*gestion de menus*/
+    PopupMenu* add_menu(const String& p_title);
+    void close_all_menus();
+
+    void set_font(const Ref<FontResource>& p_font);
+    const Ref<FontResource>& get_font() const { return font; }
+
+private:
+    /*estado interno*/
+    Ref<FontResource> font;
+    int hovered_menu = -1;
+    int active_menu = -1;
+    float bar_height = 28.0f;
+
+    std::vector<PopupMenu*> _get_menus() const;
+    std::vector<Rect2> _compute_menu_rects(const Rect2& p_rect, const std::vector<PopupMenu*>& p_menus) const;
+};

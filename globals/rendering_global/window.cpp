@@ -68,6 +68,8 @@ static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
 #include "licenses_generated/logo.h"
 #include "licenses_generated/default_font.h"
 #include "core/class_db.h"
+#include <algorithm>
+#include <cmath>
 
 #if defined(_WIN32)
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -100,8 +102,10 @@ Window::~Window() {
     rendering_device.set_render_callback(nullptr);
 
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
-    // Libera cursores del sistema y hooks de plataforma mientras la ventana existe
+    // Libera cursores del sistema, referencias de input y hooks de plataforma mientras la ventana existe
     if (win) {
+        Input::on_window_hovered(win, false);
+        Input::on_window_focused(win, false);
 #if defined(_WIN32)
         HWND hwnd = glfwGetWin32Window(win);
         disable_native_windows_snap(hwnd);
@@ -120,6 +124,11 @@ Window::~Window() {
     }
 
     m_title_bar_font = nullptr;
+    m_title_bar_style = nullptr;
+    m_icon_close = nullptr;
+    m_icon_maximize = nullptr;
+    m_icon_restore = nullptr;
+    m_icon_minimize = nullptr;
     rendering_device.destroy_window();
 }
 
@@ -199,9 +208,24 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win));
             if (!self) return;
 
+            Input::on_window_hovered(p_win, true);
             Vector2 local = self->m_game_viewport.to_local(Vector2(static_cast<float>(xpos), static_cast<float>(ypos)));
             Input::on_mouse_moved_event(static_cast<double>(local.x), static_cast<double>(local.y));
         });
+
+        // Registra entrada y salida del cursor para aislar el input multi-ventana
+        glfwSetCursorEnterCallback(win, [](GLFWwindow* p_win, int p_entered) {
+            Input::on_window_hovered(p_win, p_entered != 0);
+        });
+
+        // Registra cambios de foco de teclado por ventana
+        glfwSetWindowFocusCallback(win, [](GLFWwindow* p_win, int p_focused) {
+            Input::on_window_focused(p_win, p_focused != 0);
+        });
+
+        if (glfwGetWindowAttrib(win, GLFW_FOCUSED) == GLFW_TRUE) {
+            Input::on_window_focused(win, true);
+        }
 
         glfwSetMouseButtonCallback(win, [](GLFWwindow*, int button, int action, int) {
             Input::on_mouse_button_event(button, action);
@@ -245,7 +269,9 @@ void Window::set_frame_callback(FrameCallback p_callback) {
             if (!sync_framebuffer_and_viewports(fb_w, fb_h)) return;
             if (is_minimized_native()) return;
 
+            Input::set_processing_window(rendering_device.get_native_handle());
             render_frame_passes(m_frame_callback, Time::get_process_delta(), fb_w, fb_h);
+            Input::set_processing_window(nullptr);
         });
     } else {
         rendering_device.set_render_callback(nullptr);
@@ -287,6 +313,47 @@ void Window::clear_icon() {
         m_title_bar_icon.release();
         m_icon_loaded = false;
     }
+}
+
+/*personalizacion de barra de titulo*/
+
+void Window::set_title_bar_color(const Color& p_color) {
+    m_title_bar_bg_color = p_color;
+    m_title_bar_bg_mode = TitleBarBackgroundMode::Solid;
+}
+
+void Window::set_title_bar_gradient(const Color& p_start, const Color& p_end, bool p_vertical) {
+    m_title_bar_bg_color = p_start;
+    m_title_bar_bg_color_end = p_end;
+    m_title_bar_bg_mode = p_vertical
+        ? TitleBarBackgroundMode::GradientVertical
+        : TitleBarBackgroundMode::GradientHorizontal;
+}
+
+void Window::set_title_bar_style(const Ref<StyleBox>& p_style) {
+    m_title_bar_style = p_style;
+    m_title_bar_bg_mode = m_title_bar_style.is_valid()
+        ? TitleBarBackgroundMode::StyleBox
+        : TitleBarBackgroundMode::Solid;
+}
+
+void Window::reset_title_bar_theme() {
+    m_title_alignment = TitleAlignment::Left;
+    m_title_bar_bg_mode = TitleBarBackgroundMode::Solid;
+    m_title_bar_bg_color = Color(0.10f, 0.10f, 0.13f, 1.0f);
+    m_title_bar_bg_color_end = Color(0.10f, 0.10f, 0.13f, 1.0f);
+    m_title_bar_border_color = Color(0.0f, 0.0f, 0.0f, 0.0f);
+    m_title_bar_text_color = Color(0.85f, 0.85f, 0.90f, 1.0f);
+    m_title_bar_icon_color = Color(0.85f, 0.85f, 0.88f, 1.0f);
+    m_title_bar_btn_hover_color = Color(0.25f, 0.25f, 0.32f, 1.0f);
+    m_title_bar_close_hover_color = Color(0.88f, 0.18f, 0.18f, 1.0f);
+    m_title_bar_style = nullptr;
+    m_title_bar_font = FontResource::get_default_font(14);
+    m_icon_close = nullptr;
+    m_icon_maximize = nullptr;
+    m_icon_restore = nullptr;
+    m_icon_minimize = nullptr;
+    m_show_icon = true;
 }
 
 void Window::close() {
@@ -670,6 +737,16 @@ void Window::process_window_interaction() {
     Size2i win_sz = get_os_window_size();
     if (win_sz.width <= 0 || win_sz.height <= 0) return;
 
+    // Descarta interaccion de barra de titulo cuando el cursor esta sobre otra ventana
+    bool is_hovered = (glfwGetWindowAttrib(win, GLFW_HOVERED) == GLFW_TRUE);
+    if (!is_hovered && !m_is_dragging && m_resize_direction == ResizeDirection::None) {
+        m_hover_close = false;
+        m_hover_max = false;
+        m_hover_min = false;
+        m_prev_mouse_left = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT);
+        return;
+    }
+
     constexpr float BAR_HEIGHT = static_cast<float>(TITLE_BAR_HEIGHT);
     constexpr float BTN_WIDTH = 34.0f;
     constexpr int RESIZE_MARGIN = 6;
@@ -683,14 +760,14 @@ void Window::process_window_interaction() {
     m_prev_mouse_left = mouse_left;
 
     float w = static_cast<float>(win_sz.width);
-    bool in_bar = (my >= 0.0 && my <= BAR_HEIGHT);
+    bool in_bar = is_hovered && (my >= 0.0 && my <= BAR_HEIGHT);
 
     // Cachea el estado hover de los controles para reutilizarlo en draw_title_bar
     m_hover_close = in_bar && (mx >= w - BTN_WIDTH && mx <= w);
     m_hover_max   = in_bar && (mx >= w - BTN_WIDTH * 2.0f && mx < w - BTN_WIDTH);
     m_hover_min   = in_bar && (mx >= w - BTN_WIDTH * 3.0f && mx < w - BTN_WIDTH * 2.0f);
 
-    ResizeDirection hover_dir = hit_test_resize_borders(cursor_pos, RESIZE_MARGIN);
+    ResizeDirection hover_dir = is_hovered ? hit_test_resize_borders(cursor_pos, RESIZE_MARGIN) : ResizeDirection::None;
 
     // Actualiza el icono del cursor cuando no hay arrastre ni redimensionado activo
     if (m_resize_direction == ResizeDirection::None && !m_is_dragging) {
@@ -712,7 +789,7 @@ void Window::process_window_interaction() {
                 minimize();
             } else if (hover_dir != ResizeDirection::None) {
                 start_resizing(hover_dir);
-            } else if (type == Type::Editor && my <= BAR_HEIGHT) {
+            } else if (type == Type::Editor && in_bar) {
                 double current_time = glfwGetTime();
                 if (current_time - m_last_titlebar_click_time <= 0.28) {
                     toggle_maximize();
@@ -729,60 +806,128 @@ void Window::process_window_interaction() {
     }
 }
 
+void Window::draw_button_texture(RenderingGeometry& p_geometry, const Ref<Texture>& p_tex, const Rect2& p_btn_rect, const Color& p_tint) {
+    if (!p_tex.is_valid() || !p_tex->is_valid()) return;
+
+    constexpr float ICON_SZ = 14.0f;
+    float x0 = std::floor(p_btn_rect.position.x + (p_btn_rect.size.x - ICON_SZ) * 0.5f);
+    float y0 = std::floor(p_btn_rect.position.y + (p_btn_rect.size.y - ICON_SZ) * 0.5f);
+
+    p_geometry.push_quad(
+        Vector2(x0, y0),
+        Vector2(x0 + ICON_SZ, y0),
+        Vector2(x0 + ICON_SZ, y0 + ICON_SZ),
+        Vector2(x0, y0 + ICON_SZ),
+        Vector2(0.0f, 0.0f), Vector2(1.0f, 0.0f), Vector2(1.0f, 1.0f), Vector2(0.0f, 1.0f),
+        p_tint,
+        p_tex->get_rid()
+    );
+}
+
 void Window::draw_title_bar(RenderingGeometry& p_geometry) {
     Size2i win_sz = get_os_window_size();
     if (win_sz.width < 150 || win_sz.height < TITLE_BAR_HEIGHT) return;
 
     constexpr float BAR_HEIGHT = static_cast<float>(TITLE_BAR_HEIGHT);
     constexpr float BTN_WIDTH = 34.0f;
+    float bar_w = static_cast<float>(win_sz.width);
+    Rect2 bar_rect(0.0f, 0.0f, bar_w, BAR_HEIGHT);
 
-    Rect2 rect_close(static_cast<float>(win_sz.width) - BTN_WIDTH, 0.0f, BTN_WIDTH, BAR_HEIGHT);
-    Rect2 rect_max(static_cast<float>(win_sz.width) - (BTN_WIDTH * 2.0f), 0.0f, BTN_WIDTH, BAR_HEIGHT);
-    Rect2 rect_min(static_cast<float>(win_sz.width) - (BTN_WIDTH * 3.0f), 0.0f, BTN_WIDTH, BAR_HEIGHT);
+    // Dibuja el fondo segun el modo configurado (solido, degradado o StyleBox)
+    if (m_title_bar_bg_mode == TitleBarBackgroundMode::StyleBox && m_title_bar_style.is_valid()) {
+        m_title_bar_style->draw(&p_geometry, bar_rect, Color::white());
+    } else if (m_title_bar_bg_mode == TitleBarBackgroundMode::GradientVertical) {
+        constexpr int BANDS = 16;
+        float band_h = BAR_HEIGHT / static_cast<float>(BANDS);
+        for (int i = 0; i < BANDS; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(BANDS - 1);
+            Color c = m_title_bar_bg_color.lerp(m_title_bar_bg_color_end, t);
+            p_geometry.draw_rect(Rect2(0.0f, i * band_h, bar_w, band_h + 1.0f), c, true);
+        }
+    } else if (m_title_bar_bg_mode == TitleBarBackgroundMode::GradientHorizontal) {
+        constexpr int BANDS = 32;
+        float band_w = bar_w / static_cast<float>(BANDS);
+        for (int i = 0; i < BANDS; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(BANDS - 1);
+            Color c = m_title_bar_bg_color.lerp(m_title_bar_bg_color_end, t);
+            p_geometry.draw_rect(Rect2(i * band_w, 0.0f, band_w + 1.0f, BAR_HEIGHT), c, true);
+        }
+    } else {
+        p_geometry.draw_rect(bar_rect, m_title_bar_bg_color, true);
+    }
 
-    p_geometry.draw_rect(Rect2(0, 0, static_cast<float>(win_sz.width), BAR_HEIGHT), Color(0.10f, 0.10f, 0.13f, 1.0f), true);
+    if (m_title_bar_border_color.a > 0.0f) {
+        p_geometry.draw_line(Vector2(0.0f, BAR_HEIGHT - 0.5f), Vector2(bar_w, BAR_HEIGHT - 0.5f), m_title_bar_border_color, 1.0f);
+    }
+
+    Rect2 rect_close(bar_w - BTN_WIDTH, 0.0f, BTN_WIDTH, BAR_HEIGHT);
+    Rect2 rect_max(bar_w - (BTN_WIDTH * 2.0f), 0.0f, BTN_WIDTH, BAR_HEIGHT);
+    Rect2 rect_min(bar_w - (BTN_WIDTH * 3.0f), 0.0f, BTN_WIDTH, BAR_HEIGHT);
 
     float icon_offset_x = 8.0f;
-    // Dibuja el icono del motor si fue cargado en GPU
-    if (m_icon_loaded) {
+    // Dibuja el icono de la ventana si esta cargado y visible
+    if (m_icon_loaded && m_show_icon) {
         constexpr float ICON_SIZE = 18.0f;
         float icon_y = (BAR_HEIGHT - ICON_SIZE) * 0.5f;
         m_title_bar_icon.draw(&p_geometry, Rect2(icon_offset_x, icon_y, ICON_SIZE, ICON_SIZE));
         icon_offset_x += ICON_SIZE + 8.0f;
     }
 
-    // Dibuja el titulo centrado verticalmente en la barra
-    if (m_title_bar_font.is_valid()) {
-        float text_y = (BAR_HEIGHT - m_title_bar_font->get_line_height()) * 0.5f;
-        m_title_bar_font->draw_text(&p_geometry, Vector2(icon_offset_x, text_y), title, Color(0.85f, 0.85f, 0.90f, 1.0f));
+    // Dibuja el titulo respetando la alineacion exclusiva del texto
+    Ref<FontResource> active_font = m_title_bar_font.is_valid() ? m_title_bar_font : FontResource::get_default_font(14);
+    if (active_font.is_valid()) {
+        Vector2 text_sz = active_font->get_string_size(title);
+        float text_y = std::floor((BAR_HEIGHT - active_font->get_line_height()) * 0.5f);
+        float right_limit = rect_min.position.x - 10.0f;
+        float text_x = icon_offset_x;
+
+        if (m_title_alignment == TitleAlignment::Center) {
+            text_x = (bar_w - text_sz.x) * 0.5f;
+            text_x = std::clamp(text_x, icon_offset_x, std::max(icon_offset_x, right_limit - text_sz.x));
+        } else if (m_title_alignment == TitleAlignment::Right) {
+            text_x = std::max(icon_offset_x, right_limit - text_sz.x);
+        }
+
+        active_font->draw_text(&p_geometry, Vector2(std::floor(text_x), text_y), title, m_title_bar_text_color);
     }
 
-    Color bg_close = m_hover_close ? Color(0.88f, 0.18f, 0.18f, 1.0f) : Color(0.10f, 0.10f, 0.13f, 0.0f);
-    Color bg_max   = m_hover_max   ? Color(0.25f, 0.25f, 0.32f, 1.0f) : Color(0.10f, 0.10f, 0.13f, 0.0f);
-    Color bg_min   = m_hover_min   ? Color(0.25f, 0.25f, 0.32f, 1.0f) : Color(0.10f, 0.10f, 0.13f, 0.0f);
+    // Fondos de estado hover para botones de control de ventana
+    if (m_hover_close) p_geometry.draw_rect(rect_close, m_title_bar_close_hover_color, true);
+    if (m_hover_max)   p_geometry.draw_rect(rect_max,   m_title_bar_btn_hover_color,   true);
+    if (m_hover_min)   p_geometry.draw_rect(rect_min,   m_title_bar_btn_hover_color,   true);
 
-    p_geometry.draw_rect(rect_close, bg_close, true);
-    p_geometry.draw_rect(rect_max, bg_max, true);
-    p_geometry.draw_rect(rect_min, bg_min, true);
-
-    Color icon_color(0.85f, 0.85f, 0.88f, 1.0f);
     float cy = BAR_HEIGHT * 0.5f;
 
-    float min_cx = rect_min.position.x + (BTN_WIDTH * 0.5f);
-    p_geometry.draw_line(Vector2(min_cx - 4.5f, cy), Vector2(min_cx + 4.5f, cy), icon_color, 1.2f);
-
-    float max_cx = rect_max.position.x + (BTN_WIDTH * 0.5f);
-    // Alterna entre glifo de maximizar y glifo de restaurar
-    if (current_mode != Mode::Maximized) {
-        p_geometry.draw_rect(Rect2(max_cx - 4.5f, cy - 4.5f, 9.0f, 9.0f), icon_color, false);
+    // Boton minimizar: usa icono personalizado o glifo vectorial por defecto
+    if (m_icon_minimize.is_valid() && m_icon_minimize->is_valid()) {
+        draw_button_texture(p_geometry, m_icon_minimize, rect_min, m_title_bar_icon_color);
     } else {
-        p_geometry.draw_rect(Rect2(max_cx - 2.5f, cy - 5.5f, 7.0f, 7.0f), icon_color, false);
-        p_geometry.draw_rect(Rect2(max_cx - 5.5f, cy - 2.5f, 7.0f, 7.0f), icon_color, false);
+        float min_cx = rect_min.position.x + (BTN_WIDTH * 0.5f);
+        p_geometry.draw_line(Vector2(min_cx - 4.5f, cy), Vector2(min_cx + 4.5f, cy), m_title_bar_icon_color, 1.2f);
     }
 
-    float close_cx = rect_close.position.x + (BTN_WIDTH * 0.5f);
-    p_geometry.draw_line(Vector2(close_cx - 4.0f, cy - 4.0f), Vector2(close_cx + 4.0f, cy + 4.0f), icon_color, 1.2f);
-    p_geometry.draw_line(Vector2(close_cx + 4.0f, cy - 4.0f), Vector2(close_cx - 4.0f, cy + 4.0f), icon_color, 1.2f);
+    // Boton maximizar / restaurar
+    const Ref<Texture>& max_tex = (current_mode == Mode::Maximized && m_icon_restore.is_valid()) ? m_icon_restore : m_icon_maximize;
+    if (max_tex.is_valid() && max_tex->is_valid()) {
+        draw_button_texture(p_geometry, max_tex, rect_max, m_title_bar_icon_color);
+    } else {
+        float max_cx = rect_max.position.x + (BTN_WIDTH * 0.5f);
+        if (current_mode != Mode::Maximized) {
+            p_geometry.draw_rect(Rect2(max_cx - 4.5f, cy - 4.5f, 9.0f, 9.0f), m_title_bar_icon_color, false);
+        } else {
+            p_geometry.draw_rect(Rect2(max_cx - 2.5f, cy - 5.5f, 7.0f, 7.0f), m_title_bar_icon_color, false);
+            p_geometry.draw_rect(Rect2(max_cx - 5.5f, cy - 2.5f, 7.0f, 7.0f), m_title_bar_icon_color, false);
+        }
+    }
+
+    // Boton cerrar
+    if (m_icon_close.is_valid() && m_icon_close->is_valid()) {
+        draw_button_texture(p_geometry, m_icon_close, rect_close, m_title_bar_icon_color);
+    } else {
+        float close_cx = rect_close.position.x + (BTN_WIDTH * 0.5f);
+        p_geometry.draw_line(Vector2(close_cx - 4.0f, cy - 4.0f), Vector2(close_cx + 4.0f, cy + 4.0f), m_title_bar_icon_color, 1.2f);
+        p_geometry.draw_line(Vector2(close_cx + 4.0f, cy - 4.0f), Vector2(close_cx - 4.0f, cy + 4.0f), m_title_bar_icon_color, 1.2f);
+    }
 }
 
 /*viewports y bucle de renderizado*/
@@ -887,7 +1032,9 @@ void Window::process_frame(double p_delta) {
     if (should_close() || is_minimized_native()) return;
 
     if (sync_framebuffer_and_viewports(fb_w, fb_h)) {
+        Input::set_processing_window(rendering_device.get_native_handle());
         render_frame_passes(m_frame_callback, p_delta, fb_w, fb_h);
+        Input::set_processing_window(nullptr);
         swap_buffers();
     }
 }
@@ -940,4 +1087,9 @@ void Window::_bind_methods() {
     ClassDB::add_property("vsync", &Window::set_vsync, &Window::is_vsync_enabled);
     ClassDB::add_property("content_scale_size", &Window::set_content_scale_size, &Window::get_content_scale_size);
     ClassDB::add_property("content_scale_factor", &Window::set_content_scale_factor, &Window::get_content_scale_factor);
+    ClassDB::add_property("title_alignment", &Window::set_title_alignment, &Window::get_title_alignment);
+    ClassDB::add_property("title_bar_color", &Window::set_title_bar_color, &Window::get_title_bar_color);
+    ClassDB::add_property("title_bar_text_color", &Window::set_title_bar_text_color, &Window::get_title_bar_text_color);
+    ClassDB::add_property("title_bar_font", &Window::set_title_bar_font, &Window::get_title_bar_font);
+    ClassDB::add_property("title_bar_style", &Window::set_title_bar_style, &Window::get_title_bar_style);
 }

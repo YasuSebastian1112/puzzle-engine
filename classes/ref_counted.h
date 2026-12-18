@@ -125,3 +125,5 @@ public:
     bool operator==(const T* p_ptr) const { return reference_ptr == p_ptr; }
     bool operator!=(const T* p_ptr) const { return reference_ptr != p_ptr; }
 };
+
+inline void RefCounted::_bind_methods() {}

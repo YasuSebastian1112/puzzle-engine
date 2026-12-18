@@ -15,6 +15,8 @@
 #include "core/viewport.h"
 #include "globals/rendering_global/text/rendering_text.h"
 #include "classes/resources/font_resource.h"
+#include "classes/resources/style_box.h"
+#include "classes/resources/texture.h"
 
 typedef struct GLFWcursor GLFWcursor;
 
@@ -55,6 +57,21 @@ public:
         ExclusiveFullscreen
     };
 
+    // Alineacion horizontal exclusiva para el texto del titulo
+    enum class TitleAlignment {
+        Left,
+        Center,
+        Right
+    };
+
+    // Modo de fondo para la barra de titulo personalizada
+    enum class TitleBarBackgroundMode {
+        Solid,
+        GradientVertical,
+        GradientHorizontal,
+        StyleBox
+    };
+
     using FrameCallback = std::function<void(double delta)>;
 
 private:
@@ -64,7 +81,25 @@ private:
     RenderingTexture m_title_bar_icon;
     Ref<FontResource> m_title_bar_font;
     bool m_icon_loaded = false;
+    bool m_show_icon = true;
     bool m_is_rendering = false;
+
+    /*personalizacion de barra de titulo*/
+    TitleAlignment m_title_alignment = TitleAlignment::Left;
+    TitleBarBackgroundMode m_title_bar_bg_mode = TitleBarBackgroundMode::Solid;
+    Color m_title_bar_bg_color = Color(0.10f, 0.10f, 0.13f, 1.0f);
+    Color m_title_bar_bg_color_end = Color(0.10f, 0.10f, 0.13f, 1.0f);
+    Color m_title_bar_border_color = Color(0.0f, 0.0f, 0.0f, 0.0f);
+    Color m_title_bar_text_color = Color(0.85f, 0.85f, 0.90f, 1.0f);
+    Color m_title_bar_icon_color = Color(0.85f, 0.85f, 0.88f, 1.0f);
+    Color m_title_bar_btn_hover_color = Color(0.25f, 0.25f, 0.32f, 1.0f);
+    Color m_title_bar_close_hover_color = Color(0.88f, 0.18f, 0.18f, 1.0f);
+
+    Ref<StyleBox> m_title_bar_style;
+    Ref<Texture> m_icon_close;
+    Ref<Texture> m_icon_maximize;
+    Ref<Texture> m_icon_restore;
+    Ref<Texture> m_icon_minimize;
 
     Viewport m_game_viewport;
     Viewport m_title_bar_viewport;
@@ -126,6 +161,7 @@ private:
     void disable_native_windows_snap(void* p_native_window_handle);
 
     void render_frame_passes(const FrameCallback& p_frame_callback, double p_delta, int p_fb_w, int p_fb_h);
+    void draw_button_texture(RenderingGeometry& p_geometry, const Ref<Texture>& p_tex, const Rect2& p_btn_rect, const Color& p_tint);
 
 public:
     /*ciclo de vida*/
@@ -158,6 +194,44 @@ public:
     bool set_icon(const String& p_filepath);
     bool set_icon_from_memory(const uint8_t* p_buffer, size_t p_size);
     void clear_icon();
+    void set_icon_visible(bool p_visible) { m_show_icon = p_visible; }
+    bool is_icon_visible() const { return m_show_icon; }
+
+    /*personalizacion de barra de titulo*/
+    void set_title_alignment(TitleAlignment p_alignment) { m_title_alignment = p_alignment; }
+    TitleAlignment get_title_alignment() const { return m_title_alignment; }
+
+    void set_title_bar_font(const Ref<FontResource>& p_font) { m_title_bar_font = p_font; }
+    const Ref<FontResource>& get_title_bar_font() const { return m_title_bar_font; }
+
+    void set_title_bar_text_color(const Color& p_color) { m_title_bar_text_color = p_color; }
+    Color get_title_bar_text_color() const { return m_title_bar_text_color; }
+
+    void set_title_bar_color(const Color& p_color);
+    Color get_title_bar_color() const { return m_title_bar_bg_color; }
+
+    void set_title_bar_gradient(const Color& p_start, const Color& p_end, bool p_vertical = true);
+    void set_title_bar_style(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_title_bar_style() const { return m_title_bar_style; }
+
+    void set_title_bar_border_color(const Color& p_color) { m_title_bar_border_color = p_color; }
+    Color get_title_bar_border_color() const { return m_title_bar_border_color; }
+
+    void set_title_bar_icon_color(const Color& p_color) { m_title_bar_icon_color = p_color; }
+    Color get_title_bar_icon_color() const { return m_title_bar_icon_color; }
+
+    void set_title_bar_button_hover_color(const Color& p_color) { m_title_bar_btn_hover_color = p_color; }
+    Color get_title_bar_button_hover_color() const { return m_title_bar_btn_hover_color; }
+
+    void set_title_bar_close_hover_color(const Color& p_color) { m_title_bar_close_hover_color = p_color; }
+    Color get_title_bar_close_hover_color() const { return m_title_bar_close_hover_color; }
+
+    void set_close_icon(const Ref<Texture>& p_tex)    { m_icon_close = p_tex; }
+    void set_maximize_icon(const Ref<Texture>& p_tex) { m_icon_maximize = p_tex; }
+    void set_restore_icon(const Ref<Texture>& p_tex)  { m_icon_restore = p_tex; }
+    void set_minimize_icon(const Ref<Texture>& p_tex) { m_icon_minimize = p_tex; }
+
+    void reset_title_bar_theme();
 
     /*modos de ventana*/
     void set_mode(Mode p_mode);
