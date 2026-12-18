@@ -14,25 +14,34 @@
 
 class OSWindows {
 public:
+    /*tipos*/
     using FramePumpCallback = std::function<void()>;
 
-    static void trim_memory();
+    /*ciclo de vida y temporizador*/
+    static void initialize();
+    static void cleanup();
     static void initialize_system_timer();
     static void restore_system_timer();
+    static void sleep_precise(uint32_t p_ms);
 
+    /*memoria*/
+    static void trim_memory();
+
+    /*hooks de ventana*/
     static void install_window_hooks(HWND p_hwnd, FramePumpCallback p_callback);
     static void remove_window_hooks(HWND p_hwnd);
     static void enable_borderless_snap(HWND p_hwnd);
 
-    static void initialize();
-    static void cleanup();
-    static void sleep_precise(uint32_t p_ms);
-
 private:
-    static LRESULT CALLBACK custom_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
+    /*estado interno*/
+    static constexpr UINT_PTR INITIAL_TRIM_TIMER_ID = 0x505A;
+    static constexpr UINT INITIAL_TRIM_DELAY_MS = 250;
+
+    static LRESULT CALLBACK custom_wndproc(HWND p_hwnd, UINT p_msg, WPARAM p_wparam, LPARAM p_lparam);
 
     static inline WNDPROC s_original_wndproc = nullptr;
     static inline FramePumpCallback s_frame_callback = nullptr;
+    static inline int s_timer_ref_count = 0;
     static inline bool s_initial_trim_done = false;
     static inline bool s_in_callback = false;
 };
