@@ -63,7 +63,12 @@ public:
     FileDialog();
     virtual ~FileDialog() override;
 
-    bool popup(const Size2i& p_size = Size2i(900, 560), const Point2i& p_pos = Point2i(180, 110));
+    // Abre el dialogo permitiendo indicar opcionalmente la carpeta inicial
+    bool popup(
+        const Size2i& p_size = Size2i(900, 560),
+        const Point2i& p_pos = Point2i(180, 110),
+        const String& p_initial_dir = ""
+    );
     void invalidate();
 
     /*propiedades y configuracion*/

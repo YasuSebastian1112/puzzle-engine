@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <sstream>
 #include <cctype>
+#include <cstdlib>
 
 namespace fs = std::filesystem;
 
@@ -89,11 +90,14 @@ String ProjectSettings::_unescape_value(const String& p_raw) {
 void ProjectSettings::load_defaults() {
     sections.clear();
 
+    // Metadatos generales de la aplicacion y autores
     set_setting("application", "name", "Puzzle Project");
+    set_setting("application", "author", "");
     set_setting("application", "version", "0.1.0");
     set_setting("application", "main_scene", "");
     set_setting("application", "icon", "");
 
+    // Parametros iniciales de ventana y escalado
     set_int("display", "window_width", 1280);
     set_int("display", "window_height", 720);
     set_bool("display", "window_resizable", true);
@@ -103,6 +107,7 @@ void ProjectSettings::load_defaults() {
     set_int("display", "stretch_aspect", 1);
     set_color("display", "clear_color", Color(0.08f, 0.08f, 0.10f, 1.0f));
 
+    // Opciones base de renderizado
     set_int("rendering", "target_fps", 60);
     set_setting("rendering", "default_texture_filter", "nearest");
 }
@@ -219,27 +224,100 @@ bool ProjectSettings::save_to_file(const String& p_path) {
 
 /*rutas del proyecto*/
 
+String ProjectSettings::get_system_data_root() {
+    // Resuelve el directorio base de datos de usuario del sistema operativo
+    std::error_code ec;
+#if defined(_WIN32)
+    if (const char* appdata = std::getenv("APPDATA"); appdata && appdata[0] != '\0') {
+        return (fs::path(appdata) / "PuzzleEngine").generic_string();
+    }
+    if (const char* profile = std::getenv("USERPROFILE"); profile && profile[0] != '\0') {
+        return (fs::path(profile) / "AppData" / "Roaming" / "PuzzleEngine").generic_string();
+    }
+#elif defined(__APPLE__)
+    if (const char* home = std::getenv("HOME"); home && home[0] != '\0') {
+        return (fs::path(home) / "Library" / "Application Support" / "PuzzleEngine").generic_string();
+    }
+#else
+    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && xdg[0] != '\0') {
+        return (fs::path(xdg) / "PuzzleEngine").generic_string();
+    }
+    if (const char* home = std::getenv("HOME"); home && home[0] != '\0') {
+        return (fs::path(home) / ".local" / "share" / "PuzzleEngine").generic_string();
+    }
+#endif
+    return (fs::current_path(ec) / "puzzle_data").generic_string();
+}
+
+String ProjectSettings::get_user_data_dir() const {
+    // Sanitiza el nombre del proyecto para aislar los datos persistentes (user://) por juego
+    String raw_name = get_project_name();
+    String safe_name;
+    safe_name.reserve(raw_name.size());
+    for (char c : raw_name) {
+        unsigned char uc = static_cast<unsigned char>(c);
+        if (std::isalnum(uc) || c == '_' || c == '-' || c == ' ') {
+            safe_name.push_back(c);
+        } else {
+            safe_name.push_back('_');
+        }
+    }
+    safe_name = trim_ws(safe_name);
+    if (safe_name.empty()) {
+        safe_name = "DefaultProject";
+    }
+
+    String dir = (fs::path(get_system_data_root()) / "app_userdata" / safe_name).generic_string();
+    FileAccess::make_dir_recursive(dir);
+    return dir;
+}
+
 String ProjectSettings::resolve_path(const String& p_path) const {
-    const String prefix = "res://";
-    if (p_path.rfind(prefix, 0) == 0) {
-        String rel = p_path.substr(prefix.size());
+    // Convierte rutas virtuales res:// y user:// a rutas fisicas en disco
+    const String res_prefix = "res://";
+    if (p_path.rfind(res_prefix, 0) == 0) {
+        String rel = p_path.substr(res_prefix.size());
         if (project_dir.empty()) return rel;
         return (fs::path(project_dir) / fs::path(rel)).generic_string();
     }
+
+    const String user_prefix = "user://";
+    if (p_path.rfind(user_prefix, 0) == 0) {
+        String rel = p_path.substr(user_prefix.size());
+        return (fs::path(get_user_data_dir()) / fs::path(rel)).generic_string();
+    }
+
     return p_path;
 }
 
 String ProjectSettings::localize_path(const String& p_path) const {
-    if (project_dir.empty() || p_path.empty()) return p_path;
-    if (p_path.rfind("res://", 0) == 0) return p_path;
+    // Convierte rutas fisicas dentro del proyecto o app_userdata a prefijo res:// o user://
+    if (p_path.empty()) return p_path;
+    if (p_path.rfind("res://", 0) == 0 || p_path.rfind("user://", 0) == 0) return p_path;
 
     std::error_code ec;
-    fs::path rel = fs::relative(fs::path(p_path), fs::path(project_dir), ec);
-    if (ec || rel.empty()) return p_path;
+    if (!project_dir.empty()) {
+        fs::path rel = fs::relative(fs::path(p_path), fs::path(project_dir), ec);
+        if (!ec && !rel.empty()) {
+            String rel_str = rel.generic_string();
+            if (rel_str.rfind("..", 0) != 0) {
+                return (rel_str == ".") ? "res://" : ("res://" + rel_str);
+            }
+        }
+    }
 
-    String rel_str = rel.generic_string();
-    if (rel_str.rfind("..", 0) == 0) return p_path;
-    return "res://" + rel_str;
+    String user_dir = get_user_data_dir();
+    if (!user_dir.empty()) {
+        fs::path rel = fs::relative(fs::path(p_path), fs::path(user_dir), ec);
+        if (!ec && !rel.empty()) {
+            String rel_str = rel.generic_string();
+            if (rel_str.rfind("..", 0) != 0) {
+                return (rel_str == ".") ? "user://" : ("user://" + rel_str);
+            }
+        }
+    }
+
+    return p_path;
 }
 
 /*acceso generico*/

@@ -7,10 +7,15 @@
 
 #include "editor/project_manager.h"
 #include "editor/editor_theme.h"
+#include "editor/project_builder.h"
+#include "editor/project_item.h"
+#include "editor/create_project_dialog.h"
+#include "core/project_settings.h"
 #include "classes/extra/file_dialog.h"
 #include "classes/interface/panel_container.h"
 #include "classes/interface/margin_container.h"
 #include "classes/interface/center_container.h"
+#include "classes/interface/scroll_container.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/texture_rect.h"
 #include "classes/interface/label.h"
@@ -22,6 +27,7 @@
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include "core/class_db.h"
 #include <algorithm>
+#include <cmath>
 
 /*ciclo de vida*/
 
@@ -62,7 +68,7 @@ ProjectManager::ProjectManager(const String& p_name) : Interface(p_name) {
     header_brand->set_custom_minimum_size(Vector2(190.0f, 34.0f));
     brand_hbox->add_child(header_brand);
 
-    // Pestanas conceptuales centradas en la barra superior
+    // Pestanas centradas en la barra superior
     nav_hbox = new HBoxContainer("PMNavHBox");
     nav_hbox->set_separation(10.0f);
     nav_hbox->set_alignment(BoxContainer::AlignmentMode::Center);
@@ -133,16 +139,23 @@ ProjectManager::ProjectManager(const String& p_name) : Interface(p_name) {
     sort_option->add_item("Ruta");
     toolbar_hbox->add_child(sort_option);
 
-    /*cuerpo central: lista conceptual + barra lateral derecha*/
+    /*cuerpo central: lista de proyectos + barra lateral derecha*/
 
     body_hbox = new HBoxContainer("PMBodyHBox");
     body_hbox->set_separation(12.0f);
     main_vbox->add_child(body_hbox);
 
-    // Area izquierda reservada para la lista de proyectos .pzl
     list_panel = new PanelContainer("ProjectListPanel");
-    list_panel->set_panel_style(EditorTheme::make_flat(EditorTheme::BG_DARKEST, EditorTheme::BORDER_MUTED, 1.0f, 16.0f));
+    list_panel->set_panel_style(EditorTheme::make_flat(EditorTheme::BG_DARKEST, EditorTheme::BORDER_MUTED, 1.0f, 12.0f));
     body_hbox->add_child(list_panel);
+
+    list_scroll = new ScrollContainer("ProjectListScroll");
+    list_scroll->set_horizontal_scroll_mode(ScrollContainer::ScrollMode::Disabled);
+    list_panel->add_child(list_scroll);
+
+    list_vbox = new VBoxContainer("ProjectListVBox");
+    list_vbox->set_separation(8.0f);
+    list_scroll->add_child(list_vbox);
 
     empty_center = new CenterContainer("EmptyListCenter");
     list_panel->add_child(empty_center);
@@ -168,7 +181,7 @@ ProjectManager::ProjectManager(const String& p_name) : Interface(p_name) {
     empty_subtitle->set_custom_minimum_size(Vector2(480.0f, 24.0f));
     empty_vbox->add_child(empty_subtitle);
 
-    // Barra lateral derecha de acciones conceptuales
+    // Barra lateral derecha de acciones sobre el proyecto seleccionado
     side_panel = new PanelContainer("SideActionsPanel");
     side_panel->set_panel_style(EditorTheme::make_flat(EditorTheme::BG_DARK, EditorTheme::BORDER_SUBTLE, 1.0f, 10.0f));
     body_hbox->add_child(side_panel);
@@ -231,7 +244,7 @@ ProjectManager::ProjectManager(const String& p_name) : Interface(p_name) {
     main_vbox->add_child(footer_hbox);
 
     footer_status = new Label("PMFooterStatus");
-    footer_status->set_text("Listo. Sin proyectos cargados en el espacio de trabajo.");
+    footer_status->set_text("Listo.");
     footer_status->set_font(FontResource::get_default_font(13));
     footer_status->set_font_color(EditorTheme::TEXT_SECONDARY);
     footer_hbox->add_child(footer_status);
@@ -259,36 +272,70 @@ ProjectManager::ProjectManager(const String& p_name) : Interface(p_name) {
     btn_import->set_on_pressed([this]() { _open_import_dialog(); });
     btn_scan->set_on_pressed([this]()   { _open_scan_dialog(); });
 
-    btn_edit->set_on_pressed([this]() {
-        _set_status("Accion conceptual: Editar proyecto seleccionado.", EditorTheme::ACCENT_LIGHT);
-    });
-    btn_run->set_on_pressed([this]() {
-        _set_status("Accion conceptual: Ejecutar proyecto seleccionado.", EditorTheme::DETAIL_GREEN);
-    });
-    btn_rename->set_on_pressed([this]() {
-        _set_status("Accion conceptual: Renombrar proyecto.", EditorTheme::TEXT_SECONDARY);
-    });
-    btn_duplicate->set_on_pressed([this]() {
-        _set_status("Accion conceptual: Duplicar proyecto.", EditorTheme::TEXT_SECONDARY);
-    });
-    btn_tags->set_on_pressed([this]() {
-        _set_status("Accion conceptual: Administrar etiquetas.", EditorTheme::DETAIL_YELLOW);
-    });
-    btn_remove->set_on_pressed([this]() {
-        _set_status("Accion conceptual: Eliminar proyecto de la lista.", EditorTheme::DETAIL_RED);
-    });
-    btn_remove_missing->set_on_pressed([this]() {
-        _set_status("Accion conceptual: Limpiar proyectos faltantes.", EditorTheme::DETAIL_YELLOW);
+    search_input->connect("text_changed", [this](const std::vector<Variant>&) {
+        _rebuild_project_list();
     });
 
+    sort_option->set_on_item_selected([this](int p_idx) {
+        if (p_idx == 1)      current_sort = ProjectRegistry::SortMode::Name;
+        else if (p_idx == 2) current_sort = ProjectRegistry::SortMode::Path;
+        else                 current_sort = ProjectRegistry::SortMode::LastEdited;
+        _rebuild_project_list();
+    });
+
+    btn_edit->set_on_pressed([this]() { _open_selected_project(); });
+
+    btn_run->set_on_pressed([this]() {
+        if (selected_project_path.empty()) return;
+        _set_status("Ejecucion directa pendiente del runtime del editor: " + selected_project_path, EditorTheme::DETAIL_GREEN);
+    });
+
+    btn_rename->set_on_pressed([this]() {
+        if (selected_project_path.empty()) return;
+        _set_status("Renombrado disponible proximamente en el dialogo de edicion.", EditorTheme::TEXT_SECONDARY);
+    });
+
+    btn_duplicate->set_on_pressed([this]() {
+        if (selected_project_path.empty()) return;
+        _set_status("Duplicacion disponible proximamente en el dialogo de destino.", EditorTheme::TEXT_SECONDARY);
+    });
+
+    btn_tags->set_on_pressed([this]() {
+        if (selected_project_path.empty()) return;
+        _set_status("Editor de etiquetas disponible proximamente.", EditorTheme::DETAIL_YELLOW);
+    });
+
+    btn_remove->set_on_pressed([this]() {
+        if (selected_project_path.empty()) return;
+        String err;
+        String target = selected_project_path;
+        if (ProjectBuilder::delete_project(target, false, err)) {
+            selected_project_path.clear();
+            _rebuild_project_list();
+            _set_status("Proyecto quitado de la lista (archivos conservados en disco).", EditorTheme::DETAIL_YELLOW);
+        } else {
+            _set_status("Error al quitar proyecto: " + err, EditorTheme::DETAIL_RED);
+        }
+    });
+
+    btn_remove_missing->set_on_pressed([this]() {
+        size_t removed = ProjectRegistry::get().remove_missing();
+        _rebuild_project_list();
+        if (removed > 0) {
+            _set_status("Se eliminaron " + std::to_string(removed) + " proyecto(s) faltante(s).", EditorTheme::DETAIL_YELLOW);
+        } else {
+            _set_status("No se encontraron proyectos faltantes.", EditorTheme::TEXT_SECONDARY);
+        }
+    });
+
+    // Carga el registro persistente de proyectos y construye la lista inicial
+    ProjectRegistry::get().load();
     _update_responsive_layout();
+    _rebuild_project_list();
 }
 
 ProjectManager::~ProjectManager() {
-    if (active_dialog) {
-        RenderingGlobal::get().destroy_window(active_dialog);
-        active_dialog.reset();
-    }
+    _close_secondary_dialogs();
 }
 
 /*layout adaptable*/
@@ -314,9 +361,9 @@ void ProjectManager::_update_responsive_layout() {
     constexpr float V_SEPS    = 36.0f;
     constexpr float SIDE_W    = 220.0f;
 
-    float content_w = std::max(640.0f, sz.x - MARGIN_X);
-    float content_h = std::max(360.0f, sz.y - MARGIN_Y);
-    float body_h    = std::max(220.0f, content_h - HEADER_H - TOOLBAR_H - FOOTER_H - V_SEPS);
+    float content_w = std::floor(std::max(640.0f, sz.x - MARGIN_X));
+    float content_h = std::floor(std::max(360.0f, sz.y - MARGIN_Y));
+    float body_h    = std::floor(std::max(220.0f, content_h - HEADER_H - TOOLBAR_H - FOOTER_H - V_SEPS));
 
     root_margin->set_size(sz);
     main_vbox->set_size(Vector2(content_w, content_h));
@@ -326,7 +373,7 @@ void ProjectManager::_update_responsive_layout() {
     header_hbox->set_size(Vector2(content_w, HEADER_H));
     float brand_w = 240.0f;
     float settings_w = 142.0f;
-    float nav_w = std::max(270.0f, content_w - brand_w - settings_w - 32.0f);
+    float nav_w = std::floor(std::max(270.0f, content_w - brand_w - settings_w - 32.0f));
     brand_hbox->set_custom_minimum_size(Vector2(brand_w, 36.0f));
     brand_hbox->set_size(Vector2(brand_w, 36.0f));
     nav_hbox->set_custom_minimum_size(Vector2(nav_w, 36.0f));
@@ -336,19 +383,32 @@ void ProjectManager::_update_responsive_layout() {
     toolbar_hbox->set_custom_minimum_size(Vector2(content_w, TOOLBAR_H));
     toolbar_hbox->set_size(Vector2(content_w, TOOLBAR_H));
     float fixed_toolbar_w = 98.0f + 102.0f + 102.0f + 68.0f + 210.0f + (8.0f * 5.0f);
-    float search_w = std::max(160.0f, content_w - fixed_toolbar_w);
+    float search_w = std::floor(std::max(160.0f, content_w - fixed_toolbar_w));
     search_input->set_custom_minimum_size(Vector2(search_w, 34.0f));
     search_input->set_size(Vector2(search_w, 34.0f));
 
     // Cuerpo central: lista expansiva a la izquierda y barra lateral fija a la derecha
     body_hbox->set_custom_minimum_size(Vector2(content_w, body_h));
     body_hbox->set_size(Vector2(content_w, body_h));
-    float list_w = std::max(360.0f, content_w - SIDE_W - 12.0f);
+    float list_w = std::floor(std::max(360.0f, content_w - SIDE_W - 12.0f));
     list_panel->set_custom_minimum_size(Vector2(list_w, body_h));
     list_panel->set_size(Vector2(list_w, body_h));
-    Vector2 empty_sz(std::max(200.0f, list_w - 32.0f), std::max(120.0f, body_h - 32.0f));
-    empty_center->set_custom_minimum_size(empty_sz);
-    empty_center->set_size(empty_sz);
+
+    Vector2 inner_list_sz(std::max(200.0f, list_w - 24.0f), std::max(120.0f, body_h - 24.0f));
+    list_scroll->set_custom_minimum_size(inner_list_sz);
+    list_scroll->set_size(inner_list_sz);
+    empty_center->set_custom_minimum_size(inner_list_sz);
+    empty_center->set_size(inner_list_sz);
+
+    // Reajusta el ancho de todas las tarjetas visibles al nuevo ancho del panel
+    float card_w = std::floor(std::max(260.0f, inner_list_sz.x - 12.0f));
+    for (ProjectItem* item : project_items) {
+        if (item) {
+            item->set_custom_minimum_size(Vector2(card_w, 76.0f));
+            item->set_size(Vector2(card_w, 76.0f));
+        }
+    }
+
     side_panel->set_custom_minimum_size(Vector2(SIDE_W, body_h));
     side_panel->set_size(Vector2(SIDE_W, body_h));
 
@@ -356,7 +416,7 @@ void ProjectManager::_update_responsive_layout() {
     footer_hbox->set_custom_minimum_size(Vector2(content_w, FOOTER_H));
     footer_hbox->set_size(Vector2(content_w, FOOTER_H));
     float version_w = 220.0f;
-    float status_w  = std::max(200.0f, content_w - version_w - 12.0f);
+    float status_w  = std::floor(std::max(200.0f, content_w - version_w - 12.0f));
     footer_status->set_custom_minimum_size(Vector2(status_w, 22.0f));
     footer_status->set_size(Vector2(status_w, 22.0f));
     footer_version->set_custom_minimum_size(Vector2(version_w, 22.0f));
@@ -365,71 +425,205 @@ void ProjectManager::_update_responsive_layout() {
     queue_redraw();
 }
 
-/*dialogos de exploracion*/
+/*gestion de lista y seleccion*/
 
-void ProjectManager::_open_create_dialog() {
-    if (active_dialog) {
-        RenderingGlobal::get().destroy_window(active_dialog);
-        active_dialog.reset();
+void ProjectManager::_clear_project_items() {
+    project_items.clear();
+    if (!list_vbox) return;
+
+    while (list_vbox->get_child_count() > 0) {
+        Node* child = list_vbox->get_child(list_vbox->get_child_count() - 1);
+        list_vbox->remove_child(child);
+        delete child;
+    }
+}
+
+void ProjectManager::_rebuild_project_list() {
+    _clear_project_items();
+
+    String filter_text = search_input ? search_input->get_text() : "";
+    std::vector<ProjectRecord> results = ProjectRegistry::get().query(filter_text, current_sort);
+
+    bool is_empty = results.empty();
+    empty_center->set_visible(is_empty);
+    list_scroll->set_visible(!is_empty);
+
+    if (is_empty) {
+        if (!filter_text.empty()) {
+            empty_title->set_text("Sin coincidencias para \"" + filter_text + "\"");
+            empty_subtitle->set_text("Prueba con otro termino o limpia el filtro de busqueda.");
+        } else {
+            empty_title->set_text("No hay proyectos disponibles");
+            empty_subtitle->set_text("Usa Crear, Importar o Escanear para agregar proyectos (.pzl).");
+        }
+        selected_project_path.clear();
+        _update_action_buttons();
+        return;
     }
 
-    active_dialog = std::make_shared<FileDialog>();
-    active_dialog->set_access(FileDialog::Access::Filesystem);
-    active_dialog->set_file_mode(FileDialog::FileMode::OpenDir);
-    active_dialog->set_on_dir_selected([this](const String& p_dir) {
-        _set_status("Carpeta seleccionada para nuevo proyecto: " + p_dir, EditorTheme::DETAIL_GREEN);
+    float card_w = std::floor(std::max(260.0f, list_scroll->get_size().x - 12.0f));
+    bool selection_still_visible = false;
+
+    for (const auto& rec : results) {
+        ProjectItem* item = new ProjectItem("ProjectItem_" + rec.name);
+        item->set_record(rec);
+        item->set_custom_minimum_size(Vector2(card_w, 76.0f));
+        item->set_size(Vector2(card_w, 76.0f));
+
+        if (rec.path == selected_project_path) {
+            item->set_selected(true);
+            selection_still_visible = true;
+        }
+
+        item->set_on_selected([this](const String& p_path) {
+            _select_project(p_path);
+        });
+        item->set_on_activated([this](const String& p_path) {
+            _select_project(p_path);
+            _open_selected_project();
+        });
+        item->set_on_favorite_toggled([this](const String& p_path, bool p_fav) {
+            ProjectRegistry::get().set_favorite(p_path, p_fav);
+            _rebuild_project_list();
+        });
+
+        list_vbox->add_child(item);
+        project_items.push_back(item);
+    }
+
+    if (!selection_still_visible) {
+        selected_project_path.clear();
+    }
+
+    _update_action_buttons();
+    queue_redraw();
+}
+
+void ProjectManager::_select_project(const String& p_pzl_path) {
+    selected_project_path = p_pzl_path;
+    for (ProjectItem* item : project_items) {
+        if (item) {
+            item->set_selected(item->get_project_path() == selected_project_path);
+        }
+    }
+    _update_action_buttons();
+
+    if (const ProjectRecord* rec = ProjectRegistry::get().find_project(selected_project_path)) {
+        _set_status("Seleccionado: " + rec->name + " (" + rec->dir + ")", EditorTheme::TEXT_SECONDARY);
+    }
+}
+
+void ProjectManager::_update_action_buttons() {
+    const ProjectRecord* rec = selected_project_path.empty()
+        ? nullptr
+        : ProjectRegistry::get().find_project(selected_project_path);
+
+    bool has_sel = (rec != nullptr);
+    bool valid_on_disk = (rec != nullptr && !rec->missing);
+
+    btn_edit->set_disabled(!valid_on_disk);
+    btn_run->set_disabled(!valid_on_disk);
+    btn_rename->set_disabled(!valid_on_disk);
+    btn_duplicate->set_disabled(!valid_on_disk);
+    btn_tags->set_disabled(!has_sel);
+    btn_remove->set_disabled(!has_sel);
+}
+
+void ProjectManager::_open_selected_project() {
+    if (selected_project_path.empty()) return;
+
+    ProjectSettings& settings = ProjectSettings::get();
+    if (!settings.load_from_file(selected_project_path)) {
+        _set_status("No se pudo abrir el proyecto: " + settings.get_last_error(), EditorTheme::DETAIL_RED);
+        return;
+    }
+
+    ProjectRegistry::get().touch_project(selected_project_path);
+    _set_status("Proyecto cargado en ProjectSettings (editor principal pendiente): " + settings.get_project_name(), EditorTheme::ACCENT_LIGHT);
+    emit_signal("project_opened");
+}
+
+/*dialogos de exploracion y creacion*/
+
+void ProjectManager::_close_secondary_dialogs() {
+    if (active_file_dialog) {
+        RenderingGlobal::get().destroy_window(active_file_dialog);
+        active_file_dialog.reset();
+    }
+    if (active_create_dialog) {
+        RenderingGlobal::get().destroy_window(active_create_dialog);
+        active_create_dialog.reset();
+    }
+}
+
+void ProjectManager::_open_create_dialog() {
+    _close_secondary_dialogs();
+
+    active_create_dialog = std::make_shared<CreateProjectDialog>();
+    active_create_dialog->set_on_project_created([this](const String& p_pzl_path) {
+        selected_project_path = p_pzl_path;
+        _rebuild_project_list();
+        _set_status("Proyecto creado correctamente: " + p_pzl_path, EditorTheme::DETAIL_GREEN);
     });
-    active_dialog->set_on_canceled([this]() {
+    active_create_dialog->set_on_canceled([this]() {
         _set_status("Creacion de proyecto cancelada.", EditorTheme::TEXT_SECONDARY);
     });
-    if (active_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
-        active_dialog->set_title("Seleccionar carpeta para nuevo proyecto");
-        RenderingGlobal::get().register_window(active_dialog);
+
+    if (active_create_dialog->popup(Size2i(620, 340), Point2i(260, 200))) {
+        RenderingGlobal::get().register_window(active_create_dialog);
     }
 }
 
 void ProjectManager::_open_import_dialog() {
-    if (active_dialog) {
-        RenderingGlobal::get().destroy_window(active_dialog);
-        active_dialog.reset();
-    }
+    _close_secondary_dialogs();
 
-    active_dialog = std::make_shared<FileDialog>();
-    active_dialog->set_access(FileDialog::Access::Filesystem);
-    active_dialog->set_file_mode(FileDialog::FileMode::OpenFile);
-    active_dialog->clear_filters();
-    active_dialog->add_filter("*.pzl", "Puzzle Project (*.pzl)");
-    active_dialog->add_filter("*.*", "All Files (*.*)");
-    active_dialog->set_on_file_selected([this](const String& p_file) {
-        _set_status("Proyecto seleccionado para importar: " + p_file, EditorTheme::ACCENT_LIGHT);
+    active_file_dialog = std::make_shared<FileDialog>();
+    active_file_dialog->set_access(FileDialog::Access::Filesystem);
+    active_file_dialog->set_file_mode(FileDialog::FileMode::OpenFile);
+    active_file_dialog->clear_filters();
+    active_file_dialog->add_filter("*.pzl", "Puzzle Project (*.pzl)");
+    active_file_dialog->add_filter("*.*", "All Files (*.*)");
+    active_file_dialog->set_on_file_selected([this](const String& p_file) {
+        if (ProjectRegistry::get().register_project(p_file)) {
+            selected_project_path = p_file;
+            _rebuild_project_list();
+            _set_status("Proyecto importado: " + p_file, EditorTheme::ACCENT_LIGHT);
+        } else {
+            _set_status("No se pudo importar el archivo seleccionado.", EditorTheme::DETAIL_RED);
+        }
     });
-    active_dialog->set_on_canceled([this]() {
+    active_file_dialog->set_on_canceled([this]() {
         _set_status("Importacion cancelada.", EditorTheme::TEXT_SECONDARY);
     });
-    if (active_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
-        active_dialog->set_title("Importar proyecto (.pzl)");
-        RenderingGlobal::get().register_window(active_dialog);
+
+    if (active_file_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
+        active_file_dialog->set_title("Importar proyecto (.pzl)");
+        RenderingGlobal::get().register_window(active_file_dialog);
     }
 }
 
 void ProjectManager::_open_scan_dialog() {
-    if (active_dialog) {
-        RenderingGlobal::get().destroy_window(active_dialog);
-        active_dialog.reset();
-    }
+    _close_secondary_dialogs();
 
-    active_dialog = std::make_shared<FileDialog>();
-    active_dialog->set_access(FileDialog::Access::Filesystem);
-    active_dialog->set_file_mode(FileDialog::FileMode::OpenDir);
-    active_dialog->set_on_dir_selected([this](const String& p_dir) {
-        _set_status("Carpeta seleccionada para escanear: " + p_dir, EditorTheme::DETAIL_YELLOW);
+    active_file_dialog = std::make_shared<FileDialog>();
+    active_file_dialog->set_access(FileDialog::Access::Filesystem);
+    active_file_dialog->set_file_mode(FileDialog::FileMode::OpenDir);
+    active_file_dialog->set_on_dir_selected([this](const String& p_dir) {
+        size_t found = ProjectRegistry::get().scan_directory(p_dir);
+        _rebuild_project_list();
+        if (found > 0) {
+            _set_status("Escaneo completado: " + std::to_string(found) + " proyecto(s) agregado(s).", EditorTheme::DETAIL_GREEN);
+        } else {
+            _set_status("Escaneo completado: no se encontraron proyectos nuevos en " + p_dir, EditorTheme::DETAIL_YELLOW);
+        }
     });
-    active_dialog->set_on_canceled([this]() {
+    active_file_dialog->set_on_canceled([this]() {
         _set_status("Escaneo cancelado.", EditorTheme::TEXT_SECONDARY);
     });
-    if (active_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
-        active_dialog->set_title("Escanear carpeta en busca de proyectos");
-        RenderingGlobal::get().register_window(active_dialog);
+
+    if (active_file_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
+        active_file_dialog->set_title("Escanear carpeta en busca de proyectos");
+        RenderingGlobal::get().register_window(active_file_dialog);
     }
 }
 
@@ -468,9 +662,12 @@ void ProjectManager::_process(float p_delta) {
     Interface::_process(p_delta);
     _update_responsive_layout();
 
-    // Libera la referencia local cuando el dialogo secundario haya sido cerrado
-    if (active_dialog && active_dialog->should_close()) {
-        active_dialog.reset();
+    // Libera referencias locales cuando los dialogos secundarios hayan sido cerrados
+    if (active_file_dialog && active_file_dialog->should_close()) {
+        active_file_dialog.reset();
+    }
+    if (active_create_dialog && active_create_dialog->should_close()) {
+        active_create_dialog.reset();
     }
 }
 

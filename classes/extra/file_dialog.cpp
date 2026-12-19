@@ -60,7 +60,7 @@ FileDialog::~FileDialog() {
     ui_root = nullptr;
 }
 
-bool FileDialog::popup(const Size2i& p_size, const Point2i& p_pos) {
+bool FileDialog::popup(const Size2i& p_size, const Point2i& p_pos, const String& p_initial_dir) {
     if (!ui_built) {
         if (!initialize("FileDialog", p_size, p_pos, Window::Type::Editor)) {
             return false;
@@ -97,7 +97,17 @@ bool FileDialog::popup(const Size2i& p_size, const Point2i& p_pos) {
 
     _update_mode_labels();
 
-    String start_dir = current_dir.empty() ? _get_effective_root() : current_dir;
+    // Prioriza la carpeta inicial explicita si existe y respeta el ambito permitido
+    String start_dir;
+    if (!p_initial_dir.empty()) {
+        String resolved = _resolve_input_path(p_initial_dir);
+        if (FileAccess::dir_exists(resolved) && _is_path_within_root(resolved)) {
+            start_dir = resolved;
+        }
+    }
+    if (start_dir.empty()) {
+        start_dir = current_dir.empty() ? _get_effective_root() : current_dir;
+    }
     if (start_dir.empty()) {
         std::error_code ec;
         start_dir = fs::current_path(ec).generic_string();
@@ -472,18 +482,22 @@ bool FileDialog::_update_responsive_layout() {
     lbl_dir_files->set_position(Vector2(0.0f, 1.0f));
     lbl_dir_files->set_size(Vector2(std::floor(std::max(80.0f, right_w - view_btns_w - 8.0f)), 26.0f));
 
+    // Acota el panel y el ScrollContainer para que los items nunca invadan la barra inferior
     float entries_h = std::floor(std::max(100.0f, body_h - 28.0f - 6.0f));
     entries_panel->set_custom_minimum_size(Vector2(MIN_RIGHT_W, entries_h));
     entries_panel->set_size(Vector2(right_w, entries_h));
-    entries_scroll->set_size(Vector2(std::max(100.0f, right_w - 12.0f), std::max(80.0f, entries_h - 12.0f)));
 
-    // Ajusta dinamicamente las columnas del Grid o el ancho de las filas en modo List
+    Vector2 scroll_sz(std::max(100.0f, right_w - 12.0f), std::max(80.0f, entries_h - 12.0f));
+    entries_scroll->set_custom_minimum_size(scroll_sz);
+    entries_scroll->set_size(scroll_sz);
+
+    // Ajusta dinamicamente las columnas del Grid (132px celda + 8px separacion) o el ancho de las filas en modo List
     if (entries_container) {
         if (GridContainer* grid = Object::cast_to<GridContainer>(entries_container)) {
-            int cols = std::max(2, static_cast<int>((right_w - 24.0f) / 132.0f));
+            int cols = std::max(2, static_cast<int>((scroll_sz.x - 12.0f) / 140.0f));
             grid->set_columns(cols);
         } else if (display_mode == DisplayMode::List) {
-            float row_w = std::floor(std::max(220.0f, right_w - 28.0f));
+            float row_w = std::floor(std::max(220.0f, scroll_sz.x - 16.0f));
             for (size_t i = 0; i < entries_container->get_child_count(); ++i) {
                 if (Interface* item_ui = Object::cast_to<Interface>(entries_container->get_child(i))) {
                     item_ui->set_custom_minimum_size(Vector2(row_w, 28.0f));
@@ -627,22 +641,15 @@ String FileDialog::_get_effective_root() const {
     }
 
     if (access_mode == Access::UserData) {
-        std::error_code ec;
-        return (fs::current_path(ec) / "user_data").generic_string();
+        return ProjectSettings::get().get_user_data_dir();
     }
 
     return "";
 }
 
 String FileDialog::_resolve_input_path(const String& p_raw) const {
-    if (p_raw.rfind("res://", 0) == 0) {
-        String rel = p_raw.substr(6);
-        String res_root = ProjectSettings::get().get_project_dir();
-        if (res_root.empty()) {
-            std::error_code ec;
-            res_root = fs::current_path(ec).generic_string();
-        }
-        return (fs::path(res_root) / fs::path(rel)).generic_string();
+    if (p_raw.rfind("res://", 0) == 0 || p_raw.rfind("user://", 0) == 0) {
+        return ProjectSettings::get().resolve_path(p_raw);
     }
     return p_raw;
 }
@@ -760,11 +767,11 @@ void FileDialog::_rebuild_entry_widgets() {
     if (!entries_scroll) return;
     _clear_children(entries_scroll);
 
-    float panel_w = entries_panel ? std::max(280.0f, entries_panel->get_size().x) : 680.0f;
+    float scroll_w = std::max(280.0f, entries_scroll->get_size().x);
 
     if (display_mode == DisplayMode::Thumbnails) {
         GridContainer* grid = new GridContainer("EntriesGrid");
-        int cols = std::max(2, static_cast<int>((panel_w - 24.0f) / 132.0f));
+        int cols = std::max(2, static_cast<int>((scroll_w - 12.0f) / 140.0f));
         grid->set_columns(cols);
         grid->set_h_separation(8.0f);
         grid->set_v_separation(8.0f);
@@ -776,15 +783,20 @@ void FileDialog::_rebuild_entry_widgets() {
     }
     entries_scroll->add_child(entries_container);
 
-    float list_row_w = std::floor(std::max(220.0f, panel_w - 28.0f));
+    float list_row_w = std::floor(std::max(220.0f, scroll_w - 16.0f));
 
     for (const auto& entry : entries) {
         Button* btn = new Button("Entry_" + entry.name);
         String prefix = entry.is_dir ? "[DIR] " : "[FILE] ";
 
         if (display_mode == DisplayMode::Thumbnails) {
-            btn->set_text(prefix + entry.name);
-            btn->set_custom_minimum_size(Vector2(124.0f, 64.0f));
+            // Trunca nombres largos para que ningun boton desborde el ancho fijo de la celda
+            String display_name = entry.name;
+            if (display_name.size() > 14) {
+                display_name = display_name.substr(0, 11) + "...";
+            }
+            btn->set_text(prefix + display_name);
+            btn->set_custom_minimum_size(Vector2(132.0f, 56.0f));
         } else {
             btn->set_text(prefix + entry.name);
             btn->set_custom_minimum_size(Vector2(list_row_w, 28.0f));

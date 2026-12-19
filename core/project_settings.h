@@ -33,6 +33,9 @@ public:
     const String& get_project_dir() const { return project_dir; }
     const String& get_last_error() const { return last_error; }
 
+    static String get_system_data_root();
+    String get_user_data_dir() const;
+
     String resolve_path(const String& p_path) const;
     String localize_path(const String& p_path) const;
 
@@ -53,6 +56,7 @@ public:
 
     /*accesores de proyecto*/
     String get_project_name() const { return get_string("application", "name", "Puzzle Project"); }
+    String get_project_author() const { return get_string("application", "author", ""); }
     String get_main_scene() const { return get_string("application", "main_scene", ""); }
     Size2i get_window_size() const {
         return Size2i(
