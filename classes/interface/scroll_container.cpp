@@ -17,6 +17,12 @@ ScrollContainer::ScrollContainer(const String& p_name) : Container(p_name) {
     set_size(Vector2(240.0f, 240.0f));
 }
 
+Vector2 ScrollContainer::get_minimum_size() const {
+    // Evita que el contenedor crezca al tamano minimo de su contenido desplazable
+    Vector2 min_sz = get_custom_minimum_size();
+    return Vector2(std::max(min_sz.x, 24.0f), std::max(min_sz.y, 24.0f));
+}
+
 /*propiedades*/
 
 void ScrollContainer::set_scroll_horizontal(float p_val) {
@@ -63,7 +69,7 @@ void ScrollContainer::_sort_children() {
     Rect2 rect = get_global_rect();
     content_size = Vector2::ZERO;
 
-    // Calcula el tamano del primer hijo visible y ajusta los limites de desplazamiento
+    // Selecciona el primer hijo visible como lienzo desplazable
     Interface* content = nullptr;
     for (size_t i = 0; i < get_child_count(); ++i) {
         Interface* child_ui = Object::cast_to<Interface>(get_child(i));
@@ -82,16 +88,23 @@ void ScrollContainer::_sort_children() {
     }
 
     Vector2 min_sz = content->get_minimum_size();
-    float target_w = (horizontal_scroll_mode == ScrollMode::Disabled) ? rect.size.x : std::max(rect.size.x, min_sz.x);
-    float target_h = (vertical_scroll_mode == ScrollMode::Disabled)   ? rect.size.y : std::max(rect.size.y, min_sz.y);
+    float target_h = (vertical_scroll_mode == ScrollMode::Disabled) ? rect.size.y : std::max(rect.size.y, min_sz.y);
+
+    // Reserva espacio lateral para la barra vertical cuando el contenido excede la altura visible
+    bool show_v = (vertical_scroll_mode == ScrollMode::ShowAlways) ||
+                  (vertical_scroll_mode == ScrollMode::Auto && target_h > rect.size.y);
+    float avail_w = show_v ? std::max(0.0f, rect.size.x - scrollbar_width - 2.0f) : rect.size.x;
+    float target_w = (horizontal_scroll_mode == ScrollMode::Disabled) ? avail_w : std::max(avail_w, min_sz.x);
 
     content_size = Vector2(target_w, target_h);
-    max_scroll_x = std::max(0.0f, content_size.x - rect.size.x);
+    max_scroll_x = std::max(0.0f, content_size.x - avail_w);
     max_scroll_y = std::max(0.0f, content_size.y - rect.size.y);
 
     scroll_horizontal = std::clamp(scroll_horizontal, 0.0f, max_scroll_x);
     scroll_vertical   = std::clamp(scroll_vertical,   0.0f, max_scroll_y);
 
+    // Ancla el contenido en la esquina superior izquierda para evitar centrados inesperados
+    content->set_anchors_preset(LayoutPreset::TopLeft);
     content->set_size(content_size);
     content->set_position(Vector2(-scroll_horizontal, -scroll_vertical));
 }
@@ -155,8 +168,18 @@ void ScrollContainer::_draw_scrollbars(RenderingGeometry* p_geometry, const Rect
     }
 }
 
-void ScrollContainer::propagate_draw(RenderingGeometry* p_geometry) {
+void ScrollContainer::_propagate_draw_internal(
+    RenderingGeometry* p_geometry,
+    std::vector<Interface*>& r_overlays,
+    bool p_bypass_top_level
+) {
     if (!is_visible() || !p_geometry) return;
+
+    // Difiere el dibujo si el contenedor opera como nodo top_level
+    if (is_top_level() && !p_bypass_top_level) {
+        r_overlays.push_back(this);
+        return;
+    }
 
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
@@ -164,13 +187,17 @@ void ScrollContainer::propagate_draw(RenderingGeometry* p_geometry) {
     _draw(p_geometry);
     emit_signal("draw");
 
+    if (has_overlay()) {
+        r_overlays.push_back(this);
+    }
+
     // Activa el recorte por hardware antes de dibujar la subjerarquia desplazada
     p_geometry->push_clip_rect(rect);
 
     for (size_t i = 0; i < get_child_count(); ++i) {
         Interface* child_ui = Object::cast_to<Interface>(get_child(i));
         if (child_ui) {
-            child_ui->propagate_draw(p_geometry);
+            _propagate_child_draw(child_ui, p_geometry, r_overlays, false);
         }
     }
 

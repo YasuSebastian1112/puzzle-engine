@@ -51,7 +51,7 @@ bool CreateProjectDialog::popup(const Size2i& p_size, const Point2i& p_pos) {
 
         set_min_size(Size2i(520, 350));
         set_content_scale_size(p_size);
-        set_content_scale_mode(Viewport::StretchMode::CanvasItems);
+        set_content_scale_mode(Viewport::StretchMode::Disabled);
         set_content_scale_aspect(Viewport::StretchAspect::Expand);
 
         // Aplica el estilo visual del editor a la barra de titulo

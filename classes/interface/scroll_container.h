@@ -27,8 +27,9 @@ public:
     ScrollContainer(const String& p_name = "ScrollContainer");
     virtual ~ScrollContainer() override = default;
 
+    virtual Vector2 get_minimum_size() const override;
     virtual void _process(float p_delta) override;
-    virtual void propagate_draw(RenderingGeometry* p_geometry) override;
+    virtual bool clips_children() const override { return true; }
 
     /*propiedades*/
     void set_scroll_horizontal(float p_val);
@@ -47,7 +48,13 @@ public:
     float get_scroll_speed() const { return scroll_speed; }
 
 protected:
+    /*layout y recorte*/
     virtual void _sort_children() override;
+    virtual void _propagate_draw_internal(
+        RenderingGeometry* p_geometry,
+        std::vector<Interface*>& r_overlays,
+        bool p_bypass_top_level
+    ) override;
 
 private:
     /*estado interno*/

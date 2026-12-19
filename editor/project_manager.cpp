@@ -319,6 +319,13 @@ ProjectManager::~ProjectManager() {
     _close_secondary_dialogs();
 }
 
+void ProjectManager::refresh_projects() {
+    // Recarga el registro desde disco y reconstruye la lista al volver desde el editor
+    ProjectRegistry::get().load();
+    _rebuild_project_list();
+    _set_status("Lista de proyectos actualizada.", EditorTheme::TEXT_SECONDARY);
+}
+
 /*layout adaptable*/
 
 void ProjectManager::_update_responsive_layout() {
@@ -519,9 +526,15 @@ void ProjectManager::_open_selected_project() {
         return;
     }
 
+    // Cierra ventanas secundarias activas antes de ceder el control a EditorWorkspace
+    _close_secondary_dialogs();
     ProjectRegistry::get().touch_project(selected_project_path);
-    _set_status("Proyecto cargado en ProjectSettings (editor principal pendiente): " + settings.get_project_name(), EditorTheme::ACCENT_LIGHT);
+    _set_status("Abriendo editor: " + settings.get_project_name(), EditorTheme::ACCENT_LIGHT);
+
     emit_signal("project_opened");
+    if (on_project_opened_cb) {
+        on_project_opened_cb(selected_project_path);
+    }
 }
 
 /*dialogos de exploracion, creacion y confirmacion*/
@@ -555,6 +568,10 @@ void ProjectManager::_open_create_dialog() {
     });
 
     if (active_create_dialog->popup(Size2i(620, 400), Point2i(260, 200))) {
+        active_create_dialog->set_title_bar_gradient(EditorTheme::SURFACE_HOVER, EditorTheme::BG_DARKEST, true);
+        active_create_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
+        active_create_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
+        active_create_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_ACTIVE);
         RenderingGlobal::get().register_window(active_create_dialog);
     }
 }
@@ -582,12 +599,12 @@ void ProjectManager::_open_import_dialog() {
     });
 
     if (active_file_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
-        // Aplica el estilo de barra de titulo del editor directamente a la ventana creada
+        // Aplica el degradado de barra de titulo del editor directamente a la ventana creada
         active_file_dialog->set_title("Importar proyecto (.pzl)");
-        active_file_dialog->set_title_bar_gradient(EditorTheme::SURFACE, EditorTheme::BG_DARKEST, true);
+        active_file_dialog->set_title_bar_gradient(EditorTheme::SURFACE_HOVER, EditorTheme::BG_DARKEST, true);
         active_file_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
         active_file_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
-        active_file_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_HOVER);
+        active_file_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_ACTIVE);
         RenderingGlobal::get().register_window(active_file_dialog);
     }
 }
@@ -612,12 +629,12 @@ void ProjectManager::_open_scan_dialog() {
     });
 
     if (active_file_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
-        // Aplica el estilo de barra de titulo del editor directamente a la ventana creada
+        // Aplica el degradado de barra de titulo del editor directamente a la ventana creada
         active_file_dialog->set_title("Escanear carpeta en busca de proyectos");
-        active_file_dialog->set_title_bar_gradient(EditorTheme::SURFACE, EditorTheme::BG_DARKEST, true);
+        active_file_dialog->set_title_bar_gradient(EditorTheme::SURFACE_HOVER, EditorTheme::BG_DARKEST, true);
         active_file_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
         active_file_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
-        active_file_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_HOVER);
+        active_file_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_ACTIVE);
         RenderingGlobal::get().register_window(active_file_dialog);
     }
 }
@@ -656,11 +673,11 @@ void ProjectManager::_open_remove_confirm_dialog() {
         _set_status("Eliminacion cancelada.", EditorTheme::TEXT_SECONDARY);
     });
 
-    if (active_accept_dialog->popup(Size2i(480, 170), Point2i(360, 260))) {
-        active_accept_dialog->set_title_bar_gradient(EditorTheme::SURFACE, EditorTheme::BG_DARKEST, true);
+    if (active_accept_dialog->popup(Size2i(560, 170), Point2i(320, 260))) {
+        active_accept_dialog->set_title_bar_gradient(EditorTheme::SURFACE_HOVER, EditorTheme::BG_DARKEST, true);
         active_accept_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
         active_accept_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
-        active_accept_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_HOVER);
+        active_accept_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_ACTIVE);
         RenderingGlobal::get().register_window(active_accept_dialog);
     }
 }
@@ -689,11 +706,11 @@ void ProjectManager::_open_remove_missing_confirm_dialog() {
         _set_status("Limpieza de proyectos faltantes cancelada.", EditorTheme::TEXT_SECONDARY);
     });
 
-    if (active_accept_dialog->popup(Size2i(500, 170), Point2i(350, 260))) {
-        active_accept_dialog->set_title_bar_gradient(EditorTheme::SURFACE, EditorTheme::BG_DARKEST, true);
+    if (active_accept_dialog->popup(Size2i(580, 170), Point2i(310, 260))) {
+        active_accept_dialog->set_title_bar_gradient(EditorTheme::SURFACE_HOVER, EditorTheme::BG_DARKEST, true);
         active_accept_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
         active_accept_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
-        active_accept_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_HOVER);
+        active_accept_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_ACTIVE);
         RenderingGlobal::get().register_window(active_accept_dialog);
     }
 }

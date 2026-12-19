@@ -117,6 +117,7 @@ bool FileDialog::popup(const Size2i& p_size, const Point2i& p_pos, const String&
 
     // Asienta el layout antes del primer render para evitar saltos visuales al abrir
     if (ui_root) {
+        last_layout_size = Vector2(-1.0f, -1.0f);
         _update_responsive_layout();
         ui_root->propagate_process(0.0f);
         _update_responsive_layout();
@@ -131,6 +132,9 @@ void FileDialog::invalidate() {
     _refresh_entries();
     _rebuild_entry_widgets();
     _rebuild_sidebar();
+    // Fuerza recalculo de layout tras reconstruir los widgets de la carpeta actual
+    last_layout_size = Vector2(-1.0f, -1.0f);
+    _update_responsive_layout();
 }
 
 /*construccion de interfaz*/
@@ -492,25 +496,26 @@ bool FileDialog::_update_responsive_layout() {
     lbl_dir_files->set_position(Vector2(0.0f, 1.0f));
     lbl_dir_files->set_size(Vector2(std::floor(std::max(80.0f, right_w - view_btns_w - 8.0f)), 26.0f));
 
-    // Acota el panel y el ScrollContainer para que los items nunca invadan la barra inferior
+    // Acota el panel y el ScrollContainer con margen interior para mantener los items dentro del recuadro
     float entries_h = std::floor(std::max(100.0f, body_h - 28.0f - 6.0f));
     entries_panel->set_custom_minimum_size(Vector2(MIN_RIGHT_W, entries_h));
     entries_panel->set_size(Vector2(right_w, entries_h));
 
-    Vector2 scroll_sz(std::max(100.0f, right_w - 12.0f), std::max(80.0f, entries_h - 12.0f));
+    Vector2 scroll_sz(std::floor(std::max(100.0f, right_w - 16.0f)), std::floor(std::max(80.0f, entries_h - 16.0f)));
     entries_scroll->set_custom_minimum_size(scroll_sz);
     entries_scroll->set_size(scroll_sz);
 
     // Ajusta dinamicamente las columnas del Grid (104px celda + 8px separacion) o el ancho de las filas en modo List
     if (entries_container) {
         if (GridContainer* grid = Object::cast_to<GridContainer>(entries_container)) {
-            int cols = std::max(2, static_cast<int>((scroll_sz.x - 12.0f) / 112.0f));
+            int cols = std::max(2, static_cast<int>((scroll_sz.x - 16.0f) / 112.0f));
             grid->set_columns(cols);
         } else if (display_mode == DisplayMode::List) {
-            float row_w = std::floor(std::max(220.0f, scroll_sz.x - 16.0f));
+            float row_w = std::floor(std::max(220.0f, scroll_sz.x - 24.0f));
             for (size_t i = 0; i < entries_container->get_child_count(); ++i) {
                 if (Interface* item_ui = Object::cast_to<Interface>(entries_container->get_child(i))) {
                     item_ui->set_custom_minimum_size(Vector2(row_w, 28.0f));
+                    item_ui->set_size(Vector2(row_w, 28.0f));
                 }
             }
         }
@@ -560,7 +565,12 @@ void FileDialog::set_access(Access p_access) {
 void FileDialog::set_display_mode(DisplayMode p_mode) {
     if (display_mode != p_mode) {
         display_mode = p_mode;
-        if (ui_built) _rebuild_entry_widgets();
+        if (ui_built) {
+            _rebuild_entry_widgets();
+            // Invalida el cache de layout para recalcular anchos y scroll en el nuevo modo
+            last_layout_size = Vector2(-1.0f, -1.0f);
+            _update_responsive_layout();
+        }
     }
 }
 
@@ -781,7 +791,7 @@ void FileDialog::_rebuild_entry_widgets() {
 
     if (display_mode == DisplayMode::Thumbnails) {
         GridContainer* grid = new GridContainer("EntriesGrid");
-        int cols = std::max(2, static_cast<int>((scroll_w - 12.0f) / 112.0f));
+        int cols = std::max(2, static_cast<int>((scroll_w - 16.0f) / 112.0f));
         grid->set_columns(cols);
         grid->set_h_separation(8.0f);
         grid->set_v_separation(8.0f);
@@ -791,9 +801,11 @@ void FileDialog::_rebuild_entry_widgets() {
         list->set_separation(4.0f);
         entries_container = list;
     }
+
+    entries_container->set_position(Vector2(0.0f, 0.0f));
     entries_scroll->add_child(entries_container);
 
-    float list_row_w = std::floor(std::max(220.0f, scroll_w - 16.0f));
+    float list_row_w = std::floor(std::max(220.0f, scroll_w - 24.0f));
     const Color folder_tint = Color::from_hex("#E5B84B"); // EditorTheme::DETAIL_YELLOW
     const Color file_tint   = Color::from_hex("#9EB0C4"); // EditorTheme::TEXT_SECONDARY
 
@@ -810,9 +822,9 @@ void FileDialog::_rebuild_entry_widgets() {
                 display_name = display_name.substr(0, 9) + "...";
             }
             btn->set_icon_layout(Button::IconLayout::Top);
-            btn->set_icon_size(Vector2(38.0f, 38.0f));
+            btn->set_icon_size(Vector2(34.0f, 34.0f));
             btn->set_text(display_name);
-            btn->set_custom_minimum_size(Vector2(104.0f, 84.0f));
+            btn->set_custom_minimum_size(Vector2(104.0f, 76.0f));
         } else {
             // Icono a la izquierda y nombre completo en vista de lista
             btn->set_icon_layout(Button::IconLayout::Left);

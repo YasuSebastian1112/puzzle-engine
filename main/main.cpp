@@ -15,6 +15,9 @@
 #include "editor/editor_theme.h"
 #include "editor/splash_screen.h"
 #include "editor/project_manager.h"
+#include "editor/docks/editor_dock.h"
+#include "editor/editor_workspace.h"
+#include "editor/docks/filesystem_dock.h"
 
 /*registro de clases del editor*/
 
@@ -22,6 +25,9 @@ static void register_editor_classes() {
     ClassDB::register_class<SplashScreen>();
     ClassDB::register_class<ProjectManager>();
     ClassDB::register_class<EditorRoot>();
+    ClassDB::register_class<EditorDock>();
+    ClassDB::register_class<EditorWorkspace>();
+    ClassDB::register_class<FileSystemDock>();
 }
 
 /*punto de entrada*/
@@ -40,7 +46,7 @@ int main() {
 
     // Configura modo Expand para acoplar la interfaz a toda el area de la ventana sin barras negras
     window->set_content_scale_size(Size2i(1280, 720));
-    window->set_content_scale_mode(Viewport::StretchMode::CanvasItems);
+    window->set_content_scale_mode(Viewport::StretchMode::Disabled);
     window->set_content_scale_aspect(Viewport::StretchAspect::Expand);
 
     // Aplica el tema grafito-azul a la barra de titulo principal

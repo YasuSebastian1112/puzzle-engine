@@ -28,12 +28,20 @@ AcceptDialog::~AcceptDialog() {
 }
 
 bool AcceptDialog::popup(const Size2i& p_size, const Point2i& p_pos) {
+    // Calcula el ancho necesario para que el mensaje completo quepa sin recortarse
+    Size2i final_size = p_size;
+    Ref<FontResource> msg_font = FontResource::get_default_font(14);
+    if (msg_font.is_valid() && !dialog_text.empty()) {
+        int needed_w = static_cast<int>(std::ceil(msg_font->get_string_size(dialog_text).x)) + 72;
+        final_size.width = std::clamp(std::max(final_size.width, needed_w), 360, 820);
+    }
+
     if (!ui_built) {
-        if (!initialize(dialog_title, p_size, p_pos, Window::Type::Editor)) {
+        if (!initialize(dialog_title, final_size, p_pos, Window::Type::Editor)) {
             return false;
         }
 
-        set_min_size(Size2i(320, 140));
+        set_min_size(Size2i(360, 150));
         set_content_scale_mode(Viewport::StretchMode::Disabled);
 
         _build_ui();
@@ -70,6 +78,7 @@ bool AcceptDialog::popup(const Size2i& p_size, const Point2i& p_pos) {
         });
     } else {
         set_title(dialog_title);
+        set_size(final_size);
     }
 
     // Asienta el layout antes del primer render para evitar saltos visuales al abrir
@@ -93,11 +102,11 @@ void AcceptDialog::_build_ui() {
 
     root_margin = new MarginContainer("ADRootMargin");
     root_margin->set_anchors_preset(Interface::LayoutPreset::FullRect);
-    root_margin->set_margins(20.0f, 16.0f, 20.0f, 16.0f);
+    root_margin->set_margins(24.0f, 18.0f, 24.0f, 18.0f);
     ui_root->add_child(root_margin);
 
     main_vbox = new VBoxContainer("ADMainVBox");
-    main_vbox->set_separation(14.0f);
+    main_vbox->set_separation(16.0f);
     root_margin->add_child(main_vbox);
 
     // Mensaje central del dialogo
@@ -116,12 +125,12 @@ void AcceptDialog::_build_ui() {
 
     btn_ok = new Button("ADBtnOK");
     btn_ok->set_text(ok_text);
-    btn_ok->set_custom_minimum_size(Vector2(120.0f, 32.0f));
+    btn_ok->set_custom_minimum_size(Vector2(120.0f, 34.0f));
     actions_hbox->add_child(btn_ok);
 
     btn_cancel = new Button("ADBtnCancel");
     btn_cancel->set_text(cancel_text);
-    btn_cancel->set_custom_minimum_size(Vector2(120.0f, 32.0f));
+    btn_cancel->set_custom_minimum_size(Vector2(120.0f, 34.0f));
     btn_cancel->set_visible(show_cancel);
     actions_hbox->add_child(btn_cancel);
 
@@ -142,12 +151,12 @@ bool AcceptDialog::_update_responsive_layout() {
     if (vp.x <= 1.0f || vp.y <= 1.0f || vp == last_layout_size) return false;
     last_layout_size = vp;
 
-    constexpr float MARGIN_X  = 40.0f;
-    constexpr float MARGIN_Y  = 32.0f;
-    constexpr float ACTIONS_H = 34.0f;
-    constexpr float V_SEP     = 14.0f;
+    constexpr float MARGIN_X  = 48.0f;
+    constexpr float MARGIN_Y  = 36.0f;
+    constexpr float ACTIONS_H = 36.0f;
+    constexpr float V_SEP     = 16.0f;
 
-    float content_w = std::floor(std::max(260.0f, vp.x - MARGIN_X));
+    float content_w = std::floor(std::max(280.0f, vp.x - MARGIN_X));
     float content_h = std::floor(std::max(100.0f, vp.y - MARGIN_Y));
     float msg_h     = std::floor(std::max(44.0f, content_h - ACTIONS_H - V_SEP));
 

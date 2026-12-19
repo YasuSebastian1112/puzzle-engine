@@ -10,6 +10,7 @@
 #include "classes/interface/interface.h"
 #include "globals/rendering_global/rendering_global.h"
 #include "editor/project_registry.h"
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -41,8 +42,12 @@ public:
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
-    /*consultas*/
+    /*consultas y control*/
     const String& get_selected_project_path() const { return selected_project_path; }
+    void refresh_projects();
+
+    /*callbacks*/
+    void set_on_project_opened(std::function<void(const String&)> p_cb) { on_project_opened_cb = std::move(p_cb); }
 
 private:
     /*layout principal*/
@@ -99,6 +104,7 @@ private:
     ProjectRegistry::SortMode current_sort = ProjectRegistry::SortMode::LastEdited;
     String selected_project_path;
     std::vector<ProjectItem*> project_items;
+    std::function<void(const String&)> on_project_opened_cb;
 
     std::shared_ptr<FileDialog> active_file_dialog;
     std::shared_ptr<CreateProjectDialog> active_create_dialog;

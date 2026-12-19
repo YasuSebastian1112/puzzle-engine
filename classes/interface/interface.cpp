@@ -215,6 +215,17 @@ Color Interface::get_global_modulate() const {
     return parent_ui ? (parent_ui->get_global_modulate() * modulate) : modulate;
 }
 
+void Interface::_propagate_child_draw(
+    Interface* p_child,
+    RenderingGeometry* p_geometry,
+    std::vector<Interface*>& r_overlays,
+    bool p_bypass_top_level
+) {
+    if (p_child) {
+        p_child->_propagate_draw_internal(p_geometry, r_overlays, p_bypass_top_level);
+    }
+}
+
 void Interface::_propagate_draw_internal(RenderingGeometry* p_geometry, std::vector<Interface*>& r_overlays, bool p_bypass_top_level) {
     // Corta la rama completa si este nodo esta oculto sin recorrer hacia la raiz
     if (!visible || !p_geometry) return;
@@ -345,6 +356,11 @@ Interface* Interface::_pick_top_overlay(Interface* p_node, const Vector2& p_poin
 Interface* Interface::_pick_top_hovered(Interface* p_node, const Vector2& p_point, bool p_skip_top_level) {
     if (!p_node || !p_node->is_visible()) return nullptr;
     if (p_skip_top_level && p_node->is_top_level()) return nullptr;
+
+    // Ignora los hijos si el contenedor recorta su contenido y el puntero esta fuera de su area
+    if (p_node->clips_children() && !p_node->has_point(p_point)) {
+        return nullptr;
+    }
 
     // Recorrido inverso de hijos para priorizar elementos dibujados encima en Z-Order
     const size_t count = p_node->get_child_count();

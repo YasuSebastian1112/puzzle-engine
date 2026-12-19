@@ -102,6 +102,9 @@ public:
     Color get_modulate() const { return modulate; }
     Color get_global_modulate() const;
 
+    // Indica si el control recorta visual e interactivamente a sus hijos dentro de su rectangulo
+    virtual bool clips_children() const { return false; }
+
     virtual void _draw(RenderingGeometry* p_geometry) { (void)p_geometry; }
     virtual void _draw_overlay(RenderingGeometry* p_geometry) { (void)p_geometry; }
     virtual bool has_overlay() const { return false; }
@@ -136,7 +139,23 @@ public:
     virtual bool has_point(const Vector2& p_point) const;
 
 protected:
+    /*utilidades protegidas de layout y render*/
     void _invalidate_global_rect();
+
+    // Pase recursivo interno sobrescribible por contenedores con recorte o renderizado especial
+    virtual void _propagate_draw_internal(
+        RenderingGeometry* p_geometry,
+        std::vector<Interface*>& r_overlays,
+        bool p_bypass_top_level
+    );
+
+    // Despacha el pase de dibujo hacia un hijo Interface respetando encapsulamiento protegido
+    static void _propagate_child_draw(
+        Interface* p_child,
+        RenderingGeometry* p_geometry,
+        std::vector<Interface*>& r_overlays,
+        bool p_bypass_top_level = false
+    );
 
 private:
     /*estado interno*/
@@ -171,7 +190,6 @@ private:
     static Interface* current_hovered;
     static Interface* current_focused;
 
-    void _propagate_draw_internal(RenderingGeometry* p_geometry, std::vector<Interface*>& r_overlays, bool p_bypass_top_level);
     static Interface* _pick_top_overlay(Interface* p_node, const Vector2& p_point);
     static Interface* _pick_top_hovered(Interface* p_node, const Vector2& p_point, bool p_skip_top_level = true);
     static void _collect_focusable_nodes(Interface* p_node, std::vector<Interface*>& r_list);

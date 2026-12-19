@@ -11,6 +11,7 @@
 
 class SplashScreen;
 class ProjectManager;
+class EditorWorkspace;
 
 class EditorRoot : public Interface {
     CLASS_TYPE(EditorRoot, Interface);
@@ -26,5 +27,6 @@ private:
     /*pantallas principales*/
     SplashScreen* splash = nullptr;
     ProjectManager* project_manager = nullptr;
+    EditorWorkspace* workspace = nullptr;
     Vector2 last_root_size = Vector2(-1.0f, -1.0f);
 };
