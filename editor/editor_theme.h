@@ -13,6 +13,8 @@
 #include "classes/resources/texture_2d.h"
 
 #include "licenses_generated/logo.h"
+#include "licenses_generated/folder_icon.h"
+#include "licenses_generated/file_icon.h"
 
 namespace EditorTheme {
 
@@ -115,9 +117,33 @@ namespace EditorTheme {
     /*recursos embebidos*/
 
     inline Ref<Texture2D> load_engine_logo() {
-        Texture2D* tex = new Texture2D();
-        tex->load_from_memory(EmbeddedAssets::PUZZLE_LOGO_PNG, EmbeddedAssets::PUZZLE_LOGO_PNG_SIZE, true);
-        return Ref<Texture2D>(tex);
+        static Ref<Texture2D> cached;
+        if (!cached.is_valid()) {
+            Texture2D* tex = new Texture2D();
+            tex->load_from_memory(EmbeddedAssets::PUZZLE_LOGO_PNG, EmbeddedAssets::PUZZLE_LOGO_PNG_SIZE, true);
+            cached = Ref<Texture2D>(tex);
+        }
+        return cached;
+    }
+
+    inline Ref<Texture2D> load_folder_icon() {
+        static Ref<Texture2D> cached;
+        if (!cached.is_valid()) {
+            Texture2D* tex = new Texture2D();
+            tex->load_from_memory(EmbeddedAssets::FOLDER_ICON_PNG, EmbeddedAssets::FOLDER_ICON_PNG_SIZE, true);
+            cached = Ref<Texture2D>(tex);
+        }
+        return cached;
+    }
+
+    inline Ref<Texture2D> load_file_icon() {
+        static Ref<Texture2D> cached;
+        if (!cached.is_valid()) {
+            Texture2D* tex = new Texture2D();
+            tex->load_from_memory(EmbeddedAssets::FILE_ICON_PNG, EmbeddedAssets::FILE_ICON_PNG_SIZE, true);
+            cached = Ref<Texture2D>(tex);
+        }
+        return cached;
     }
 
 }

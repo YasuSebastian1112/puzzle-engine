@@ -61,6 +61,7 @@
 
 /*Extras y Utilidades*/
 #include "classes/extra/file_dialog.h"
+#include "classes/extra/accept_dialog.h"
 
 /*registro de clases del nucleo*/
 
@@ -136,5 +137,6 @@ void register_core_classes() {
 
     /*Extras y Utilidades*/
     ClassDB::register_class<FileDialog>();
+    ClassDB::register_class<AcceptDialog>();
 
 }

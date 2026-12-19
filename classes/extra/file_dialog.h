@@ -8,6 +8,7 @@
 #pragma once
 
 #include "globals/rendering_global/window.h"
+#include "classes/resources/texture_2d.h"
 #include <vector>
 #include <functional>
 
@@ -153,6 +154,10 @@ private:
     std::function<void(const String&)> on_file_selected_cb;
     std::function<void(const String&)> on_dir_selected_cb;
     std::function<void()> on_canceled_cb;
+
+    /*recursos internos*/
+    Ref<Texture2D> icon_folder;
+    Ref<Texture2D> icon_file;
 
     /*nodos de interfaz internos*/
     Interface* ui_root = nullptr;

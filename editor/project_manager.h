@@ -26,6 +26,7 @@ class Button;
 class OptionButton;
 class HSeparator;
 class FileDialog;
+class AcceptDialog;
 class CreateProjectDialog;
 class ProjectItem;
 
@@ -101,6 +102,7 @@ private:
 
     std::shared_ptr<FileDialog> active_file_dialog;
     std::shared_ptr<CreateProjectDialog> active_create_dialog;
+    std::shared_ptr<AcceptDialog> active_accept_dialog;
 
     /*utilidades internas*/
     void _update_responsive_layout();
@@ -117,4 +119,6 @@ private:
     void _open_create_dialog();
     void _open_import_dialog();
     void _open_scan_dialog();
+    void _open_remove_confirm_dialog();
+    void _open_remove_missing_confirm_dialog();
 };

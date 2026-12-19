@@ -29,6 +29,13 @@ public:
         Disabled
     };
 
+    // Disposicion del icono respecto al texto del boton
+    enum class IconLayout {
+        Left,
+        Top,
+        IconOnly
+    };
+
     /*ciclo de vida*/
     Button(const String& p_name = "Button");
     virtual ~Button() override = default;
@@ -46,6 +53,18 @@ public:
 
     void set_texture(const Ref<Texture>& p_texture);
     const Ref<Texture>& get_texture() const { return texture; }
+
+    void set_icon(const Ref<Texture>& p_icon);
+    const Ref<Texture>& get_icon() const { return icon; }
+
+    void set_icon_modulate(const Color& p_color);
+    Color get_icon_modulate() const { return icon_modulate; }
+
+    void set_icon_size(const Vector2& p_size);
+    Vector2 get_icon_size() const { return icon_size; }
+
+    void set_icon_layout(IconLayout p_layout);
+    IconLayout get_icon_layout() const { return icon_layout; }
 
     void set_disabled(bool p_disabled);
     bool is_disabled() const { return disabled; }
@@ -74,6 +93,7 @@ private:
     String text = "Button";
     Ref<FontResource> font;
     Ref<Texture> texture;
+    Ref<Texture> icon;
 
     Ref<StyleBox> style_normal;
     Ref<StyleBox> style_hover;
@@ -83,12 +103,16 @@ private:
 
     std::function<void()> on_pressed_callback;
     Color color_text = Color(0.95f, 0.95f, 0.98f, 1.0f);
+    Color icon_modulate = Color::white();
+    Vector2 icon_size = Vector2(20.0f, 20.0f);
 
     DrawMode current_draw_mode = DrawMode::Normal;
+    IconLayout icon_layout = IconLayout::Left;
     bool disabled = false;
     bool is_hovered = false;
     bool is_pressed = false;
 
     void _ensure_default_font() const;
     void _ensure_default_styles() const;
+    void _draw_icon_quad(RenderingGeometry* p_geometry, const Rect2& p_icon_rect, const Color& p_tint) const;
 };

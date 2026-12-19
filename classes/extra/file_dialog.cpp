@@ -24,6 +24,9 @@
 #include "classes/interface/option_button.h"
 #include "classes/interface/separator.h"
 
+#include "licenses_generated/folder_icon.h"
+#include "licenses_generated/file_icon.h"
+
 #include <filesystem>
 #include <algorithm>
 #include <cctype>
@@ -65,10 +68,8 @@ bool FileDialog::popup(const Size2i& p_size, const Point2i& p_pos, const String&
         if (!initialize("FileDialog", p_size, p_pos, Window::Type::Editor)) {
             return false;
         }
-        // Usa modo Expand para que el explorador llene el area util al redimensionar
-        set_content_scale_size(p_size);
-        set_content_scale_mode(Viewport::StretchMode::CanvasItems);
-        set_content_scale_aspect(Viewport::StretchAspect::Expand);
+        // Usa modo Disabled (1:1 nativo) para que al redimensionar quepan mas o menos archivos sin escalar el UI
+        set_content_scale_mode(Viewport::StretchMode::Disabled);
 
         _build_ui();
         ui_built = true;
@@ -135,6 +136,15 @@ void FileDialog::invalidate() {
 /*construccion de interfaz*/
 
 void FileDialog::_build_ui() {
+    // Carga los iconos embebidos de carpeta y archivo una sola vez
+    Texture2D* folder_tex = new Texture2D();
+    folder_tex->load_from_memory(EmbeddedAssets::FOLDER_ICON_PNG, EmbeddedAssets::FOLDER_ICON_PNG_SIZE, true);
+    icon_folder = Ref<Texture2D>(folder_tex);
+
+    Texture2D* file_tex = new Texture2D();
+    file_tex->load_from_memory(EmbeddedAssets::FILE_ICON_PNG, EmbeddedAssets::FILE_ICON_PNG_SIZE, true);
+    icon_file = Ref<Texture2D>(file_tex);
+
     Vector2 vp = get_viewport_size();
     ui_root = new Interface("FileDialogRoot");
     ui_root->set_size(vp);
@@ -491,10 +501,10 @@ bool FileDialog::_update_responsive_layout() {
     entries_scroll->set_custom_minimum_size(scroll_sz);
     entries_scroll->set_size(scroll_sz);
 
-    // Ajusta dinamicamente las columnas del Grid (132px celda + 8px separacion) o el ancho de las filas en modo List
+    // Ajusta dinamicamente las columnas del Grid (104px celda + 8px separacion) o el ancho de las filas en modo List
     if (entries_container) {
         if (GridContainer* grid = Object::cast_to<GridContainer>(entries_container)) {
-            int cols = std::max(2, static_cast<int>((scroll_sz.x - 12.0f) / 140.0f));
+            int cols = std::max(2, static_cast<int>((scroll_sz.x - 12.0f) / 112.0f));
             grid->set_columns(cols);
         } else if (display_mode == DisplayMode::List) {
             float row_w = std::floor(std::max(220.0f, scroll_sz.x - 16.0f));
@@ -771,7 +781,7 @@ void FileDialog::_rebuild_entry_widgets() {
 
     if (display_mode == DisplayMode::Thumbnails) {
         GridContainer* grid = new GridContainer("EntriesGrid");
-        int cols = std::max(2, static_cast<int>((scroll_w - 12.0f) / 140.0f));
+        int cols = std::max(2, static_cast<int>((scroll_w - 12.0f) / 112.0f));
         grid->set_columns(cols);
         grid->set_h_separation(8.0f);
         grid->set_v_separation(8.0f);
@@ -784,21 +794,30 @@ void FileDialog::_rebuild_entry_widgets() {
     entries_scroll->add_child(entries_container);
 
     float list_row_w = std::floor(std::max(220.0f, scroll_w - 16.0f));
+    const Color folder_tint = Color::from_hex("#E5B84B"); // EditorTheme::DETAIL_YELLOW
+    const Color file_tint   = Color::from_hex("#9EB0C4"); // EditorTheme::TEXT_SECONDARY
 
     for (const auto& entry : entries) {
         Button* btn = new Button("Entry_" + entry.name);
-        String prefix = entry.is_dir ? "[DIR] " : "[FILE] ";
+        btn->set_font(FontResource::get_default_font(12));
+        btn->set_icon(entry.is_dir ? Ref<Texture>(icon_folder) : Ref<Texture>(icon_file));
+        btn->set_icon_modulate(entry.is_dir ? folder_tint : file_tint);
 
         if (display_mode == DisplayMode::Thumbnails) {
-            // Trunca nombres largos para que ningun boton desborde el ancho fijo de la celda
+            // Icono arriba y nombre truncado abajo para mantener celdas compactas y uniformes
             String display_name = entry.name;
-            if (display_name.size() > 14) {
-                display_name = display_name.substr(0, 11) + "...";
+            if (display_name.size() > 12) {
+                display_name = display_name.substr(0, 9) + "...";
             }
-            btn->set_text(prefix + display_name);
-            btn->set_custom_minimum_size(Vector2(132.0f, 56.0f));
+            btn->set_icon_layout(Button::IconLayout::Top);
+            btn->set_icon_size(Vector2(38.0f, 38.0f));
+            btn->set_text(display_name);
+            btn->set_custom_minimum_size(Vector2(104.0f, 84.0f));
         } else {
-            btn->set_text(prefix + entry.name);
+            // Icono a la izquierda y nombre completo en vista de lista
+            btn->set_icon_layout(Button::IconLayout::Left);
+            btn->set_icon_size(Vector2(18.0f, 18.0f));
+            btn->set_text(entry.name);
             btn->set_custom_minimum_size(Vector2(list_row_w, 28.0f));
         }
 

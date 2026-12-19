@@ -12,6 +12,7 @@
 #include "editor/create_project_dialog.h"
 #include "core/project_settings.h"
 #include "classes/extra/file_dialog.h"
+#include "classes/extra/accept_dialog.h"
 #include "classes/interface/panel_container.h"
 #include "classes/interface/margin_container.h"
 #include "classes/interface/center_container.h"
@@ -305,28 +306,8 @@ ProjectManager::ProjectManager(const String& p_name) : Interface(p_name) {
         _set_status("Editor de etiquetas disponible proximamente.", EditorTheme::DETAIL_YELLOW);
     });
 
-    btn_remove->set_on_pressed([this]() {
-        if (selected_project_path.empty()) return;
-        String err;
-        String target = selected_project_path;
-        if (ProjectBuilder::delete_project(target, false, err)) {
-            selected_project_path.clear();
-            _rebuild_project_list();
-            _set_status("Proyecto quitado de la lista (archivos conservados en disco).", EditorTheme::DETAIL_YELLOW);
-        } else {
-            _set_status("Error al quitar proyecto: " + err, EditorTheme::DETAIL_RED);
-        }
-    });
-
-    btn_remove_missing->set_on_pressed([this]() {
-        size_t removed = ProjectRegistry::get().remove_missing();
-        _rebuild_project_list();
-        if (removed > 0) {
-            _set_status("Se eliminaron " + std::to_string(removed) + " proyecto(s) faltante(s).", EditorTheme::DETAIL_YELLOW);
-        } else {
-            _set_status("No se encontraron proyectos faltantes.", EditorTheme::TEXT_SECONDARY);
-        }
-    });
+    btn_remove->set_on_pressed([this]() { _open_remove_confirm_dialog(); });
+    btn_remove_missing->set_on_pressed([this]() { _open_remove_missing_confirm_dialog(); });
 
     // Carga el registro persistente de proyectos y construye la lista inicial
     ProjectRegistry::get().load();
@@ -543,7 +524,7 @@ void ProjectManager::_open_selected_project() {
     emit_signal("project_opened");
 }
 
-/*dialogos de exploracion y creacion*/
+/*dialogos de exploracion, creacion y confirmacion*/
 
 void ProjectManager::_close_secondary_dialogs() {
     if (active_file_dialog) {
@@ -553,6 +534,10 @@ void ProjectManager::_close_secondary_dialogs() {
     if (active_create_dialog) {
         RenderingGlobal::get().destroy_window(active_create_dialog);
         active_create_dialog.reset();
+    }
+    if (active_accept_dialog) {
+        RenderingGlobal::get().destroy_window(active_accept_dialog);
+        active_accept_dialog.reset();
     }
 }
 
@@ -569,7 +554,7 @@ void ProjectManager::_open_create_dialog() {
         _set_status("Creacion de proyecto cancelada.", EditorTheme::TEXT_SECONDARY);
     });
 
-    if (active_create_dialog->popup(Size2i(620, 340), Point2i(260, 200))) {
+    if (active_create_dialog->popup(Size2i(620, 400), Point2i(260, 200))) {
         RenderingGlobal::get().register_window(active_create_dialog);
     }
 }
@@ -597,7 +582,12 @@ void ProjectManager::_open_import_dialog() {
     });
 
     if (active_file_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
+        // Aplica el estilo de barra de titulo del editor directamente a la ventana creada
         active_file_dialog->set_title("Importar proyecto (.pzl)");
+        active_file_dialog->set_title_bar_gradient(EditorTheme::SURFACE, EditorTheme::BG_DARKEST, true);
+        active_file_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
+        active_file_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
+        active_file_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_HOVER);
         RenderingGlobal::get().register_window(active_file_dialog);
     }
 }
@@ -622,8 +612,89 @@ void ProjectManager::_open_scan_dialog() {
     });
 
     if (active_file_dialog->popup(Size2i(900, 560), Point2i(200, 120))) {
+        // Aplica el estilo de barra de titulo del editor directamente a la ventana creada
         active_file_dialog->set_title("Escanear carpeta en busca de proyectos");
+        active_file_dialog->set_title_bar_gradient(EditorTheme::SURFACE, EditorTheme::BG_DARKEST, true);
+        active_file_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
+        active_file_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
+        active_file_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_HOVER);
         RenderingGlobal::get().register_window(active_file_dialog);
+    }
+}
+
+void ProjectManager::_open_remove_confirm_dialog() {
+    if (selected_project_path.empty()) return;
+    _close_secondary_dialogs();
+
+    String target = selected_project_path;
+    String display_name = target;
+    if (const ProjectRecord* rec = ProjectRegistry::get().find_project(target)) {
+        display_name = rec->name;
+    }
+
+    // Solicita confirmacion antes de quitar el proyecto del registro del editor
+    active_accept_dialog = std::make_shared<AcceptDialog>();
+    active_accept_dialog->set_dialog_title("Quitar proyecto de la lista");
+    active_accept_dialog->set_dialog_text("Quitar \"" + display_name + "\" de la lista? Los archivos en disco se conservaran.");
+    active_accept_dialog->set_ok_button_text("Quitar");
+    active_accept_dialog->set_cancel_button_text("Cancelar");
+
+    active_accept_dialog->set_on_confirmed([this, target]() {
+        String err;
+        if (ProjectBuilder::delete_project(target, false, err)) {
+            if (selected_project_path == target) {
+                selected_project_path.clear();
+            }
+            _rebuild_project_list();
+            _set_status("Proyecto quitado de la lista (archivos conservados en disco).", EditorTheme::DETAIL_YELLOW);
+        } else {
+            _set_status("Error al quitar proyecto: " + err, EditorTheme::DETAIL_RED);
+        }
+    });
+
+    active_accept_dialog->set_on_canceled([this]() {
+        _set_status("Eliminacion cancelada.", EditorTheme::TEXT_SECONDARY);
+    });
+
+    if (active_accept_dialog->popup(Size2i(480, 170), Point2i(360, 260))) {
+        active_accept_dialog->set_title_bar_gradient(EditorTheme::SURFACE, EditorTheme::BG_DARKEST, true);
+        active_accept_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
+        active_accept_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
+        active_accept_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_HOVER);
+        RenderingGlobal::get().register_window(active_accept_dialog);
+    }
+}
+
+void ProjectManager::_open_remove_missing_confirm_dialog() {
+    _close_secondary_dialogs();
+
+    // Solicita confirmacion antes de limpiar todos los proyectos cuya ruta ya no existe
+    active_accept_dialog = std::make_shared<AcceptDialog>();
+    active_accept_dialog->set_dialog_title("Eliminar proyectos faltantes");
+    active_accept_dialog->set_dialog_text("Quitar de la lista todos los proyectos cuyo archivo .pzl ya no existe en disco?");
+    active_accept_dialog->set_ok_button_text("Limpiar");
+    active_accept_dialog->set_cancel_button_text("Cancelar");
+
+    active_accept_dialog->set_on_confirmed([this]() {
+        size_t removed = ProjectRegistry::get().remove_missing();
+        _rebuild_project_list();
+        if (removed > 0) {
+            _set_status("Se eliminaron " + std::to_string(removed) + " proyecto(s) faltante(s).", EditorTheme::DETAIL_YELLOW);
+        } else {
+            _set_status("No se encontraron proyectos faltantes.", EditorTheme::TEXT_SECONDARY);
+        }
+    });
+
+    active_accept_dialog->set_on_canceled([this]() {
+        _set_status("Limpieza de proyectos faltantes cancelada.", EditorTheme::TEXT_SECONDARY);
+    });
+
+    if (active_accept_dialog->popup(Size2i(500, 170), Point2i(350, 260))) {
+        active_accept_dialog->set_title_bar_gradient(EditorTheme::SURFACE, EditorTheme::BG_DARKEST, true);
+        active_accept_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
+        active_accept_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
+        active_accept_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_HOVER);
+        RenderingGlobal::get().register_window(active_accept_dialog);
     }
 }
 
@@ -668,6 +739,9 @@ void ProjectManager::_process(float p_delta) {
     }
     if (active_create_dialog && active_create_dialog->should_close()) {
         active_create_dialog.reset();
+    }
+    if (active_accept_dialog && active_accept_dialog->should_close()) {
+        active_accept_dialog.reset();
     }
 }
 
