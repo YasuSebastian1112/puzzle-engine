@@ -193,24 +193,35 @@ void RenderingGeometry::draw_polyline(const std::vector<Vector2>& p_points, cons
 
 void RenderingGeometry::draw_rect(const Rect2& p_rect, const Color& p_color, bool p_filled, float p_width) {
     Rect2 r = p_rect.abs();
+    if (r.size.x <= 0.0f || r.size.y <= 0.0f) return;
 
-    Vector2 top_left = r.position;
-    Vector2 top_right = r.position + Vector2(r.size.x, 0.0f);
-    Vector2 bottom_right = r.position + r.size;
-    Vector2 bottom_left = r.position + Vector2(0.0f, r.size.y);
-
-    // Emite un quad solido o cuatro segmentos de contorno segun el modo solicitado
+    // Emite un quad solido o cuatro tiras interiores para evitar cortes subpixel en bordes de 1px
     if (p_filled) {
+        Vector2 top_left     = r.position;
+        Vector2 top_right    = r.position + Vector2(r.size.x, 0.0f);
+        Vector2 bottom_right = r.position + r.size;
+        Vector2 bottom_left  = r.position + Vector2(0.0f, r.size.y);
+
         push_quad(
             top_left, top_right, bottom_right, bottom_left,
             Vector2(0.0f, 0.0f), Vector2(1.0f, 0.0f), Vector2(1.0f, 1.0f), Vector2(0.0f, 1.0f),
             p_color, 0
         );
     } else {
-        draw_line(top_left, top_right, p_color, p_width);
-        draw_line(top_right, bottom_right, p_color, p_width);
-        draw_line(bottom_right, bottom_left, p_color, p_width);
-        draw_line(bottom_left, top_left, p_color, p_width);
+        float w = std::max(1.0f, p_width);
+        float h_edge = std::min(w, r.size.y * 0.5f);
+        float v_edge = std::min(w, r.size.x * 0.5f);
+
+        // Borde superior e inferior (ancho completo)
+        draw_rect(Rect2(r.position.x, r.position.y, r.size.x, h_edge), p_color, true);
+        draw_rect(Rect2(r.position.x, r.position.y + r.size.y - h_edge, r.size.x, h_edge), p_color, true);
+
+        // Borde izquierdo y derecho (entre superior e inferior para no duplicar esquinas con alpha)
+        float mid_h = r.size.y - (h_edge * 2.0f);
+        if (mid_h > 0.0f) {
+            draw_rect(Rect2(r.position.x, r.position.y + h_edge, v_edge, mid_h), p_color, true);
+            draw_rect(Rect2(r.position.x + r.size.x - v_edge, r.position.y + h_edge, v_edge, mid_h), p_color, true);
+        }
     }
 }
 

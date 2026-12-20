@@ -19,6 +19,7 @@ class Button;
 class Label;
 class EditorDock;
 class FileSystemDock;
+class ScriptEditorDock;
 
 class EditorWorkspace : public Interface {
     CLASS_TYPE(EditorWorkspace, Interface);
@@ -52,7 +53,7 @@ public:
     EditorDock* get_output_dock() const         { return dock_output; }
     EditorDock* get_viewport_2d() const         { return workspace_2d; }
     EditorDock* get_viewport_3d() const         { return workspace_3d; }
-    EditorDock* get_script_editor() const       { return workspace_script; }
+    ScriptEditorDock* get_script_editor() const { return workspace_script; }
 
 private:
     /*layout principal*/
@@ -97,7 +98,7 @@ private:
 
     EditorDock* workspace_2d = nullptr;
     EditorDock* workspace_3d = nullptr; // Reservado internamente, no visible en la UI
-    EditorDock* workspace_script = nullptr;
+    ScriptEditorDock* workspace_script = nullptr;
 
     EditorDock* dock_inspector = nullptr;
     EditorDock* dock_signals = nullptr;
@@ -111,8 +112,9 @@ private:
 
     // Dimensiones preservadas de los docks perifericos al redimensionar la ventana
     float right_dock_width   = 300.0f;
-    float bottom_dock_height = 180.0f;
+    float bottom_dock_height = 240.0f;
     float left_bottom_height = 240.0f;
+    bool left_split_user_resized = false;
     bool updating_layout     = false;
 
     /*metodos internos*/

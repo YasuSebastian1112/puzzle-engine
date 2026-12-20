@@ -11,6 +11,7 @@
 #include "classes/interface/label.h"
 #include "classes/resources/font_resource.h"
 #include "core/class_db.h"
+#include <algorithm>
 
 /*ciclo de vida*/
 
@@ -34,6 +35,11 @@ EditorDock::EditorDock(const String& p_title, const String& p_placeholder)
         placeholder_label->set_custom_minimum_size(Vector2(120.0f, 36.0f));
         content_vbox->add_child(placeholder_label);
     }
+}
+
+Vector2 EditorDock::get_minimum_size() const {
+    Vector2 min_sz = get_custom_minimum_size();
+    return Vector2(std::max(min_sz.x, 120.0f), std::max(min_sz.y, 80.0f));
 }
 
 /*utilidades*/

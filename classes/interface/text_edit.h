@@ -32,6 +32,14 @@ public:
         return editable;
     }
 
+    /*tipos para resaltado de sintaxis*/
+    struct HighlightSpan {
+        size_t start = 0;
+        size_t length = 0;
+        Color color = Color::white();
+    };
+    using HighlightCallback = std::function<std::vector<HighlightSpan>(size_t, const String&)>;
+
     /*propiedades de texto*/
     void set_text(const String& p_text);
     String get_text() const;
@@ -92,6 +100,19 @@ public:
     void set_style_read_only(const Ref<StyleBox>& p_style);
     const Ref<StyleBox>& get_style_read_only() const { return style_read_only; }
 
+    /*zoom y resaltado*/
+    void set_zoom_enabled(bool p_enabled) { zoom_enabled = p_enabled; }
+    bool is_zoom_enabled() const { return zoom_enabled; }
+
+    void set_font_size(int p_size);
+    int get_font_size() const { return font_size; }
+    void zoom_in();
+    void zoom_out();
+    void reset_zoom();
+
+    void set_syntax_highlighter(HighlightCallback p_cb);
+    void clear_syntax_highlighter();
+
 private:
     /*estructuras internas*/
     struct UndoState {
@@ -128,6 +149,12 @@ private:
     Color color_line_number  = Color(0.46f, 0.50f, 0.58f, 1.0f);
     Color color_current_line = Color(0.16f, 0.19f, 0.25f, 0.70f);
     Color color_selection    = Color(0.20f, 0.52f, 0.86f, 0.42f);
+
+    HighlightCallback syntax_highlighter;
+    int font_size = 15;
+    int min_font_size = 9;
+    int max_font_size = 36;
+    bool zoom_enabled = false;
 
     int tab_size = 4;
     float caret_blink_timer = 0.0f;

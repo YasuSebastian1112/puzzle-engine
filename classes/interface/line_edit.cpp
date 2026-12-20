@@ -271,7 +271,7 @@ Vector2 LineEdit::get_minimum_size() const {
     _ensure_default_font();
     Vector2 custom = get_custom_minimum_size();
     float h = font.is_valid() ? (font->get_line_height() + 12.0f) : 28.0f;
-    return Vector2(std::max(std::max(60.0f, get_size().x), custom.x), std::max(std::max(h, get_size().y), custom.y));
+    return Vector2(std::max(60.0f, custom.x), std::max(h, custom.y));
 }
 
 void LineEdit::_process(float p_delta) {

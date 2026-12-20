@@ -65,7 +65,7 @@ bool RenderingTexture::load_from_file(const std::string& p_filepath, bool p_filt
         return false;
     }
 
-    bool success = create_from_rgba8(width, height, data, p_filter_linear);
+    bool success = create_from_rgba8(width, height, data, p_filter_linear, p_filter_linear);
     stbi_image_free(data);
 
     return success;
@@ -94,7 +94,7 @@ bool RenderingTexture::load_from_memory(const uint8_t* p_buffer, size_t p_size, 
         return false;
     }
 
-    bool success = create_from_rgba8(width, height, data, p_filter_linear);
+    bool success = create_from_rgba8(width, height, data, p_filter_linear, p_filter_linear);
     stbi_image_free(data);
 
     return success;
@@ -104,7 +104,7 @@ bool RenderingTexture::create_from_memory(uint32_t p_width, uint32_t p_height, c
     return create_from_rgba8(static_cast<int>(p_width), static_cast<int>(p_height), p_pixels, p_filter_linear);
 }
 
-bool RenderingTexture::create_from_rgba8(int p_width, int p_height, const uint8_t* p_pixels, bool p_filter_linear) {
+bool RenderingTexture::create_from_rgba8(int p_width, int p_height, const uint8_t* p_pixels, bool p_filter_linear, bool p_generate_mipmaps) {
     // Valida dimensiones y puntero de pixeles antes de operar sobre el contexto grafico
     if (p_width <= 0 || p_height <= 0 || !p_pixels) return false;
 
@@ -115,16 +115,24 @@ bool RenderingTexture::create_from_rgba8(int p_width, int p_height, const uint8_
 
     glBindTexture(GL_TEXTURE_2D, m_texture_id);
 
-    // Configura filtrado y envoltura CLAMP_TO_EDGE para evitar sangrado en bordes transparentes
-    GLint filter = p_filter_linear ? GL_LINEAR : GL_NEAREST;
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
     // Alinea desempaquetado a 1 byte y transfiere el buffer RGBA8 a memoria de video
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, p_width, p_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, p_pixels);
+
+    // Usa mipmaps solo en imagenes/iconos para no difuminar atlas de fuentes
+    if (p_filter_linear && p_generate_mipmaps) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    } else {
+        GLint filter = p_filter_linear ? GL_LINEAR : GL_NEAREST;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    }
+
+    // Configura envoltura CLAMP_TO_EDGE para evitar sangrado en bordes transparentes
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
     glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -132,7 +140,6 @@ bool RenderingTexture::create_from_rgba8(int p_width, int p_height, const uint8_
     m_height = static_cast<uint32_t>(p_height);
     return true;
 }
-
 /*acceso y modificacion*/
 
 void RenderingTexture::set_id(uint32_t p_id) {

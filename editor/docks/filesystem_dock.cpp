@@ -229,6 +229,7 @@ void FileSystemDock::_rebuild_list() {
         btn->set_icon_layout(Button::IconLayout::Left);
         btn->set_icon_size(Vector2(16.0f, 16.0f));
         btn->set_custom_minimum_size(Vector2(row_w, 26.0f));
+        btn->set_size(Vector2(row_w, 26.0f));
 
         bool is_sel = (!entry.is_dir && entry.res_path == selected_path);
         _apply_flat_btn(btn, is_sel);
@@ -283,35 +284,36 @@ void FileSystemDock::_update_responsive_layout() {
     constexpr float FILTER_H = 28.0f;
     constexpr float V_SEPS   = 12.0f;
 
-    float inner_w  = std::floor(std::max(120.0f, sz.x - PAD_X));
-    float inner_h  = std::floor(std::max(80.0f,  sz.y - PAD_Y));
-    float scroll_h = std::floor(std::max(40.0f,  inner_h - NAV_H - FILTER_H - V_SEPS));
+    float inner_w  = std::floor(std::max(80.0f, sz.x - PAD_X));
+    float inner_h  = std::floor(std::max(80.0f, sz.y - PAD_Y));
+    float scroll_h = std::floor(std::max(40.0f, inner_h - NAV_H - FILTER_H - V_SEPS));
 
-    nav_hbox->set_custom_minimum_size(Vector2(inner_w, NAV_H));
+    // Mantiene minimos pequenos en X para permitir encoger el dock libremente con el SplitContainer
+    nav_hbox->set_custom_minimum_size(Vector2(0.0f, NAV_H));
     nav_hbox->set_size(Vector2(inner_w, NAV_H));
 
-    float path_w = std::floor(std::max(60.0f, inner_w - 28.0f - 28.0f - 8.0f));
-    lbl_path->set_custom_minimum_size(Vector2(path_w, NAV_H));
+    float path_w = std::floor(std::max(24.0f, inner_w - 28.0f - 28.0f - 8.0f));
+    lbl_path->set_custom_minimum_size(Vector2(0.0f, NAV_H));
     lbl_path->set_size(Vector2(path_w, NAV_H));
 
-    filter_edit->set_custom_minimum_size(Vector2(inner_w, FILTER_H));
+    filter_edit->set_custom_minimum_size(Vector2(0.0f, FILTER_H));
     filter_edit->set_size(Vector2(inner_w, FILTER_H));
 
-    list_scroll->set_custom_minimum_size(Vector2(inner_w, scroll_h));
+    list_scroll->set_custom_minimum_size(Vector2(0.0f, scroll_h));
     list_scroll->set_size(Vector2(inner_w, scroll_h));
 
     // Reajusta el ancho de las filas visibles al nuevo ancho del dock
-    float row_w = std::floor(std::max(100.0f, inner_w - 14.0f));
+    float row_w = std::floor(std::max(60.0f, inner_w - 14.0f));
     for (size_t i = 0; i < list_vbox->get_child_count(); ++i) {
         if (Interface* item_ui = Object::cast_to<Interface>(list_vbox->get_child(i))) {
-            item_ui->set_custom_minimum_size(Vector2(row_w, 26.0f));
+            item_ui->set_custom_minimum_size(Vector2(0.0f, 26.0f));
             item_ui->set_size(Vector2(row_w, 26.0f));
         }
     }
 
+    content_vbox->queue_sort();
     queue_redraw();
 }
-
 /*procesamiento*/
 
 void FileSystemDock::_process(float p_delta) {

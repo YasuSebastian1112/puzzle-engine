@@ -249,6 +249,30 @@ void TextEdit::set_font(const Ref<FontResource>& p_font) {
     }
 }
 
+void TextEdit::set_font_size(int p_size) {
+    int clamped = std::clamp(p_size, min_font_size, max_font_size);
+    if (font_size != clamped) {
+        font_size = clamped;
+        font = FontResource::get_default_font(font_size);
+        _ensure_caret_visible();
+        queue_redraw();
+    }
+}
+
+void TextEdit::zoom_in()    { set_font_size(font_size + 1); }
+void TextEdit::zoom_out()   { set_font_size(font_size - 1); }
+void TextEdit::reset_zoom() { set_font_size(15); }
+
+void TextEdit::set_syntax_highlighter(HighlightCallback p_cb) {
+    syntax_highlighter = std::move(p_cb);
+    queue_redraw();
+}
+
+void TextEdit::clear_syntax_highlighter() {
+    syntax_highlighter = nullptr;
+    queue_redraw();
+}
+
 /*cursor, seleccion y comandos*/
 
 String TextEdit::get_line(size_t p_line) const {
@@ -548,14 +572,19 @@ void TextEdit::_process(float p_delta) {
     Vector2 mouse_pos = Input::get_mouse_position();
 
     // Desplazamiento vertical y horizontal con rueda del mouse
+    // Zoom con Ctrl + rueda o desplazamiento vertical/horizontal normal
     if (rect.has_point(mouse_pos)) {
         Vector2 wheel = Input::get_mouse_scroll();
         if (wheel.y != 0.0f) {
-            float row_h = _get_row_height();
-            float view_h = std::max(row_h, rect.size.y - PADDING_Y * 2.0f);
-            max_scroll_y = std::max(0.0f, static_cast<float>(lines.size()) * row_h - view_h);
-            scroll_y = std::clamp(scroll_y - wheel.y * row_h * 3.0f, 0.0f, max_scroll_y);
-            queue_redraw();
+            if (zoom_enabled && Input::is_ctrl_pressed()) {
+                set_font_size(font_size + (wheel.y > 0.0f ? 1 : -1));
+            } else {
+                float row_h = _get_row_height();
+                float view_h = std::max(row_h, rect.size.y - PADDING_Y * 2.0f);
+                max_scroll_y = std::max(0.0f, static_cast<float>(lines.size()) * row_h - view_h);
+                scroll_y = std::clamp(scroll_y - wheel.y * row_h * 3.0f, 0.0f, max_scroll_y);
+                queue_redraw();
+            }
         }
         if (wheel.x != 0.0f) {
             scroll_x = std::max(0.0f, scroll_x - wheel.x * 24.0f);
@@ -987,25 +1016,34 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
 
     for (size_t i = first_visible; i < last_visible; ++i) {
         float row_y = rect.position.y + PADDING_Y + static_cast<float>(i) * row_h - scroll_y;
-
-        // Resalta la fila donde se encuentra el cursor activo
-        if (highlight_current_line && has_focus() && i == caret_line) {
-            p_geometry->draw_rect(
-                Rect2(rect.position.x + gutter_w, row_y, std::max(0.0f, rect.size.x - gutter_w), row_h),
-                color_current_line * mod, true
-            );
-        }
-
-        if (draw_line_numbers && gutter_w > 0.0f) {
-            String num_str = std::to_string(i + 1);
-            Vector2 num_sz = font->get_string_size(num_str);
-            Color num_col = (has_focus() && i == caret_line) ? Color(0.82f, 0.86f, 0.94f, 1.0f) : color_line_number;
-            font->draw_text(
-                p_geometry,
-                Vector2(std::floor(rect.position.x + gutter_w - num_sz.x - 8.0f), std::floor(row_y + text_y_offset)),
-                num_str,
-                num_col * mod
-            );
+        if (lines[i].empty()) continue;
+            float base_x = std::floor(rect.position.x + gutter_w + PADDING_X - scroll_x);
+            float draw_y = std::floor(row_y + text_y_offset);
+            if (syntax_highlighter) {
+                std::vector<HighlightSpan> spans = syntax_highlighter(i, lines[i]);
+                float cur_x = base_x;
+                size_t cursor = 0;
+                for (const auto& sp : spans) {
+                    if (sp.start > cursor && cursor < lines[i].size()) {
+                        String gap = lines[i].substr(cursor, sp.start - cursor);
+                        font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), gap, active_text_col * mod);
+                        cur_x += font->get_string_size(gap).x;
+                    }
+                    if (sp.start < lines[i].size() && sp.length > 0) {
+                        size_t len = std::min(sp.length, lines[i].size() - sp.start);
+                        String seg = lines[i].substr(sp.start, len);
+                        Color col = editable ? sp.color : Color(sp.color.r, sp.color.g, sp.color.b, sp.color.a * 0.55f);
+                        font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), seg, col * mod);
+                        cur_x += font->get_string_size(seg).x;
+                        cursor = sp.start + len;
+                    }
+                }
+                if (cursor < lines[i].size()) {
+                    String tail = lines[i].substr(cursor);
+                    font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), tail, active_text_col * mod);
+                }
+        } else {
+                font->draw_text(p_geometry, Vector2(base_x, draw_y), lines[i], active_text_col * mod);
         }
     }
 

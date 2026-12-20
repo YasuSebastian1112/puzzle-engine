@@ -32,7 +32,7 @@ public:
     bool load_from_file(const std::string& p_filepath, bool p_filter_linear = false);
     bool load_from_memory(const uint8_t* p_buffer, size_t p_size, bool p_filter_linear = false);
     bool create_from_memory(uint32_t p_width, uint32_t p_height, const uint8_t* p_pixels, bool p_filter_linear = false);
-    bool create_from_rgba8(int p_width, int p_height, const uint8_t* p_pixels, bool p_filter_linear = true);
+    bool create_from_rgba8(int p_width, int p_height, const uint8_t* p_pixels, bool p_filter_linear = true, bool p_generate_mipmaps = false);
 
     /*enlace y renderizado*/
     void bind(uint32_t p_slot = 0) const;

@@ -9,6 +9,7 @@
 #include "editor/editor_theme.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/docks/script_editor_dock.h"
 #include "classes/interface/margin_container.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/split_container.h"
@@ -184,7 +185,7 @@ void EditorWorkspace::_build_dock_layout() {
     workspace_2d = new EditorDock("2D", "Viewport 2D (Camera2D + Grilla)");
     center_tabs->add_child(workspace_2d);
 
-    workspace_script = new EditorDock("Script", "Editor de codigo (C++ / Witch Craft)");
+    workspace_script = new ScriptEditorDock("Script");
     center_tabs->add_child(workspace_script);
 
     // Workspace 3D instanciado internamente pero desconectado de las pestanas visibles
@@ -218,7 +219,18 @@ void EditorWorkspace::_build_dock_layout() {
     // Recuerda el nuevo tamano elegido por el usuario al arrastrar los divisores
     right_hsplit->connect("dragged",  [this](const std::vector<Variant>&) { _sync_dock_sizes_from_splits(); });
     center_vsplit->connect("dragged", [this](const std::vector<Variant>&) { _sync_dock_sizes_from_splits(); });
-    left_vsplit->connect("dragged",   [this](const std::vector<Variant>&) { _sync_dock_sizes_from_splits(); });
+    left_vsplit->connect("dragged", [this](const std::vector<Variant>&) {
+        if (!updating_layout) {
+            left_split_user_resized = true;
+            _sync_dock_sizes_from_splits();
+        }
+    });
+
+    dock_filesystem->set_on_file_activated([this](const String& p_res_path) {
+    if (workspace_script && workspace_script->open_file(p_res_path)) {
+        set_workspace_mode(WorkspaceMode::Script);
+    }
+});
 }
 
 /*proyecto y navegacion de workspaces*/
