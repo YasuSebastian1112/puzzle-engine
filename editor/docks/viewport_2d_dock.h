@@ -1,0 +1,102 @@
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
+// Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
+// All rights reserved.
+// ========================================================================= //
+
+#pragma once
+
+#include "editor/docks/editor_dock.h"
+#include "editor/viewport/editor_camera_2d_controller.h"
+#include "editor/viewport/viewport_2d_guides.h"
+#include <vector>
+
+class HBoxContainer;
+class Button;
+class Label;
+class Viewport2DCanvas;
+
+class Viewport2DDock : public EditorDock {
+    CLASS_TYPE(Viewport2DDock, EditorDock);
+
+public:
+    /*tipos y enums*/
+    enum class ToolMode {
+        Select,
+        Move,
+        Rotate,
+        Scale
+    };
+
+    /*ciclo de vida*/
+    Viewport2DDock(const String& p_title = "2D");
+    virtual ~Viewport2DDock() override = default;
+
+    virtual void _process(float p_delta) override;
+
+    /*gestion de escenas activas*/
+    void new_scene(const String& p_name = "");
+    bool open_scene(const String& p_res_path);
+    void close_scene(int p_index);
+    void select_scene(int p_index);
+
+    /*herramientas y vista*/
+    void set_tool_mode(ToolMode p_mode);
+    ToolMode get_tool_mode() const { return current_tool; }
+
+    EditorCamera2DController* get_camera_controller() const;
+
+private:
+    /*datos de cada pestana de escena abierta*/
+    struct SceneTab {
+        String title;
+        String res_path;
+        bool dirty = false;
+        EditorCamera2DController::CameraState camera_state;
+    };
+
+    /*barra de pestanas de escenas*/
+    HBoxContainer* scene_tabs_hbox = nullptr;
+    HBoxContainer* scene_tabs_list_hbox = nullptr;
+    Button* btn_new_scene = nullptr;
+
+    /*barra superior de herramientas*/
+    HBoxContainer* toolbar_hbox = nullptr;
+    Button* btn_tool_select = nullptr;
+    Button* btn_tool_move = nullptr;
+    Button* btn_tool_rotate = nullptr;
+    Button* btn_tool_scale = nullptr;
+
+    Button* btn_toggle_grid = nullptr;
+    Button* btn_toggle_snap = nullptr;
+    Button* btn_toggle_axes = nullptr;
+    Button* btn_toggle_bounds = nullptr;
+
+    Button* btn_zoom_out = nullptr;
+    Button* btn_zoom_reset = nullptr;
+    Button* btn_zoom_in = nullptr;
+    Label* lbl_coords = nullptr;
+
+    /*lienzo 2D*/
+    Viewport2DCanvas* canvas = nullptr;
+
+    /*estado interno*/
+    std::vector<SceneTab> scene_tabs;
+    int active_scene_index = -1;
+    int untitled_counter = 1;
+
+    ToolMode current_tool = ToolMode::Select;
+    bool snap_enabled = false;
+    Viewport2DGuides::Settings guide_settings;
+    Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
+
+    /*metodos internos*/
+    void _build_ui();
+    void _rebuild_scene_tabs();
+    void _refresh_toolbar_styles();
+    void _update_responsive_layout();
+    void _update_status_labels();
+
+    static void _apply_toolbar_btn(Button* p_btn, bool p_active);
+};

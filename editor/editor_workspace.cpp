@@ -10,6 +10,7 @@
 #include "editor/docks/editor_dock.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/script_editor_dock.h"
+#include "editor/docks/viewport_2d_dock.h"
 #include "classes/interface/margin_container.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/split_container.h"
@@ -182,7 +183,7 @@ void EditorWorkspace::_build_dock_layout() {
     center_tabs->set_custom_minimum_size(Vector2(280.0f, 180.0f));
     center_vsplit->add_child(center_tabs);
 
-    workspace_2d = new EditorDock("2D", "Viewport 2D (Camera2D + Grilla)");
+    workspace_2d = new Viewport2DDock("2D");
     center_tabs->add_child(workspace_2d);
 
     workspace_script = new ScriptEditorDock("Script");
@@ -227,10 +228,14 @@ void EditorWorkspace::_build_dock_layout() {
     });
 
     dock_filesystem->set_on_file_activated([this](const String& p_res_path) {
-    if (workspace_script && workspace_script->open_file(p_res_path)) {
+    if (p_res_path.size() >= 4 && p_res_path.substr(p_res_path.size() - 4) == ".pzs") {
+        if (workspace_2d && workspace_2d->open_scene(p_res_path)) {
+            set_workspace_mode(WorkspaceMode::Mode2D);
+        }
+    } else if (workspace_script && workspace_script->open_file(p_res_path)) {
         set_workspace_mode(WorkspaceMode::Script);
     }
-});
+    });
 }
 
 /*proyecto y navegacion de workspaces*/

@@ -44,29 +44,29 @@ enum class TokenType {
 
 /*superficie del editor de codigo*/
 
-inline const Color EDITOR_BG         = rgb(24,  28,  36);         // Fondo principal del lienzo de codigo
-inline const Color GUTTER_BG         = rgb(20,  23,  30);         // Fondo de la columna de numeros de linea
-inline const Color LINE_NUMBER       = rgb(92,  104, 124);        // Numeros de linea inactivos
-inline const Color LINE_NUMBER_ACT   = rgb(210, 218, 232);        // Numero de la linea actual
-inline const Color CURRENT_LINE_BG   = rgb(34,  40,  52, 0.70f);  // Resaltado sutil de la linea activa
-inline const Color SELECTION_BG      = rgb(58,  104, 168, 0.45f); // Fondo de seleccion de texto
-inline const Color CARET             = rgb(235, 240, 248);        // Cursor de escritura
+inline const Color EDITOR_BG         = rgb(12,  14,  19);         // Fondo casi negro para contraste maximo
+inline const Color GUTTER_BG         = rgb(9,   11,  15);         // Fondo de la columna de numeros de linea
+inline const Color LINE_NUMBER       = rgb(92,  106, 130);        // Numeros de linea inactivos
+inline const Color LINE_NUMBER_ACT   = rgb(255, 255, 255);        // Numero de la linea actual
+inline const Color CURRENT_LINE_BG   = rgb(28,  34,  48, 0.85f);  // Resaltado de la linea activa
+inline const Color SELECTION_BG      = rgb(0,   110, 255, 0.45f); // Fondo de seleccion de texto
+inline const Color CARET             = rgb(255, 255, 255);        // Cursor de escritura
 
-/*paleta de sintaxis puzzle (.pzl / .pzs)*/
+/*paleta de sintaxis puzzle (.pzl / .pzs - saturacion maxima / neon)*/
 
-inline const Color TEXT_DEFAULT      = rgb(216, 222, 233);        // Texto general
-inline const Color SECTION           = rgb(229, 192, 123);        // Amarillo dorado: [project], [node], [connection]
-inline const Color NODE_TYPE         = rgb(86,  182, 194);        // Cian: nombres de clases/nodos del motor
-inline const Color PROPERTY          = rgb(138, 180, 248);        // Azul claro: claves de propiedades
-inline const Color RESOURCE_PATH     = rgb(118, 215, 196);        // Agua/menta brillante: rutas res://
-inline const Color TYPE_CONSTRUCTOR  = rgb(198, 120, 221);        // Morado suave: Vector2, Color, Rect2
-inline const Color BOOLEAN           = rgb(224, 108, 117);        // Coral/rojo: true, false
-inline const Color NUMBER            = rgb(209, 154, 102);        // Naranja calido: enteros y flotantes
-inline const Color STRING            = rgb(152, 195, 121);        // Verde menta: cadenas de texto
-inline const Color COMMENT           = rgb(106, 118, 138);        // Gris azulado: comentarios
-inline const Color OPERATOR          = rgb(171, 178, 191);        // Gris claro: = y :
-inline const Color PUNCTUATION       = rgb(148, 158, 174);        // Gris medio: [, ], (, ), ,
-inline const Color ERROR_UNDERLINE   = rgb(235, 87,  87);         // Rojo vivo: errores de sintaxis
+inline const Color TEXT_DEFAULT      = rgb(240, 245, 255);        // Texto general
+inline const Color SECTION           = rgb(255, 240, 0);          // Amarillo neon: [project], [node], [connection]
+inline const Color NODE_TYPE         = rgb(0,   255, 240);        // Cian electrico: nombres de clases/nodos del motor
+inline const Color PROPERTY          = rgb(0,   140, 255);        // Azul electrico: claves de propiedades
+inline const Color RESOURCE_PATH     = rgb(0,   255, 145);        // Verde menta neon: rutas res://
+inline const Color TYPE_CONSTRUCTOR  = rgb(210, 0,   255);        // Morado neon: Vector2, Color, Rect2
+inline const Color BOOLEAN           = rgb(255, 0,   40);         // Rojo puro: true, false
+inline const Color NUMBER            = rgb(255, 115, 0);          // Naranja fosforescente: enteros y flotantes
+inline const Color STRING            = rgb(0,   255, 65);         // Verde radioactivo: cadenas de texto
+inline const Color COMMENT           = rgb(100, 118, 142);        // Gris azulado: comentarios
+inline const Color OPERATOR          = rgb(210, 220, 240);        // Gris brillante: = y :
+inline const Color PUNCTUATION       = rgb(175, 188, 210);        // Gris medio: [, ], (, ), ,
+inline const Color ERROR_UNDERLINE   = rgb(255, 0,   0);          // Rojo puro: errores de sintaxis
 
 /*consulta por tipo de token*/
 

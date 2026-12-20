@@ -47,32 +47,32 @@ enum class TokenType {
 
 /*superficie del editor de codigo*/
 
-inline const Color EDITOR_BG         = rgb(24,  28,  36);         // Fondo principal del lienzo de codigo
-inline const Color GUTTER_BG         = rgb(20,  23,  30);         // Fondo de la columna de numeros de linea
-inline const Color LINE_NUMBER       = rgb(92,  104, 124);        // Numeros de linea inactivos
-inline const Color LINE_NUMBER_ACT   = rgb(210, 218, 232);        // Numero de la linea actual
-inline const Color CURRENT_LINE_BG   = rgb(34,  40,  52, 0.70f);  // Resaltado sutil de la linea activa
-inline const Color SELECTION_BG      = rgb(58,  104, 168, 0.45f); // Fondo de seleccion de texto
-inline const Color CARET             = rgb(235, 240, 248);        // Cursor de escritura
+inline const Color EDITOR_BG         = rgb(12,  14,  19);         // Fondo casi negro para contraste maximo
+inline const Color GUTTER_BG         = rgb(9,   11,  15);         // Fondo de la columna de numeros de linea
+inline const Color LINE_NUMBER       = rgb(92,  106, 130);        // Numeros de linea inactivos
+inline const Color LINE_NUMBER_ACT   = rgb(255, 255, 255);        // Numero de la linea actual
+inline const Color CURRENT_LINE_BG   = rgb(28,  34,  48, 0.85f);  // Resaltado de la linea activa
+inline const Color SELECTION_BG      = rgb(0,   110, 255, 0.45f); // Fondo de seleccion de texto
+inline const Color CARET             = rgb(255, 255, 255);        // Cursor de escritura
 
-/*paleta de sintaxis c / cpp / headers*/
+/*paleta de sintaxis c / cpp / headers (saturacion maxima / neon)*/
 
-inline const Color TEXT_DEFAULT      = rgb(216, 222, 233);        // Identificadores generales
-inline const Color KEYWORD           = rgb(198, 120, 221);        // Morado suave: class, const, virtual, public
-inline const Color CONTROL_FLOW      = rgb(224, 108, 117);        // Coral/rojo: if, else, for, while, return
-inline const Color TYPE              = rgb(86,  182, 194);        // Cian: int, float, Vector2, Node, String
-inline const Color FUNCTION          = rgb(97,  175, 239);        // Azul brillante: funciones y metodos
-inline const Color VARIABLE          = rgb(229, 233, 240);        // Blanco hielo: variables locales
-inline const Color MEMBER            = rgb(163, 190, 224);        // Azul claro: miembros de clase
-inline const Color NUMBER            = rgb(209, 154, 102);        // Naranja calido: enteros, floats, hex
-inline const Color STRING            = rgb(152, 195, 121);        // Verde menta: strings y char
-inline const Color COMMENT           = rgb(106, 118, 138);        // Gris azulado: comentarios
-inline const Color PREPROCESSOR      = rgb(229, 192, 123);        // Amarillo dorado: #include, #pragma, #define
-inline const Color MACRO             = rgb(209, 154, 102);        // Ambar: macros en mayusculas
-inline const Color NAMESPACE         = rgb(136, 192, 208);        // Turquesa: namespaces (std, fs, ClassDB)
-inline const Color OPERATOR          = rgb(171, 178, 191);        // Gris claro: operadores (+, ->, ::)
-inline const Color PUNCTUATION       = rgb(148, 158, 174);        // Gris medio: llaves, parentesis, ;
-inline const Color ERROR_UNDERLINE   = rgb(235, 87,  87);         // Rojo vivo: errores de sintaxis
+inline const Color TEXT_DEFAULT      = rgb(240, 245, 255);        // Identificadores generales
+inline const Color KEYWORD           = rgb(210, 0,   255);        // Morado neon: class, const, virtual, public
+inline const Color CONTROL_FLOW      = rgb(255, 0,   40);         // Rojo puro: if, else, for, while, return
+inline const Color TYPE              = rgb(0,   255, 240);        // Cian electrico: int, float, Vector2, Node, String
+inline const Color FUNCTION          = rgb(0,   140, 255);        // Azul electrico: funciones y metodos
+inline const Color VARIABLE          = rgb(255, 255, 255);        // Blanco puro: variables locales
+inline const Color MEMBER            = rgb(60,  200, 255);        // Celeste neon: miembros de clase
+inline const Color NUMBER            = rgb(255, 115, 0);          // Naranja fosforescente: enteros, floats, hex
+inline const Color STRING            = rgb(0,   255, 65);         // Verde radioactivo: strings y char
+inline const Color COMMENT           = rgb(100, 118, 142);        // Gris azulado: comentarios
+inline const Color PREPROCESSOR      = rgb(255, 240, 0);          // Amarillo neon: #include, #pragma, #define
+inline const Color MACRO             = rgb(255, 60,  0);          // Naranja-rojo neon: macros en mayusculas
+inline const Color NAMESPACE         = rgb(0,   210, 255);        // Azul cian neon: namespaces (std, fs, ClassDB)
+inline const Color OPERATOR          = rgb(210, 220, 240);        // Gris brillante: operadores (+, ->, ::)
+inline const Color PUNCTUATION       = rgb(175, 188, 210);        // Gris medio: llaves, parentesis, ;
+inline const Color ERROR_UNDERLINE   = rgb(255, 0,   0);          // Rojo puro: errores de sintaxis
 
 /*consulta por tipo de token*/
 

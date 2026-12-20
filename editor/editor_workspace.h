@@ -20,6 +20,7 @@ class Label;
 class EditorDock;
 class FileSystemDock;
 class ScriptEditorDock;
+class Viewport2DDock;
 
 class EditorWorkspace : public Interface {
     CLASS_TYPE(EditorWorkspace, Interface);
@@ -51,7 +52,7 @@ public:
     FileSystemDock* get_filesystem_dock() const { return dock_filesystem; }
     EditorDock* get_inspector_dock() const      { return dock_inspector; }
     EditorDock* get_output_dock() const         { return dock_output; }
-    EditorDock* get_viewport_2d() const         { return workspace_2d; }
+    Viewport2DDock* get_viewport_2d() const         { return workspace_2d; }
     EditorDock* get_viewport_3d() const         { return workspace_3d; }
     ScriptEditorDock* get_script_editor() const { return workspace_script; }
 
@@ -96,7 +97,7 @@ private:
     EditorDock* dock_import = nullptr;
     FileSystemDock* dock_filesystem = nullptr;
 
-    EditorDock* workspace_2d = nullptr;
+    Viewport2DDock* workspace_2d;
     EditorDock* workspace_3d = nullptr; // Reservado internamente, no visible en la UI
     ScriptEditorDock* workspace_script = nullptr;
 

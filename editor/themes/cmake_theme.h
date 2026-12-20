@@ -45,30 +45,30 @@ enum class TokenType {
 
 /*superficie del editor de codigo*/
 
-inline const Color EDITOR_BG         = rgb(24,  28,  36);         // Fondo principal del lienzo de codigo
-inline const Color GUTTER_BG         = rgb(20,  23,  30);         // Fondo de la columna de numeros de linea
-inline const Color LINE_NUMBER       = rgb(92,  104, 124);        // Numeros de linea inactivos
-inline const Color LINE_NUMBER_ACT   = rgb(210, 218, 232);        // Numero de la linea actual
-inline const Color CURRENT_LINE_BG   = rgb(34,  40,  52, 0.70f);  // Resaltado sutil de la linea activa
-inline const Color SELECTION_BG      = rgb(58,  104, 168, 0.45f); // Fondo de seleccion de texto
-inline const Color CARET             = rgb(235, 240, 248);        // Cursor de escritura
+inline const Color EDITOR_BG         = rgb(12,  14,  19);         // Fondo casi negro para contraste maximo
+inline const Color GUTTER_BG         = rgb(9,   11,  15);         // Fondo de la columna de numeros de linea
+inline const Color LINE_NUMBER       = rgb(92,  106, 130);        // Numeros de linea inactivos
+inline const Color LINE_NUMBER_ACT   = rgb(255, 255, 255);        // Numero de la linea actual
+inline const Color CURRENT_LINE_BG   = rgb(28,  34,  48, 0.85f);  // Resaltado de la linea activa
+inline const Color SELECTION_BG      = rgb(0,   110, 255, 0.45f); // Fondo de seleccion de texto
+inline const Color CARET             = rgb(255, 255, 255);        // Cursor de escritura
 
-/*paleta de sintaxis cmake*/
+/*paleta de sintaxis cmake (saturacion maxima / neon)*/
 
-inline const Color TEXT_DEFAULT      = rgb(216, 222, 233);        // Argumentos generales
-inline const Color COMMAND           = rgb(97,  175, 239);        // Azul brillante: comandos de CMake
-inline const Color CONTROL_FLOW      = rgb(224, 108, 117);        // Coral/rojo: if, foreach, function, macro
-inline const Color KEYWORD           = rgb(198, 120, 221);        // Morado suave: PUBLIC, PRIVATE, STATIC, REQUIRED
-inline const Color VARIABLE          = rgb(229, 192, 123);        // Amarillo dorado: ${VAR}, $ENV{VAR}
-inline const Color PROPERTY          = rgb(86,  182, 194);        // Cian: propiedades de CMake y targets
-inline const Color GENERATOR_EXPR    = rgb(240, 146, 98);         // Naranja vibrante: expresiones generadoras $<...>
-inline const Color TARGET            = rgb(136, 192, 208);        // Turquesa: nombres de targets
-inline const Color NUMBER            = rgb(209, 154, 102);        // Naranja calido: numeros y versiones
-inline const Color STRING            = rgb(152, 195, 121);        // Verde menta: cadenas y rutas
-inline const Color COMMENT           = rgb(106, 118, 138);        // Gris azulado: comentarios #
-inline const Color OPERATOR          = rgb(208, 135, 112);        // Terracota: AND, OR, NOT, STREQUAL
-inline const Color PUNCTUATION       = rgb(148, 158, 174);        // Gris medio: parentesis y separadores
-inline const Color ERROR_UNDERLINE   = rgb(235, 87,  87);         // Rojo vivo: errores de sintaxis
+inline const Color TEXT_DEFAULT      = rgb(240, 245, 255);        // Argumentos generales
+inline const Color COMMAND           = rgb(0,   140, 255);        // Azul electrico: comandos de CMake
+inline const Color CONTROL_FLOW      = rgb(255, 0,   40);         // Rojo puro: if, foreach, function, macro
+inline const Color KEYWORD           = rgb(210, 0,   255);        // Morado neon: PUBLIC, PRIVATE, STATIC, REQUIRED
+inline const Color VARIABLE          = rgb(255, 240, 0);          // Amarillo neon: ${VAR}, $ENV{VAR}
+inline const Color PROPERTY          = rgb(0,   255, 240);        // Cian electrico: propiedades de CMake y targets
+inline const Color GENERATOR_EXPR    = rgb(255, 60,  0);          // Naranja-rojo neon: expresiones generadoras $<...>
+inline const Color TARGET            = rgb(0,   210, 255);        // Azul cian neon: nombres de targets
+inline const Color NUMBER            = rgb(255, 115, 0);          // Naranja fosforescente: numeros y versiones
+inline const Color STRING            = rgb(0,   255, 65);         // Verde radioactivo: cadenas y rutas
+inline const Color COMMENT           = rgb(100, 118, 142);        // Gris azulado: comentarios #
+inline const Color OPERATOR          = rgb(255, 0,   150);        // Magenta neon: AND, OR, NOT, STREQUAL
+inline const Color PUNCTUATION       = rgb(175, 188, 210);        // Gris medio: parentesis y separadores
+inline const Color ERROR_UNDERLINE   = rgb(255, 0,   0);          // Rojo puro: errores de sintaxis
 
 /*consulta por tipo de token*/
 
