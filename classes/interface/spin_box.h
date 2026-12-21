@@ -43,6 +43,9 @@ public:
     void set_editable(bool p_editable);
     bool is_editable() const { return editable; }
 
+    void set_text_input_enabled(bool p_enabled);
+    bool is_text_input_enabled() const { return text_input_enabled; }
+
     void set_prefix(const String& p_prefix);
     const String& get_prefix() const { return prefix; }
 
@@ -52,6 +55,7 @@ public:
     void set_font(const Ref<FontResource>& p_font);
     const Ref<FontResource>& get_font() const { return font; }
 
+    bool is_editing_text() const { return editing_text; }
     void set_on_value_changed(std::function<void(double)> p_callback) { on_value_changed_callback = std::move(p_callback); }
 
 private:
@@ -69,12 +73,27 @@ private:
     float drag_start_x = 0.0f;
     double drag_start_value = 0.0;
 
+    // Estado de edicion directa por teclado
+    String edit_buffer;
+    size_t caret_column = 0;
+    float caret_blink_timer = 0.0f;
+    bool caret_visible = true;
+    bool text_all_selected = false;
+
     bool rounded = false;
     bool editable = true;
+    bool text_input_enabled = true;
+    bool mouse_pressed_in_field = false;
     bool dragging = false;
+    bool editing_text = false;
 
     double _sanitize_value(double p_val) const;
+    String _format_numeric_value() const;
     String _format_value() const;
+    void _begin_text_edit();
+    void _commit_text_edit();
+    void _cancel_text_edit();
+
     Rect2 _get_up_button_rect(const Rect2& p_rect) const;
     Rect2 _get_down_button_rect(const Rect2& p_rect) const;
 };

@@ -8,6 +8,8 @@
 #pragma once
 
 #include "classes/interface/interface.h"
+#include "classes/resources/style_box.h"
+#include "classes/resources/texture.h"
 #include <functional>
 
 class Slider : public Interface {
@@ -23,7 +25,7 @@ public:
     virtual void _draw(RenderingGeometry* p_geometry) override;
     virtual bool _consumes_focus_navigation(Side p_side) const override;
 
-    /*propiedades*/
+    /*propiedades de valor*/
     void set_value(double p_value);
     double get_value() const { return value; }
 
@@ -45,11 +47,48 @@ public:
     double get_ratio() const;
     void set_ratio(double p_ratio);
 
+    /*dimensiones, estilos y texturas*/
+    void set_grabber_radius(float p_radius);
+    float get_grabber_radius() const { return grabber_radius; }
+
+    void set_track_thickness(float p_thickness);
+    float get_track_thickness() const { return track_thickness; }
+
+    void set_style_slider(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_style_slider() const { return style_slider; }
+
+    void set_style_grabber_area(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_style_grabber_area() const { return style_grabber_area; }
+
+    void set_style_grabber_area_highlight(const Ref<StyleBox>& p_style);
+    const Ref<StyleBox>& get_style_grabber_area_highlight() const { return style_grabber_area_highlight; }
+
+    void set_track_texture(const Ref<Texture>& p_tex);
+    const Ref<Texture>& get_track_texture() const { return track_texture; }
+
+    void set_icon_grabber(const Ref<Texture>& p_tex);
+    const Ref<Texture>& get_icon_grabber() const { return icon_grabber; }
+
+    void set_icon_grabber_highlight(const Ref<Texture>& p_tex);
+    const Ref<Texture>& get_icon_grabber_highlight() const { return icon_grabber_highlight; }
+
+    void set_icon_grabber_disabled(const Ref<Texture>& p_tex);
+    const Ref<Texture>& get_icon_grabber_disabled() const { return icon_grabber_disabled; }
+
     void set_on_value_changed(std::function<void(double)> p_callback) { on_value_changed_callback = std::move(p_callback); }
 
 private:
     /*estado interno*/
     std::function<void(double)> on_value_changed_callback;
+
+    Ref<StyleBox> style_slider;
+    Ref<StyleBox> style_grabber_area;
+    Ref<StyleBox> style_grabber_area_highlight;
+
+    Ref<Texture> track_texture;
+    Ref<Texture> icon_grabber;
+    Ref<Texture> icon_grabber_highlight;
+    Ref<Texture> icon_grabber_disabled;
 
     double value = 0.0;
     double min_value = 0.0;
@@ -57,7 +96,7 @@ private:
     double step = 1.0;
 
     float grabber_radius = 7.0f;
-    float track_thickness = 4.0f;
+    float track_thickness = 6.0f;
 
     bool vertical = false;
     bool editable = true;
@@ -65,6 +104,7 @@ private:
 
     double _sanitize_value(double p_val) const;
     void _update_value_from_mouse(const Vector2& p_mouse_pos);
+    void _draw_texture_rect(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint) const;
 };
 
 /*especializaciones horizontal y vertical*/

@@ -30,9 +30,13 @@ public:
     Viewport2DGuides::Settings* guides_ptr = nullptr;
     Node* scene_root = nullptr;
     Node* selected_node = nullptr;
-    bool pan_tool_active = false;
+    Viewport2DDock::ToolMode tool_mode = Viewport2DDock::ToolMode::Select;
+    bool snap_enabled = false;
     Vector2 cursor_world_pos = Vector2::ZERO;
     bool cursor_inside = false;
+
+    std::function<void(Node*)> on_node_selected_cb;
+    std::function<void(Node*)> on_node_transformed_cb;
 
     Viewport2DCanvas(const String& p_name = "Viewport2DCanvas") : Interface(p_name) {
         set_focus_mode(FocusMode::Click);
@@ -45,6 +49,101 @@ public:
         return Vector2(std::max(160.0f, custom.x), std::max(120.0f, custom.y));
     }
 
+    // Busca el nodo visible mas arriba (ultimo dibujado) que contenga el punto en mundo
+    Node* _pick_node_recursive(Node* p_node, const Vector2& p_world_pt) const {
+        if (!p_node) return nullptr;
+
+        // Recorre hijos en orden inverso para priorizar los dibujados encima
+        for (int i = static_cast<int>(p_node->get_child_count()) - 1; i >= 0; --i) {
+            if (Node* hit = _pick_node_recursive(p_node->get_child(static_cast<size_t>(i)), p_world_pt)) {
+                return hit;
+            }
+        }
+
+        if (!p_node->is_editor_selectable()) return nullptr;
+
+        if (Interface* ui = Object::cast_to<Interface>(p_node)) {
+            if (ui->is_visible() && ui->get_global_rect().has_point(p_world_pt)) {
+                return p_node;
+            }
+        }
+        return nullptr;
+    }
+
+    static double _arg_to_double(const std::vector<String>& p_args, size_t p_idx, double p_def = 0.0) {
+        if (p_idx >= p_args.size()) return p_def;
+        try { return std::stod(p_args[p_idx]); } catch (...) { return p_def; }
+    }
+
+    void _begin_transform(const Vector2& p_world_mouse) {
+        if (!selected_node || selected_node->is_editor_locked()) return;
+
+        const auto& db = ClassDB::get_singleton();
+        String cls = selected_node->get_class_name();
+
+        auto pos_args = db.get_property_args(selected_node, cls, "position");
+        start_pos = Vector2(static_cast<float>(_arg_to_double(pos_args, 0, 0.0)),
+                            static_cast<float>(_arg_to_double(pos_args, 1, 0.0)));
+
+        auto sz_args = db.get_property_args(selected_node, cls, "size");
+        has_size_prop = !sz_args.empty();
+        start_size = Vector2(static_cast<float>(_arg_to_double(sz_args, 0, 100.0)),
+                             static_cast<float>(_arg_to_double(sz_args, 1, 30.0)));
+
+        auto sc_args = db.get_property_args(selected_node, cls, "scale");
+        has_scale_prop = !sc_args.empty();
+        start_scale = Vector2(static_cast<float>(_arg_to_double(sc_args, 0, 1.0)),
+                              static_cast<float>(_arg_to_double(sc_args, 1, 1.0)));
+
+        auto rot_args = db.get_property_args(selected_node, cls, "rotation");
+        has_rot_prop = !rot_args.empty();
+        start_rot = static_cast<float>(_arg_to_double(rot_args, 0, 0.0));
+
+        drag_start_world = p_world_mouse;
+        Vector2 pivot = start_pos + (has_size_prop ? start_size * 0.5f : Vector2::ZERO);
+        drag_start_angle = std::atan2(p_world_mouse.y - pivot.y, p_world_mouse.x - pivot.x);
+        transforming_node = true;
+    }
+
+    void _update_transform(const Vector2& p_world_mouse) {
+        if (!transforming_node || !selected_node || selected_node->is_editor_locked()) return;
+
+        auto& db = ClassDB::get_singleton();
+        String cls = selected_node->get_class_name();
+        Vector2 delta = p_world_mouse - drag_start_world;
+        float step = (guides_ptr && guides_ptr->base_grid_step > 0.0f) ? guides_ptr->base_grid_step : 8.0f;
+
+        if (tool_mode == Viewport2DDock::ToolMode::Select || tool_mode == Viewport2DDock::ToolMode::Move) {
+            Vector2 next_pos = start_pos + delta;
+            if (snap_enabled) {
+                next_pos.x = std::round(next_pos.x / step) * step;
+                next_pos.y = std::round(next_pos.y / step) * step;
+            }
+            db.set_property(selected_node, cls, "position", { std::to_string(next_pos.x), std::to_string(next_pos.y) });
+        } else if (tool_mode == Viewport2DDock::ToolMode::Rotate && has_rot_prop) {
+            Vector2 pivot = start_pos + (has_size_prop ? start_size * 0.5f : Vector2::ZERO);
+            float cur_angle = std::atan2(p_world_mouse.y - pivot.y, p_world_mouse.x - pivot.x);
+            float next_rot = start_rot + (cur_angle - drag_start_angle);
+            db.set_property(selected_node, cls, "rotation", { std::to_string(next_rot) });
+        } else if (tool_mode == Viewport2DDock::ToolMode::Scale) {
+            if (has_size_prop) {
+                Vector2 next_sz(std::max(8.0f, start_size.x + delta.x), std::max(8.0f, start_size.y + delta.y));
+                if (snap_enabled) {
+                    next_sz.x = std::max(step, std::round(next_sz.x / step) * step);
+                    next_sz.y = std::max(step, std::round(next_sz.y / step) * step);
+                }
+                db.set_property(selected_node, cls, "size", { std::to_string(next_sz.x), std::to_string(next_sz.y) });
+            } else if (has_scale_prop) {
+                Vector2 next_sc(std::max(0.05f, start_scale.x + delta.x * 0.01f),
+                                std::max(0.05f, start_scale.y + delta.y * 0.01f));
+                db.set_property(selected_node, cls, "scale", { std::to_string(next_sc.x), std::to_string(next_sc.y) });
+            }
+        }
+
+        queue_redraw();
+        if (on_node_transformed_cb) on_node_transformed_cb(selected_node);
+    }
+
     virtual void _process(float p_delta) override {
         Interface::_process(p_delta);
         if (!is_visible_in_tree()) return;
@@ -53,16 +152,43 @@ public:
         Vector2 mouse_pos = Input::get_mouse_position();
         cursor_inside = rect.has_point(mouse_pos);
 
-        if (camera_ctrl.process_input(rect, pan_tool_active, p_delta)) {
+        // El paneo de camara usa clic medio, derecho o Espacio + izquierdo
+        if (camera_ctrl.process_input(rect, false, p_delta)) {
             queue_redraw();
         }
 
         if (cursor_inside) {
             cursor_world_pos = camera_ctrl.screen_to_world(mouse_pos, rect);
         }
+
+        // Seleccion y manipulacion directa de nodos con clic izquierdo (si no se esta paneando)
+        if (cursor_inside && !camera_ctrl.is_panning() && !Input::is_key_pressed(Key::Space) &&
+            Input::is_mouse_button_just_pressed(MouseButton::Left)) {
+            grab_focus();
+
+            if (tool_mode == Viewport2DDock::ToolMode::Select) {
+                Node* hit = _pick_node_recursive(scene_root, cursor_world_pos);
+                if (hit != selected_node) {
+                    selected_node = hit;
+                    if (on_node_selected_cb) on_node_selected_cb(selected_node);
+                    queue_redraw();
+                }
+            }
+
+            if (selected_node) {
+                _begin_transform(cursor_world_pos);
+            }
+        }
+
+        if (transforming_node) {
+            if (Input::is_mouse_button_pressed(MouseButton::Left)) {
+                _update_transform(camera_ctrl.screen_to_world(mouse_pos, rect));
+            } else {
+                transforming_node = false;
+            }
+        }
     }
 
-    // Recorre recursivamente la escena editada y dibuja todos los nodos visuales visibles
     void _draw_scene_recursive(Node* p_node, RenderingGeometry* p_geometry) const {
         if (!p_node || !p_geometry) return;
 
@@ -76,7 +202,6 @@ public:
         }
     }
 
-    // Obtiene el tamano logico del viewport raiz del editor para restaurar la proyeccion al terminar
     Vector2 _get_root_logical_size() const {
         const Node* curr = this;
         const Interface* top_ui = this;
@@ -96,7 +221,6 @@ public:
         Color mod  = get_global_modulate();
         if (rect.size.x <= 1.0f || rect.size.y <= 1.0f) return;
 
-        // Fondo oscuro del espacio de trabajo 2D y borde sutil
         p_geometry->draw_rect(rect, Color(0.065f, 0.078f, 0.102f, 1.0f) * mod, true);
         p_geometry->draw_rect(rect, EditorTheme::BORDER_SUBTLE * mod, false, 1.0f);
 
@@ -108,7 +232,6 @@ public:
             Viewport2DGuides::draw(p_geometry, inner, camera_ctrl, *guides_ptr, mod);
         }
 
-        // Proyecta la escena editada en espacio de mundo usando la camara 2D del editor
         if (scene_root) {
             RenderingDevice* dev = p_geometry->get_rendering_device();
             Vector2 root_sz = _get_root_logical_size();
@@ -122,11 +245,14 @@ public:
 
                 _draw_scene_recursive(scene_root, p_geometry);
 
-                // Contorno de seleccion naranja alrededor del nodo activo en el arbol
+                // Contorno de seleccion (naranja si es editable, rojo si esta bloqueado)
                 if (selected_node) {
                     if (Interface* sel_ui = Object::cast_to<Interface>(selected_node)) {
                         float border_w = std::max(1.0f, 1.5f / camera_ctrl.get_zoom_scalar());
-                        p_geometry->draw_rect(sel_ui->get_global_rect(), Color(1.0f, 0.55f, 0.20f, 0.95f), false, border_w);
+                        Color outline = selected_node->is_editor_locked()
+                            ? Color(0.95f, 0.25f, 0.25f, 0.95f)
+                            : Color(1.0f, 0.55f, 0.20f, 0.95f);
+                        p_geometry->draw_rect(sel_ui->get_global_rect(), outline, false, border_w);
                     }
                 }
 
@@ -137,6 +263,18 @@ public:
 
         p_geometry->pop_clip_rect();
     }
+
+private:
+    bool transforming_node = false;
+    bool has_size_prop = false;
+    bool has_scale_prop = false;
+    bool has_rot_prop = false;
+    Vector2 drag_start_world = Vector2::ZERO;
+    Vector2 start_pos = Vector2::ZERO;
+    Vector2 start_size = Vector2::ZERO;
+    Vector2 start_scale = Vector2::ONE;
+    float start_rot = 0.0f;
+    float drag_start_angle = 0.0f;
 };
 
 void Viewport2DCanvas::_bind_methods() {}
@@ -230,6 +368,7 @@ void Viewport2DDock::_build_ui() {
 
     btn_toggle_snap->set_on_pressed([this]() {
         snap_enabled = !snap_enabled;
+        if (canvas) canvas->snap_enabled = snap_enabled;
         _refresh_toolbar_styles();
     });
 
@@ -406,9 +545,17 @@ void Viewport2DDock::refresh_canvas() {
 void Viewport2DDock::set_tool_mode(ToolMode p_mode) {
     current_tool = p_mode;
     if (canvas) {
-        canvas->pan_tool_active = (current_tool == ToolMode::Move);
+        canvas->tool_mode = current_tool;
     }
     _refresh_toolbar_styles();
+}
+
+void Viewport2DDock::set_on_node_selected(std::function<void(Node*)> p_cb) {
+    if (canvas) canvas->on_node_selected_cb = std::move(p_cb);
+}
+
+void Viewport2DDock::set_on_node_transformed(std::function<void(Node*)> p_cb) {
+    if (canvas) canvas->on_node_transformed_cb = std::move(p_cb);
 }
 
 EditorCamera2DController* Viewport2DDock::get_camera_controller() const {

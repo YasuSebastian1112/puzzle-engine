@@ -22,6 +22,7 @@ class FileSystemDock;
 class ScriptEditorDock;
 class Viewport2DDock;
 class SceneTreeDock;
+class InspectorDock;
 
 class EditorWorkspace : public Interface {
     CLASS_TYPE(EditorWorkspace, Interface);
@@ -51,7 +52,7 @@ public:
     /*accesores de docks para integracion*/
     SceneTreeDock* get_scene_tree_dock() const  { return dock_scene_tree; }
     FileSystemDock* get_filesystem_dock() const { return dock_filesystem; }
-    EditorDock* get_inspector_dock() const      { return dock_inspector; }
+    InspectorDock* get_inspector_dock() const      { return dock_inspector; }
     EditorDock* get_output_dock() const         { return dock_output; }
     Viewport2DDock* get_viewport_2d() const     { return workspace_2d; }
     EditorDock* get_viewport_3d() const         { return workspace_3d; }
@@ -102,7 +103,7 @@ private:
     EditorDock* workspace_3d = nullptr; // Reservado internamente, no visible en la UI
     ScriptEditorDock* workspace_script = nullptr;
 
-    EditorDock* dock_inspector = nullptr;
+    InspectorDock* dock_inspector = nullptr;
     EditorDock* dock_signals = nullptr;
 
     EditorDock* dock_output = nullptr;

@@ -38,6 +38,9 @@ public:
     void add_node_of_class(const String& p_class_name);
     void delete_selected_node();
 
+    void select_node(Node* p_node);
+    void refresh_tree(bool p_mark_dirty = false);
+
     Node* get_scene_root() const             { return scene_root; }
     Node* get_selected_node() const          { return selected_node; }
     const String& get_scene_res_path() const { return current_scene_res_path; }

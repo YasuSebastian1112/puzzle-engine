@@ -241,6 +241,22 @@ void SceneTreeDock::delete_selected_node() {
     _update_toolbar_state();
 }
 
+void SceneTreeDock::select_node(Node* p_node) {
+    if (selected_node == p_node) return;
+    selected_node = p_node;
+    _rebuild_tree();
+    _update_toolbar_state();
+    if (on_node_selected_cb) on_node_selected_cb(selected_node);
+}
+
+void SceneTreeDock::refresh_tree(bool p_mark_dirty) {
+    if (p_mark_dirty) {
+        scene_dirty = true;
+    }
+    _rebuild_tree();
+    _update_toolbar_state();
+}
+
 /*construccion del arbol visual*/
 
 void SceneTreeDock::_populate_tree_recursive(Node* p_node, TreeItem* p_parent_item, const String& p_filter) {

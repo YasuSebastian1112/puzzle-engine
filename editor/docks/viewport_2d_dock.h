@@ -56,6 +56,9 @@ public:
     /*callbacks*/
     void set_on_scene_tab_selected(std::function<void(const String&)> p_cb) { on_scene_tab_selected_cb = std::move(p_cb); }
 
+    void set_on_node_selected(std::function<void(Node*)> p_cb);
+    void set_on_node_transformed(std::function<void(Node*)> p_cb);
+
 private:
     /*datos de cada pestana de escena abierta*/
     struct SceneTab {

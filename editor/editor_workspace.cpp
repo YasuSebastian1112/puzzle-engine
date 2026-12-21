@@ -12,6 +12,7 @@
 #include "editor/docks/script_editor_dock.h"
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/docks/viewport_2d_dock.h"
+#include "editor/docks/inspector_dock.h"
 #include "classes/interface/margin_container.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/split_container.h"
@@ -211,7 +212,7 @@ void EditorWorkspace::_build_dock_layout() {
     right_tabs->set_custom_minimum_size(Vector2(210.0f, 200.0f));
     right_hsplit->add_child(right_tabs);
 
-    dock_inspector = new EditorDock("Inspector", "Propiedades del nodo seleccionado (ClassDB)");
+    dock_inspector = new InspectorDock("Inspector");
     right_tabs->add_child(dock_inspector);
 
     dock_signals = new EditorDock("Senales", "Conexiones de senales del nodo");
@@ -251,22 +252,51 @@ void EditorWorkspace::_connect_docks() {
             dock_scene_tree->load_scene(p_res_path);
         }
     });
-
-    // Sincroniza el nodo seleccionado del arbol de escena con el Viewport 2D
+    // Sincroniza el nodo seleccionado con Viewport 2D e Inspector
     dock_scene_tree->set_on_node_selected([this](Node* p_node) {
-        if (workspace_2d) {
-            workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
-            workspace_2d->set_selected_node(p_node);
-        }
+    if (workspace_2d) {
+        workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
+        workspace_2d->set_selected_node(p_node);
+    }
+    if (dock_inspector) {
+        dock_inspector->inspect_node(p_node);
+    }
     });
 
-    // Repinta el Viewport 2D al agregar, eliminar o recargar nodos en la escena
-    dock_scene_tree->set_on_scene_modified([this]() {
+    // Repinta el Viewport 2D al modificar cualquier propiedad desde el Inspector
+    dock_inspector->set_on_property_changed([this](Node*, const String&) {
+    if (workspace_2d) {
+        workspace_2d->refresh_canvas();
+    }
+    });
+
+
+    // Al editar propiedades en el Inspector: repinta el Viewport y refresca el arbol si cambio el nombre
+    dock_inspector->set_on_property_changed([this](Node*, const String& p_prop_name) {
         if (workspace_2d) {
-            workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
             workspace_2d->refresh_canvas();
         }
+        if (dock_scene_tree) {
+            if (p_prop_name == "name") {
+                dock_scene_tree->refresh_tree(true);
+            }
+        }
     });
+
+    // Seleccionar un nodo con clic en el Viewport actualiza el arbol de escena y el Inspector
+    workspace_2d->set_on_node_selected([this](Node* p_node) {
+        if (dock_scene_tree) {
+            dock_scene_tree->select_node(p_node);
+        }
+    });
+
+    // Mover/rotar/escalar un nodo en el Viewport refresca sus valores en el Inspector
+    workspace_2d->set_on_node_transformed([this](Node*) {
+        if (dock_inspector) {
+            dock_inspector->refresh();
+        }
+    });
+
 }
 
 /*proyecto y navegacion de workspaces*/

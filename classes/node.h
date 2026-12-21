@@ -48,10 +48,20 @@ public:
     void propagate_ready();
     void propagate_process(float p_delta);
 
+    /*propiedades de edicion en el viewport*/
+    void set_editor_locked(bool p_locked)         { editor_locked = p_locked; }
+    bool is_editor_locked() const                 { return editor_locked; }
+
+    void set_editor_selectable(bool p_selectable) { editor_selectable = p_selectable; }
+    bool is_editor_selectable() const             { return editor_selectable; }
+
 private:
     /*estado interno*/
     String name;
     Node* parent = nullptr;
     std::vector<Node*> children;
     bool is_ready = false;
+
+    bool editor_locked = false;
+    bool editor_selectable = true;
 };

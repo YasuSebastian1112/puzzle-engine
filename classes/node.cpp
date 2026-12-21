@@ -171,7 +171,9 @@ void Node::propagate_process(float p_delta) {
 /*registro de clase*/
 
 void Node::_bind_methods() {
-    ClassDB::add_property("name", &Node::set_name, &Node::get_name);
+    ClassDB::add_property("name",              &Node::set_name,              &Node::get_name);
+    ClassDB::add_property("editor_locked",     &Node::set_editor_locked,     &Node::is_editor_locked);
+    ClassDB::add_property("editor_selectable", &Node::set_editor_selectable, &Node::is_editor_selectable);
 
     ClassDB::add_signal<Node>("ready");
     ClassDB::add_signal<Node>("tree_entered");

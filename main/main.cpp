@@ -20,6 +20,7 @@
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/script_editor_dock.h"
 #include "editor/docks/viewport_2d_dock.h"
+#include "editor/docks/inspector_dock.h"
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/create_node_dialog.h"
 
@@ -36,6 +37,7 @@ static void register_editor_classes() {
     ClassDB::register_class<Viewport2DDock>();
     ClassDB::register_class<CreateNodeDialog>();
     ClassDB::register_class<SceneTreeDock>();
+    ClassDB::register_class<InspectorDock>();
 }
 
 /*punto de entrada*/
