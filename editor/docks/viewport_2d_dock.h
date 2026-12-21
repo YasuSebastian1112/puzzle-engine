@@ -10,6 +10,7 @@
 #include "editor/docks/editor_dock.h"
 #include "editor/viewport/editor_camera_2d_controller.h"
 #include "editor/viewport/viewport_2d_guides.h"
+#include <functional>
 #include <vector>
 
 class HBoxContainer;
@@ -41,11 +42,19 @@ public:
     void close_scene(int p_index);
     void select_scene(int p_index);
 
+    /*enlace con el arbol de escena*/
+    void set_scene_root(Node* p_root);
+    void set_selected_node(Node* p_node);
+    void refresh_canvas();
+
     /*herramientas y vista*/
     void set_tool_mode(ToolMode p_mode);
     ToolMode get_tool_mode() const { return current_tool; }
 
     EditorCamera2DController* get_camera_controller() const;
+
+    /*callbacks*/
+    void set_on_scene_tab_selected(std::function<void(const String&)> p_cb) { on_scene_tab_selected_cb = std::move(p_cb); }
 
 private:
     /*datos de cada pestana de escena abierta*/
@@ -89,7 +98,14 @@ private:
     ToolMode current_tool = ToolMode::Select;
     bool snap_enabled = false;
     Viewport2DGuides::Settings guide_settings;
+
+    // Cache de coordenadas para evitar redibujar el label de estado cuando el cursor no se mueve
+    int last_coord_x = 0;
+    int last_coord_y = 0;
+    bool has_cached_coords = false;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
+
+    std::function<void(const String&)> on_scene_tab_selected_cb;
 
     /*metodos internos*/
     void _build_ui();

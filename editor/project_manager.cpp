@@ -483,6 +483,13 @@ void ProjectManager::_rebuild_project_list() {
         selected_project_path.clear();
     }
 
+    if (list_vbox) {
+        list_vbox->queue_sort();
+    }
+    if (list_scroll) {
+        list_scroll->queue_sort();
+    }
+
     _update_action_buttons();
     queue_redraw();
 }

@@ -41,10 +41,11 @@ EditorRoot::EditorRoot(const String& p_name) : Interface(p_name) {
     });
 
     // Retorno desde el editor al gestor de proyectos
+    // Retorno desde el editor al gestor de proyectos
     workspace->connect("return_to_project_manager", [this](const std::vector<Variant>&) {
         workspace->set_visible(false);
-        project_manager->refresh_projects();
         project_manager->set_visible(true);
+        project_manager->refresh_projects();
     });
 }
 

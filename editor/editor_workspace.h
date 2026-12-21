@@ -21,6 +21,7 @@ class EditorDock;
 class FileSystemDock;
 class ScriptEditorDock;
 class Viewport2DDock;
+class SceneTreeDock;
 
 class EditorWorkspace : public Interface {
     CLASS_TYPE(EditorWorkspace, Interface);
@@ -48,11 +49,11 @@ public:
     WorkspaceMode get_workspace_mode() const { return current_mode; }
 
     /*accesores de docks para integracion*/
-    EditorDock* get_scene_tree_dock() const     { return dock_scene_tree; }
+    SceneTreeDock* get_scene_tree_dock() const  { return dock_scene_tree; }
     FileSystemDock* get_filesystem_dock() const { return dock_filesystem; }
     EditorDock* get_inspector_dock() const      { return dock_inspector; }
     EditorDock* get_output_dock() const         { return dock_output; }
-    Viewport2DDock* get_viewport_2d() const         { return workspace_2d; }
+    Viewport2DDock* get_viewport_2d() const     { return workspace_2d; }
     EditorDock* get_viewport_3d() const         { return workspace_3d; }
     ScriptEditorDock* get_script_editor() const { return workspace_script; }
 
@@ -93,11 +94,11 @@ private:
     TabContainer* bottom_tabs = nullptr;
 
     /*docks acoplados*/
-    EditorDock* dock_scene_tree = nullptr;
+    SceneTreeDock* dock_scene_tree = nullptr;
     EditorDock* dock_import = nullptr;
     FileSystemDock* dock_filesystem = nullptr;
 
-    Viewport2DDock* workspace_2d;
+    Viewport2DDock* workspace_2d = nullptr;
     EditorDock* workspace_3d = nullptr; // Reservado internamente, no visible en la UI
     ScriptEditorDock* workspace_script = nullptr;
 
@@ -121,6 +122,7 @@ private:
     /*metodos internos*/
     void _build_topbar();
     void _build_dock_layout();
+    void _connect_docks();
     void _update_responsive_layout();
     void _sync_dock_sizes_from_splits();
     void _apply_button_theme(Button* p_btn, bool p_accent = false, bool p_positive = false);

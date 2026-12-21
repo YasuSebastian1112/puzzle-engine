@@ -13,6 +13,8 @@
 class CodeHighlighter {
 public:
     /*tipos y enums*/
+
+    // Lenguajes soportados actualmente por el resaltador del editor
     enum class Language {
         PlainText,
         Cpp,
@@ -20,7 +22,7 @@ public:
         Puzzle
     };
 
-    // Simbolo navegable (funcion, metodo o seccion) para el panel izquierdo del editor
+    // Simbolo navegable (funcion, metodo o seccion) para el panel izquierdo de ScriptEditorDock
     struct SymbolEntry {
         String name;
         size_t line = 0;

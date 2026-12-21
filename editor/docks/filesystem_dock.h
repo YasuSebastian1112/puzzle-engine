@@ -34,7 +34,7 @@ public:
     void navigate_to(const String& p_abs_dir);
     void navigate_up();
 
-    const String& get_current_dir() const { return current_dir; }
+    const String& get_current_dir() const   { return current_dir; }
     const String& get_selected_path() const { return selected_path; }
 
     /*callbacks*/
@@ -48,6 +48,13 @@ private:
         String full_path;
         String res_path;
         String extension;
+        bool is_dir = false;
+    };
+
+    // Vincula cada boton visible con su ruta virtual para actualizar seleccion sin reconstruir la lista
+    struct VisibleRow {
+        Button* button = nullptr;
+        String res_path;
         bool is_dir = false;
     };
 
@@ -66,6 +73,7 @@ private:
     String current_dir;
     String selected_path;
     std::vector<Entry> entries;
+    std::vector<VisibleRow> visible_rows;
 
     String last_clicked_path;
     float double_click_timer = 0.0f;
@@ -79,11 +87,11 @@ private:
     void _update_responsive_layout();
     void _scan_current_dir();
     void _rebuild_list();
+    void _update_selection_visuals();
     void _clear_list();
     void _on_entry_clicked(const Entry& p_entry);
 
     String _to_res_path(const String& p_abs_path) const;
     bool _is_within_root(const String& p_abs_path) const;
     static Color _get_file_tint(const String& p_ext);
-    static void _apply_flat_btn(Button* p_btn, bool p_selected = false);
 };

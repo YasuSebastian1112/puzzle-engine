@@ -10,6 +10,7 @@
 #include "classes/interface/panel_container.h"
 
 class VBoxContainer;
+class Button;
 class Label;
 
 class EditorDock : public PanelContainer {
@@ -24,7 +25,7 @@ public:
     virtual Vector2 get_minimum_size() const override;
     virtual bool clips_children() const override { return true; }
 
-    /*utilidades*/
+    /*utilidades publicas*/
     VBoxContainer* get_content_box() const { return content_vbox; }
     void set_placeholder_text(const String& p_text);
     void clear_placeholder();
@@ -33,4 +34,10 @@ protected:
     /*nodos base*/
     VBoxContainer* content_vbox = nullptr;
     Label* placeholder_label = nullptr;
+
+    /*utilidades compartidas para todos los docks derivados*/
+    static String to_lower_ascii(const String& p_str);
+    static String resolve_res_path(const String& p_path);
+    static void clear_container_children(Node* p_container);
+    static void apply_flat_button_style(Button* p_btn, bool p_selected = false);
 };

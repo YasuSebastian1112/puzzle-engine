@@ -10,6 +10,7 @@
 #include "editor/docks/editor_dock.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/script_editor_dock.h"
+#include "editor/docks/scene_tree_dock.h"
 #include "editor/docks/viewport_2d_dock.h"
 #include "classes/interface/margin_container.h"
 #include "classes/interface/box_container.h"
@@ -39,6 +40,7 @@ EditorWorkspace::EditorWorkspace(const String& p_name) : Interface(p_name) {
 
     _build_topbar();
     _build_dock_layout();
+    _connect_docks();
 
     set_workspace_mode(WorkspaceMode::Mode2D);
     _update_responsive_layout();
@@ -148,7 +150,7 @@ void EditorWorkspace::_build_dock_layout() {
     left_top_tabs->set_custom_minimum_size(Vector2(180.0f, 140.0f));
     left_vsplit->add_child(left_top_tabs);
 
-    dock_scene_tree = new EditorDock("Escena", "Arbol de nodos de la escena");
+    dock_scene_tree = new SceneTreeDock("Escena");
     left_top_tabs->add_child(dock_scene_tree);
 
     dock_import = new EditorDock("Importar", "Opciones de importacion");
@@ -226,24 +228,67 @@ void EditorWorkspace::_build_dock_layout() {
             _sync_dock_sizes_from_splits();
         }
     });
+}
 
+void EditorWorkspace::_connect_docks() {
+    // Abre escenas (.pzs) en Viewport 2D + SceneTreeDock, y codigo/config en ScriptEditorDock
     dock_filesystem->set_on_file_activated([this](const String& p_res_path) {
-    if (p_res_path.size() >= 4 && p_res_path.substr(p_res_path.size() - 4) == ".pzs") {
-        if (workspace_2d && workspace_2d->open_scene(p_res_path)) {
-            set_workspace_mode(WorkspaceMode::Mode2D);
+        if (p_res_path.size() >= 4 && p_res_path.substr(p_res_path.size() - 4) == ".pzs") {
+            if (dock_scene_tree) {
+                dock_scene_tree->load_scene(p_res_path);
+            }
+            if (workspace_2d && workspace_2d->open_scene(p_res_path)) {
+                set_workspace_mode(WorkspaceMode::Mode2D);
+            }
+        } else if (workspace_script && workspace_script->open_file(p_res_path)) {
+            set_workspace_mode(WorkspaceMode::Script);
         }
-    } else if (workspace_script && workspace_script->open_file(p_res_path)) {
-        set_workspace_mode(WorkspaceMode::Script);
-    }
+    });
+
+    // Sincroniza el cambio de pestana de escena en el Viewport 2D con el arbol de escena
+    workspace_2d->set_on_scene_tab_selected([this](const String& p_res_path) {
+        if (dock_scene_tree && dock_scene_tree->get_scene_res_path() != p_res_path) {
+            dock_scene_tree->load_scene(p_res_path);
+        }
+    });
+
+    // Sincroniza el nodo seleccionado del arbol de escena con el Viewport 2D
+    dock_scene_tree->set_on_node_selected([this](Node* p_node) {
+        if (workspace_2d) {
+            workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
+            workspace_2d->set_selected_node(p_node);
+        }
+    });
+
+    // Repinta el Viewport 2D al agregar, eliminar o recargar nodos en la escena
+    dock_scene_tree->set_on_scene_modified([this]() {
+        if (workspace_2d) {
+            workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
+            workspace_2d->refresh_canvas();
+        }
     });
 }
 
 /*proyecto y navegacion de workspaces*/
 
 void EditorWorkspace::open_active_project() {
-    // Sincroniza los docks con el proyecto cargado en ProjectSettings
+    // Sincroniza el explorador con la carpeta del proyecto cargado en ProjectSettings
     if (dock_filesystem) {
         dock_filesystem->refresh();
+    }
+
+    // Carga la escena principal del proyecto o limpia la anterior si no existe
+    if (dock_scene_tree) {
+        const String main_scene = "res://scenes/main.pzs";
+        if (dock_scene_tree->load_scene(main_scene)) {
+            if (workspace_2d) {
+                workspace_2d->open_scene(main_scene);
+                workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
+                workspace_2d->set_selected_node(dock_scene_tree->get_selected_node());
+            }
+        } else {
+            dock_scene_tree->new_empty_scene();
+        }
     }
 }
 
@@ -352,6 +397,9 @@ void EditorWorkspace::_update_responsive_layout() {
     center_vsplit->set_split_offset(target_center_offset);
 
     float left_sep = left_vsplit->get_dragger_thickness();
+    if (!left_split_user_resized) {
+        left_bottom_height = std::floor(std::max(140.0f, (body_h - left_sep) * 0.5f));
+    }
     float target_left_offset = std::floor(std::max(140.0f, body_h - left_sep - left_bottom_height));
     left_vsplit->set_split_offset(target_left_offset);
 

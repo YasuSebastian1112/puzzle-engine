@@ -18,20 +18,9 @@
 #include "classes/resources/font_resource.h"
 #include <filesystem>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 
 namespace fs = std::filesystem;
-
-/*utilidades*/
-
-static String to_lower_ascii(const String& p_str) {
-    String out = p_str;
-    for (char& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
 
 /*ciclo de vida*/
 
@@ -53,13 +42,13 @@ void FileSystemDock::_build_ui() {
     btn_up = new Button("FSBtnUp");
     btn_up->set_text("^");
     btn_up->set_custom_minimum_size(Vector2(28.0f, 26.0f));
-    _apply_flat_btn(btn_up, false);
+    apply_flat_button_style(btn_up, false);
     nav_hbox->add_child(btn_up);
 
     btn_refresh = new Button("FSBtnRefresh");
     btn_refresh->set_text("R");
     btn_refresh->set_custom_minimum_size(Vector2(28.0f, 26.0f));
-    _apply_flat_btn(btn_refresh, false);
+    apply_flat_button_style(btn_refresh, false);
     nav_hbox->add_child(btn_refresh);
 
     lbl_path = new Label("FSLblPath");
@@ -67,7 +56,7 @@ void FileSystemDock::_build_ui() {
     lbl_path->set_font(FontResource::get_default_font(12));
     lbl_path->set_font_color(EditorTheme::TEXT_SECONDARY);
     lbl_path->set_vertical_alignment(Label::VALIGN_CENTER);
-    lbl_path->set_custom_minimum_size(Vector2(80.0f, 26.0f));
+    lbl_path->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     nav_hbox->add_child(lbl_path);
 
     /*filtro de busqueda*/
@@ -77,7 +66,7 @@ void FileSystemDock::_build_ui() {
     filter_edit->set_style_normal(EditorTheme::input_normal());
     filter_edit->set_style_focus(EditorTheme::input_focus());
     filter_edit->set_style_read_only(EditorTheme::input_read_only());
-    filter_edit->set_custom_minimum_size(Vector2(120.0f, 28.0f));
+    filter_edit->set_custom_minimum_size(Vector2(0.0f, 28.0f));
     content_vbox->add_child(filter_edit);
 
     /*lista desplazable de archivos*/
@@ -117,7 +106,7 @@ void FileSystemDock::set_root_dir(const String& p_abs_dir) {
 }
 
 void FileSystemDock::refresh() {
-    // Sincroniza con el proyecto activo si aun no se ha definido una raiz explicita
+    // Sincroniza automaticamente con la carpeta del proyecto activo en ProjectSettings
     const String& proj_dir = ProjectSettings::get().get_project_dir();
     if (!proj_dir.empty()) {
         std::error_code ec;
@@ -133,9 +122,8 @@ void FileSystemDock::refresh() {
         current_dir = root_dir;
     }
 
-    if (lbl_path) {
-        lbl_path->set_text(_to_res_path(current_dir));
-    }
+    if (lbl_path) lbl_path->set_text(_to_res_path(current_dir));
+    if (btn_up)   btn_up->set_disabled(current_dir.empty() || current_dir == root_dir);
 
     _scan_current_dir();
     _rebuild_list();
@@ -148,12 +136,12 @@ void FileSystemDock::navigate_to(const String& p_abs_dir) {
     fs::path canon = fs::weakly_canonical(fs::path(p_abs_dir), ec);
     String target = ec ? p_abs_dir : canon.generic_string();
 
+    // Impide navegar fuera de la raiz del proyecto
     if (!FileAccess::dir_exists(target) || !_is_within_root(target)) return;
 
     current_dir = target;
-    if (lbl_path) {
-        lbl_path->set_text(_to_res_path(current_dir));
-    }
+    if (lbl_path) lbl_path->set_text(_to_res_path(current_dir));
+    if (btn_up)   btn_up->set_disabled(current_dir == root_dir);
 
     _scan_current_dir();
     _rebuild_list();
@@ -162,8 +150,7 @@ void FileSystemDock::navigate_to(const String& p_abs_dir) {
 void FileSystemDock::navigate_up() {
     if (current_dir.empty() || current_dir == root_dir) return;
 
-    fs::path parent = fs::path(current_dir).parent_path();
-    String parent_str = parent.generic_string();
+    String parent_str = fs::path(current_dir).parent_path().generic_string();
     if (!parent_str.empty() && _is_within_root(parent_str)) {
         navigate_to(parent_str);
     }
@@ -178,7 +165,7 @@ void FileSystemDock::_scan_current_dir() {
     std::error_code ec;
     for (const auto& item : fs::directory_iterator(fs::path(current_dir), fs::directory_options::skip_permission_denied, ec)) {
         String name = item.path().filename().generic_string();
-        // Oculta archivos y carpetas ocultos (ej. .git)
+        // Oculta archivos y carpetas ocultos del sistema (ej. .git, .vscode)
         if (name.empty() || name[0] == '.') continue;
 
         Entry e;
@@ -190,7 +177,7 @@ void FileSystemDock::_scan_current_dir() {
         entries.push_back(std::move(e));
     }
 
-    // Carpetas primero y luego archivos ordenados alfabeticamente
+    // Ordena carpetas primero y luego archivos alfabeticamente sin distinguir mayusculas
     std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
         if (a.is_dir != b.is_dir) return a.is_dir > b.is_dir;
         return to_lower_ascii(a.name) < to_lower_ascii(b.name);
@@ -198,12 +185,8 @@ void FileSystemDock::_scan_current_dir() {
 }
 
 void FileSystemDock::_clear_list() {
-    if (!list_vbox) return;
-    while (list_vbox->get_child_count() > 0) {
-        Node* child = list_vbox->get_child(list_vbox->get_child_count() - 1);
-        list_vbox->remove_child(child);
-        delete child;
-    }
+    visible_rows.clear();
+    clear_container_children(list_vbox);
 }
 
 void FileSystemDock::_rebuild_list() {
@@ -211,7 +194,7 @@ void FileSystemDock::_rebuild_list() {
     if (!list_vbox || !list_scroll) return;
 
     String query = filter_edit ? to_lower_ascii(filter_edit->get_text()) : "";
-    float row_w = std::floor(std::max(120.0f, list_scroll->get_size().x - 14.0f));
+    float row_w = std::floor(std::max(60.0f, list_scroll->get_size().x - 14.0f));
 
     Ref<Texture2D> folder_icon = EditorTheme::load_folder_icon();
     Ref<Texture2D> file_icon   = EditorTheme::load_file_icon();
@@ -228,11 +211,12 @@ void FileSystemDock::_rebuild_list() {
         btn->set_icon_modulate(entry.is_dir ? EditorTheme::DETAIL_YELLOW : _get_file_tint(entry.extension));
         btn->set_icon_layout(Button::IconLayout::Left);
         btn->set_icon_size(Vector2(16.0f, 16.0f));
-        btn->set_custom_minimum_size(Vector2(row_w, 26.0f));
+        // Minimo 0 en X para no bloquear el encogimiento del SplitContainer lateral
+        btn->set_custom_minimum_size(Vector2(0.0f, 26.0f));
         btn->set_size(Vector2(row_w, 26.0f));
 
         bool is_sel = (!entry.is_dir && entry.res_path == selected_path);
-        _apply_flat_btn(btn, is_sel);
+        apply_flat_button_style(btn, is_sel);
 
         Entry copy = entry;
         btn->set_on_pressed([this, copy]() {
@@ -240,9 +224,21 @@ void FileSystemDock::_rebuild_list() {
         });
 
         list_vbox->add_child(btn);
+        visible_rows.push_back({ btn, entry.res_path, entry.is_dir });
     }
 
     list_vbox->queue_sort();
+    queue_redraw();
+}
+
+void FileSystemDock::_update_selection_visuals() {
+    // Actualiza unicamente el estilo de los botones existentes sin destruir ni recrear nodos
+    for (const auto& row : visible_rows) {
+        if (row.button) {
+            bool is_sel = (!row.is_dir && row.res_path == selected_path);
+            apply_flat_button_style(row.button, is_sel);
+        }
+    }
     queue_redraw();
 }
 
@@ -257,7 +253,7 @@ void FileSystemDock::_on_entry_clicked(const Entry& p_entry) {
     double_click_timer = 0.35f;
 
     selected_path = p_entry.res_path;
-    _rebuild_list();
+    _update_selection_visuals();
 
     emit_signal("file_selected");
     if (on_file_selected_cb) on_file_selected_cb(selected_path);
@@ -288,7 +284,6 @@ void FileSystemDock::_update_responsive_layout() {
     float inner_h  = std::floor(std::max(80.0f, sz.y - PAD_Y));
     float scroll_h = std::floor(std::max(40.0f, inner_h - NAV_H - FILTER_H - V_SEPS));
 
-    // Mantiene minimos pequenos en X para permitir encoger el dock libremente con el SplitContainer
     nav_hbox->set_custom_minimum_size(Vector2(0.0f, NAV_H));
     nav_hbox->set_size(Vector2(inner_w, NAV_H));
 
@@ -304,16 +299,16 @@ void FileSystemDock::_update_responsive_layout() {
 
     // Reajusta el ancho de las filas visibles al nuevo ancho del dock
     float row_w = std::floor(std::max(60.0f, inner_w - 14.0f));
-    for (size_t i = 0; i < list_vbox->get_child_count(); ++i) {
-        if (Interface* item_ui = Object::cast_to<Interface>(list_vbox->get_child(i))) {
-            item_ui->set_custom_minimum_size(Vector2(0.0f, 26.0f));
-            item_ui->set_size(Vector2(row_w, 26.0f));
+    for (const auto& row : visible_rows) {
+        if (row.button) {
+            row.button->set_size(Vector2(row_w, 26.0f));
         }
     }
 
     content_vbox->queue_sort();
     queue_redraw();
 }
+
 /*procesamiento*/
 
 void FileSystemDock::_process(float p_delta) {
@@ -358,20 +353,6 @@ Color FileSystemDock::_get_file_tint(const String& p_ext) {
     if (p_ext == ".cpp" || p_ext == ".h" || p_ext == ".hpp" || p_ext == ".wc") return EditorTheme::DETAIL_GREEN;
     if (p_ext == ".png" || p_ext == ".jpg" || p_ext == ".svg") return EditorTheme::DETAIL_YELLOW;
     return EditorTheme::TEXT_SECONDARY;
-}
-
-void FileSystemDock::_apply_flat_btn(Button* p_btn, bool p_selected) {
-    if (!p_btn) return;
-    if (p_selected) {
-        p_btn->set_style_normal(EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_MID, 1.0f, 4.0f));
-        p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::ACCENT_MID, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f));
-        p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::ACCENT_LIGHT, EditorTheme::TEXT_MAIN, 1.0f, 4.0f));
-    } else {
-        p_btn->set_style_normal(EditorTheme::make_flat(Color(0.0f, 0.0f, 0.0f, 0.0f), Color(0.0f, 0.0f, 0.0f, 0.0f), 0.0f, 4.0f));
-        p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::BORDER_SUBTLE, 1.0f, 4.0f));
-        p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::SURFACE_ACTIVE, EditorTheme::ACCENT_MID, 1.0f, 4.0f));
-    }
-    p_btn->set_style_focus(EditorTheme::button_focus());
 }
 
 /*registro de clase*/

@@ -7,7 +7,6 @@
 
 #include "editor/docks/script_editor_dock.h"
 #include "editor/editor_theme.h"
-#include "core/project_settings.h"
 #include "core/class_db.h"
 #include "classes/file_access.h"
 #include "classes/interface/box_container.h"
@@ -18,18 +17,12 @@
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
 #include "classes/resources/font_resource.h"
+#include "globals/input/input.h"
 #include <filesystem>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 
 namespace fs = std::filesystem;
-
-static String to_lower_se(const String& p_s) {
-    String out = p_s;
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 /*ciclo de vida*/
 
@@ -38,6 +31,7 @@ ScriptEditorDock::ScriptEditorDock(const String& p_title)
     clear_placeholder();
     _build_ui();
     _register_commands();
+    _update_toolbar_state();
 }
 
 void ScriptEditorDock::_build_ui() {
@@ -52,19 +46,19 @@ void ScriptEditorDock::_build_ui() {
     btn_save = new Button("SEBtnSave");
     btn_save->set_text("Guardar");
     btn_save->set_custom_minimum_size(Vector2(76.0f, 26.0f));
-    _apply_flat_btn(btn_save, false);
+    apply_flat_button_style(btn_save, false);
     toolbar_hbox->add_child(btn_save);
 
     btn_find = new Button("SEBtnFind");
     btn_find->set_text("Buscar");
     btn_find->set_custom_minimum_size(Vector2(68.0f, 26.0f));
-    _apply_flat_btn(btn_find, false);
+    apply_flat_button_style(btn_find, false);
     toolbar_hbox->add_child(btn_find);
 
     btn_close = new Button("SEBtnClose");
     btn_close->set_text("Cerrar");
     btn_close->set_custom_minimum_size(Vector2(66.0f, 26.0f));
-    _apply_flat_btn(btn_close, false);
+    apply_flat_button_style(btn_close, false);
     toolbar_hbox->add_child(btn_close);
 
     lbl_active_file = new Label("SELblActiveFile");
@@ -78,13 +72,13 @@ void ScriptEditorDock::_build_ui() {
     btn_zoom_out = new Button("SEBtnZoomOut");
     btn_zoom_out->set_text("A-");
     btn_zoom_out->set_custom_minimum_size(Vector2(32.0f, 26.0f));
-    _apply_flat_btn(btn_zoom_out, false);
+    apply_flat_button_style(btn_zoom_out, false);
     toolbar_hbox->add_child(btn_zoom_out);
 
     btn_zoom_in = new Button("SEBtnZoomIn");
     btn_zoom_in->set_text("A+");
     btn_zoom_in->set_custom_minimum_size(Vector2(32.0f, 26.0f));
-    _apply_flat_btn(btn_zoom_in, false);
+    apply_flat_button_style(btn_zoom_in, false);
     toolbar_hbox->add_child(btn_zoom_in);
 
     /*divisor principal: barra lateral izquierda | editor de codigo*/
@@ -100,7 +94,7 @@ void ScriptEditorDock::_build_ui() {
     left_vsplit->set_custom_minimum_size(Vector2(140.0f, 120.0f));
     main_hsplit->add_child(left_vsplit);
 
-    // Panel de scripts abiertos
+    // Panel izquierdo superior: lista de scripts abiertos
     scripts_vbox = new VBoxContainer("SEScriptsVBox");
     scripts_vbox->set_separation(4.0f);
     left_vsplit->add_child(scripts_vbox);
@@ -120,7 +114,7 @@ void ScriptEditorDock::_build_ui() {
     scripts_list_vbox->set_separation(2.0f);
     scripts_scroll->add_child(scripts_list_vbox);
 
-    // Panel de metodos y secciones del archivo activo
+    // Panel izquierdo inferior: metodos y secciones del archivo activo
     methods_vbox = new VBoxContainer("SEMethodsVBox");
     methods_vbox->set_separation(4.0f);
     left_vsplit->add_child(methods_vbox);
@@ -161,19 +155,19 @@ void ScriptEditorDock::_build_ui() {
     btn_find_prev = new Button("SEBtnFindPrev");
     btn_find_prev->set_text("Anterior");
     btn_find_prev->set_custom_minimum_size(Vector2(74.0f, 26.0f));
-    _apply_flat_btn(btn_find_prev, false);
+    apply_flat_button_style(btn_find_prev, false);
     find_hbox->add_child(btn_find_prev);
 
     btn_find_next = new Button("SEBtnFindNext");
     btn_find_next->set_text("Siguiente");
     btn_find_next->set_custom_minimum_size(Vector2(80.0f, 26.0f));
-    _apply_flat_btn(btn_find_next, false);
+    apply_flat_button_style(btn_find_next, false);
     find_hbox->add_child(btn_find_next);
 
     btn_find_close = new Button("SEBtnFindClose");
     btn_find_close->set_text("X");
     btn_find_close->set_custom_minimum_size(Vector2(26.0f, 26.0f));
-    _apply_flat_btn(btn_find_close, false);
+    apply_flat_button_style(btn_find_close, false);
     find_hbox->add_child(btn_find_close);
 
     code_edit = new TextEdit("SECodeEdit");
@@ -199,6 +193,16 @@ void ScriptEditorDock::_build_ui() {
     filter_scripts_edit->connect("text_changed", [this](const std::vector<Variant>&) { _rebuild_scripts_list(); });
     filter_methods_edit->connect("text_changed", [this](const std::vector<Variant>&) { _rebuild_methods_list(); });
 
+    // Recalcula el layout interno cuando el usuario arrastra los divisores propios del dock
+    main_hsplit->connect("dragged", [this](const std::vector<Variant>&) {
+        last_layout_size = Vector2(-1.0f, -1.0f);
+        _update_responsive_layout();
+    });
+    left_vsplit->connect("dragged", [this](const std::vector<Variant>&) {
+        last_layout_size = Vector2(-1.0f, -1.0f);
+        _update_responsive_layout();
+    });
+
     code_edit->connect("text_changed", [this](const std::vector<Variant>&) {
         if (syncing_text || active_index < 0 || active_index >= static_cast<int>(open_scripts.size())) return;
         OpenScript& doc = open_scripts[static_cast<size_t>(active_index)];
@@ -208,8 +212,9 @@ void ScriptEditorDock::_build_ui() {
             lbl_active_file->set_text(doc.display_name + " *");
             _rebuild_scripts_list();
         }
-        current_symbols = CodeHighlighter::extract_symbols(doc.language, doc.content);
-        _rebuild_methods_list();
+        // Programa el re-escaneo de metodos con debounce para no afectar fluidez al escribir
+        symbols_dirty = true;
+        symbols_refresh_timer = 0.25f;
     });
 }
 
@@ -221,18 +226,10 @@ void ScriptEditorDock::_register_commands() {
 
 /*gestion de archivos*/
 
-String ScriptEditorDock::_resolve_abs_path(const String& p_path) {
-    if (p_path.rfind("res://", 0) == 0) {
-        String rel = p_path.substr(6);
-        return (fs::path(ProjectSettings::get().get_project_dir()) / rel).generic_string();
-    }
-    return p_path;
-}
-
 bool ScriptEditorDock::open_file(const String& p_res_or_abs_path) {
     if (p_res_or_abs_path.empty()) return false;
 
-    String abs_path = _resolve_abs_path(p_res_or_abs_path);
+    String abs_path = resolve_res_path(p_res_or_abs_path);
     if (!FileAccess::file_exists(abs_path)) return false;
 
     // Si el archivo ya esta abierto, simplemente cambia a su pestana
@@ -267,6 +264,7 @@ void ScriptEditorDock::_sync_active_buffer() {
 
 void ScriptEditorDock::_select_script(int p_index) {
     _sync_active_buffer();
+    symbols_dirty = false;
 
     if (p_index < 0 || p_index >= static_cast<int>(open_scripts.size())) {
         active_index = -1;
@@ -276,6 +274,7 @@ void ScriptEditorDock::_select_script(int p_index) {
         code_edit->set_text("");
         syncing_text = false;
         lbl_active_file->set_text("Sin archivo abierto");
+        _update_toolbar_state();
         _rebuild_scripts_list();
         _rebuild_methods_list();
         return;
@@ -296,6 +295,7 @@ void ScriptEditorDock::_select_script(int p_index) {
 
     lbl_active_file->set_text(doc.dirty ? (doc.display_name + " *") : doc.display_name);
     current_symbols = CodeHighlighter::extract_symbols(doc.language, doc.content);
+    _update_toolbar_state();
     _rebuild_scripts_list();
     _rebuild_methods_list();
 }
@@ -323,7 +323,7 @@ void ScriptEditorDock::close_current() {
 
 void ScriptEditorDock::find_next(bool p_reverse) {
     if (!code_edit || !find_edit) return;
-    String needle = to_lower_se(find_edit->get_text());
+    String needle = to_lower_ascii(find_edit->get_text());
     if (needle.empty()) return;
 
     size_t total = code_edit->get_line_count();
@@ -335,7 +335,7 @@ void ScriptEditorDock::find_next(bool p_reverse) {
             ? (start_line + total - (step % total)) % total
             : (start_line + step) % total;
 
-        String line_low = to_lower_se(code_edit->get_line(idx));
+        String line_low = to_lower_ascii(code_edit->get_line(idx));
         size_t pos = line_low.find(needle);
         if (pos != String::npos) {
             code_edit->set_caret_line(idx);
@@ -354,34 +354,31 @@ void ScriptEditorDock::_toggle_find_bar(bool p_show) {
     _update_responsive_layout();
 }
 
-/*listas laterales*/
-
-void ScriptEditorDock::_clear_box(VBoxContainer* p_box) {
-    if (!p_box) return;
-    while (p_box->get_child_count() > 0) {
-        Node* c = p_box->get_child(p_box->get_child_count() - 1);
-        p_box->remove_child(c);
-        delete c;
-    }
+void ScriptEditorDock::_update_toolbar_state() {
+    bool has_doc = (active_index >= 0 && active_index < static_cast<int>(open_scripts.size()));
+    if (btn_save)  btn_save->set_disabled(!has_doc);
+    if (btn_close) btn_close->set_disabled(!has_doc);
 }
 
+/*listas laterales*/
+
 void ScriptEditorDock::_rebuild_scripts_list() {
-    _clear_box(scripts_list_vbox);
+    clear_container_children(scripts_list_vbox);
     if (!scripts_list_vbox || !scripts_scroll) return;
 
-    String q = filter_scripts_edit ? to_lower_se(filter_scripts_edit->get_text()) : "";
+    String q = filter_scripts_edit ? to_lower_ascii(filter_scripts_edit->get_text()) : "";
     float row_w = std::floor(std::max(80.0f, scripts_scroll->get_size().x - 14.0f));
 
     for (size_t i = 0; i < open_scripts.size(); ++i) {
         const auto& doc = open_scripts[i];
-        if (!q.empty() && to_lower_se(doc.display_name).find(q) == String::npos) continue;
+        if (!q.empty() && to_lower_ascii(doc.display_name).find(q) == String::npos) continue;
 
         Button* btn = new Button("SEScriptItem_" + std::to_string(i));
         btn->set_font(FontResource::get_default_font(12));
         btn->set_text(doc.dirty ? (doc.display_name + " *") : doc.display_name);
         btn->set_custom_minimum_size(Vector2(0.0f, 24.0f));
         btn->set_size(Vector2(row_w, 24.0f));
-        _apply_flat_btn(btn, static_cast<int>(i) == active_index);
+        apply_flat_button_style(btn, static_cast<int>(i) == active_index);
 
         int idx = static_cast<int>(i);
         btn->set_on_pressed([this, idx]() { _select_script(idx); });
@@ -391,22 +388,22 @@ void ScriptEditorDock::_rebuild_scripts_list() {
 }
 
 void ScriptEditorDock::_rebuild_methods_list() {
-    _clear_box(methods_list_vbox);
+    clear_container_children(methods_list_vbox);
     if (!methods_list_vbox || !methods_scroll) return;
 
-    String q = filter_methods_edit ? to_lower_se(filter_methods_edit->get_text()) : "";
+    String q = filter_methods_edit ? to_lower_ascii(filter_methods_edit->get_text()) : "";
     float row_w = std::floor(std::max(80.0f, methods_scroll->get_size().x - 14.0f));
 
     for (size_t i = 0; i < current_symbols.size(); ++i) {
         const auto& sym = current_symbols[i];
-        if (!q.empty() && to_lower_se(sym.name).find(q) == String::npos) continue;
+        if (!q.empty() && to_lower_ascii(sym.name).find(q) == String::npos) continue;
 
         Button* btn = new Button("SEMethodItem_" + std::to_string(i));
         btn->set_font(FontResource::get_default_font(12));
         btn->set_text(sym.name);
         btn->set_custom_minimum_size(Vector2(0.0f, 22.0f));
         btn->set_size(Vector2(row_w, 22.0f));
-        _apply_flat_btn(btn, false);
+        apply_flat_button_style(btn, false);
 
         size_t target_line = sym.line;
         btn->set_on_pressed([this, target_line]() {
@@ -429,7 +426,7 @@ void ScriptEditorDock::_update_responsive_layout() {
     if (sz.x <= 1.0f || sz.y <= 1.0f || sz == last_layout_size) return;
     last_layout_size = sz;
 
-    constexpr float PAD = 20.0f;
+    constexpr float PAD   = 20.0f;
     constexpr float BAR_H = 26.0f;
 
     float inner_w = std::floor(std::max(240.0f, sz.x - PAD));
@@ -447,7 +444,7 @@ void ScriptEditorDock::_update_responsive_layout() {
     main_hsplit->set_custom_minimum_size(Vector2(0.0f, body_h));
     main_hsplit->set_size(Vector2(inner_w, body_h));
 
-    // Ajusta scrolls laterales y el TextEdit derecho
+    // Ajusta scrolls laterales y el TextEdit derecho segun el offset actual de los divisores
     float left_w  = std::floor(std::max(120.0f, left_vsplit->get_size().x));
     float top_h   = std::floor(std::max(60.0f, scripts_vbox->get_size().y - 30.0f));
     float bot_h   = std::floor(std::max(60.0f, methods_vbox->get_size().y - 30.0f));
@@ -480,23 +477,23 @@ void ScriptEditorDock::_process(float p_delta) {
     EditorDock::_process(p_delta);
     _update_responsive_layout();
 
+    // Ejecuta el re-escaneo diferido de metodos tras una pausa al escribir
+    if (symbols_dirty && active_index >= 0 && active_index < static_cast<int>(open_scripts.size())) {
+        symbols_refresh_timer -= p_delta;
+        if (symbols_refresh_timer <= 0.0f) {
+            symbols_dirty = false;
+            const OpenScript& doc = open_scripts[static_cast<size_t>(active_index)];
+            current_symbols = CodeHighlighter::extract_symbols(doc.language, doc.content);
+            _rebuild_methods_list();
+        }
+    }
+
     if (is_visible_in_tree()) {
+        if (find_bar_visible && Input::is_key_just_pressed(Key::Escape)) {
+            _toggle_find_bar(false);
+        }
         commands.poll_shortcuts();
     }
-}
-
-void ScriptEditorDock::_apply_flat_btn(Button* p_btn, bool p_selected) {
-    if (!p_btn) return;
-    if (p_selected) {
-        p_btn->set_style_normal(EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_MID, 1.0f, 4.0f));
-        p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::ACCENT_MID, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f));
-        p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::ACCENT_LIGHT, EditorTheme::TEXT_MAIN, 1.0f, 4.0f));
-    } else {
-        p_btn->set_style_normal(EditorTheme::make_flat(Color(0.0f, 0.0f, 0.0f, 0.0f), Color(0.0f, 0.0f, 0.0f, 0.0f), 0.0f, 4.0f));
-        p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::BORDER_SUBTLE, 1.0f, 4.0f));
-        p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::SURFACE_ACTIVE, EditorTheme::ACCENT_MID, 1.0f, 4.0f));
-    }
-    p_btn->set_style_focus(EditorTheme::button_focus());
 }
 
 /*registro de clase*/

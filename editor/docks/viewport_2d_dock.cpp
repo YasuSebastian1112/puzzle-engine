@@ -17,8 +17,6 @@
 #include <filesystem>
 #include <algorithm>
 #include <cmath>
-#include <sstream>
-#include <iomanip>
 
 namespace fs = std::filesystem;
 
@@ -30,6 +28,8 @@ class Viewport2DCanvas : public Interface {
 public:
     EditorCamera2DController camera_ctrl;
     Viewport2DGuides::Settings* guides_ptr = nullptr;
+    Node* scene_root = nullptr;
+    Node* selected_node = nullptr;
     bool pan_tool_active = false;
     Vector2 cursor_world_pos = Vector2::ZERO;
     bool cursor_inside = false;
@@ -62,6 +62,33 @@ public:
         }
     }
 
+    // Recorre recursivamente la escena editada y dibuja todos los nodos visuales visibles
+    void _draw_scene_recursive(Node* p_node, RenderingGeometry* p_geometry) const {
+        if (!p_node || !p_geometry) return;
+
+        if (Interface* ui = Object::cast_to<Interface>(p_node)) {
+            if (!ui->is_visible()) return;
+            ui->_draw(p_geometry);
+        }
+
+        for (size_t i = 0; i < p_node->get_child_count(); ++i) {
+            _draw_scene_recursive(p_node->get_child(i), p_geometry);
+        }
+    }
+
+    // Obtiene el tamano logico del viewport raiz del editor para restaurar la proyeccion al terminar
+    Vector2 _get_root_logical_size() const {
+        const Node* curr = this;
+        const Interface* top_ui = this;
+        while (curr->get_parent()) {
+            curr = curr->get_parent();
+            if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+                top_ui = ui;
+            }
+        }
+        return top_ui ? top_ui->get_size() : Vector2(1280.0f, 720.0f);
+    }
+
     virtual void _draw(RenderingGeometry* p_geometry) override {
         if (!p_geometry) return;
 
@@ -79,6 +106,33 @@ public:
 
         if (guides_ptr) {
             Viewport2DGuides::draw(p_geometry, inner, camera_ctrl, *guides_ptr, mod);
+        }
+
+        // Proyecta la escena editada en espacio de mundo usando la camara 2D del editor
+        if (scene_root) {
+            RenderingDevice* dev = p_geometry->get_rendering_device();
+            Vector2 root_sz = _get_root_logical_size();
+
+            if (dev && root_sz.x > 1.0f && root_sz.y > 1.0f) {
+                p_geometry->flush();
+
+                Vector2 world_tl = camera_ctrl.screen_to_world(Vector2::ZERO, inner);
+                Vector2 world_br = camera_ctrl.screen_to_world(root_sz, inner);
+                dev->set_orthographic_projection(world_tl.x, world_br.x, world_br.y, world_tl.y);
+
+                _draw_scene_recursive(scene_root, p_geometry);
+
+                // Contorno de seleccion naranja alrededor del nodo activo en el arbol
+                if (selected_node) {
+                    if (Interface* sel_ui = Object::cast_to<Interface>(selected_node)) {
+                        float border_w = std::max(1.0f, 1.5f / camera_ctrl.get_zoom_scalar());
+                        p_geometry->draw_rect(sel_ui->get_global_rect(), Color(1.0f, 0.55f, 0.20f, 0.95f), false, border_w);
+                    }
+                }
+
+                p_geometry->flush();
+                dev->set_orthographic_projection(0.0f, root_sz.x, root_sz.y, 0.0f);
+            }
         }
 
         p_geometry->pop_clip_rect();
@@ -257,18 +311,23 @@ bool Viewport2DDock::open_scene(const String& p_res_path) {
 void Viewport2DDock::select_scene(int p_index) {
     if (p_index < 0 || p_index >= static_cast<int>(scene_tabs.size())) return;
 
-    // Guarda la camara de la escena anterior antes de cambiar
+    // Guarda el estado de camara de la escena anterior antes de cambiar
     if (canvas && active_scene_index >= 0 && active_scene_index < static_cast<int>(scene_tabs.size())) {
         scene_tabs[static_cast<size_t>(active_scene_index)].camera_state = canvas->camera_ctrl.save_state();
     }
 
     active_scene_index = p_index;
+    const SceneTab& active_tab = scene_tabs[static_cast<size_t>(active_scene_index)];
+
     if (canvas) {
-        canvas->camera_ctrl.restore_state(scene_tabs[static_cast<size_t>(active_scene_index)].camera_state);
+        canvas->camera_ctrl.restore_state(active_tab.camera_state);
         canvas->queue_redraw();
     }
 
     _rebuild_scene_tabs();
+    if (on_scene_tab_selected_cb && !active_tab.res_path.empty()) {
+        on_scene_tab_selected_cb(active_tab.res_path);
+    }
 }
 
 void Viewport2DDock::close_scene(int p_index) {
@@ -282,13 +341,8 @@ void Viewport2DDock::close_scene(int p_index) {
 }
 
 void Viewport2DDock::_rebuild_scene_tabs() {
+    clear_container_children(scene_tabs_list_hbox);
     if (!scene_tabs_list_hbox) return;
-
-    while (scene_tabs_list_hbox->get_child_count() > 0) {
-        Node* c = scene_tabs_list_hbox->get_child(scene_tabs_list_hbox->get_child_count() - 1);
-        scene_tabs_list_hbox->remove_child(c);
-        delete c;
-    }
 
     for (size_t i = 0; i < scene_tabs.size(); ++i) {
         const auto& tab = scene_tabs[i];
@@ -323,6 +377,28 @@ void Viewport2DDock::_rebuild_scene_tabs() {
     scene_tabs_list_hbox->queue_sort();
     scene_tabs_hbox->queue_sort();
     queue_redraw();
+}
+
+/*enlace con el arbol de escena*/
+
+void Viewport2DDock::set_scene_root(Node* p_root) {
+    if (canvas) {
+        canvas->scene_root = p_root;
+        canvas->queue_redraw();
+    }
+}
+
+void Viewport2DDock::set_selected_node(Node* p_node) {
+    if (canvas) {
+        canvas->selected_node = p_node;
+        canvas->queue_redraw();
+    }
+}
+
+void Viewport2DDock::refresh_canvas() {
+    if (canvas) {
+        canvas->queue_redraw();
+    }
 }
 
 /*herramientas y estado*/
@@ -364,10 +440,16 @@ void Viewport2DDock::_update_status_labels() {
         btn_zoom_reset->set_text(zoom_txt);
     }
 
+    // Actualiza el texto de coordenadas solo cuando cambia la posicion entera del cursor
     if (lbl_coords && canvas->cursor_inside) {
         int wx = static_cast<int>(std::round(canvas->cursor_world_pos.x));
         int wy = static_cast<int>(std::round(canvas->cursor_world_pos.y));
-        lbl_coords->set_text("X: " + std::to_string(wx) + "  Y: " + std::to_string(wy));
+        if (!has_cached_coords || wx != last_coord_x || wy != last_coord_y) {
+            last_coord_x = wx;
+            last_coord_y = wy;
+            has_cached_coords = true;
+            lbl_coords->set_text("X: " + std::to_string(wx) + "  Y: " + std::to_string(wy));
+        }
     }
 }
 

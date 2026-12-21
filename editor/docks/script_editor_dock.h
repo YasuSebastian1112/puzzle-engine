@@ -90,6 +90,10 @@ private:
     int active_index = -1;
     bool syncing_text = false;
     bool find_bar_visible = false;
+
+    // Debounce para evitar re-escanear simbolos en cada pulsacion de tecla
+    bool symbols_dirty = false;
+    float symbols_refresh_timer = 0.0f;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
 
     EditorCommands commands;
@@ -98,13 +102,10 @@ private:
     void _build_ui();
     void _register_commands();
     void _update_responsive_layout();
+    void _update_toolbar_state();
     void _select_script(int p_index);
     void _sync_active_buffer();
     void _rebuild_scripts_list();
     void _rebuild_methods_list();
     void _toggle_find_bar(bool p_show);
-
-    static String _resolve_abs_path(const String& p_path);
-    static void _clear_box(VBoxContainer* p_box);
-    static void _apply_flat_btn(Button* p_btn, bool p_selected = false);
 };

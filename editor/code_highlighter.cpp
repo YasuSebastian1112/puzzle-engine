@@ -12,7 +12,6 @@
 #include <filesystem>
 #include <unordered_set>
 #include <cctype>
-#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -20,7 +19,9 @@ namespace fs = std::filesystem;
 
 static String to_lower_str(const String& p_s) {
     String out = p_s;
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (char& c : out) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
     return out;
 }
 
@@ -50,6 +51,8 @@ CodeHighlighter::Language CodeHighlighter::detect_language(const String& p_path)
 }
 
 std::vector<TextEdit::HighlightSpan> CodeHighlighter::highlight_line(Language p_lang, const String& p_line) {
+    if (p_line.empty()) return {};
+
     switch (p_lang) {
         case Language::Cpp:    return _highlight_cpp(p_line);
         case Language::CMake:  return _highlight_cmake(p_line);
@@ -80,6 +83,8 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cpp(const Strin
     };
 
     std::vector<TextEdit::HighlightSpan> spans;
+    spans.reserve(16);
+
     const size_t n = p_line.size();
     size_t i = 0;
 
@@ -100,7 +105,7 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cpp(const Strin
             break;
         }
 
-        // Comentario de bloque /* ... */
+        // Comentario de bloque /* ... */ dentro de la linea
         if (c == '/' && i + 1 < n && p_line[i + 1] == '*') {
             size_t end = p_line.find("*/", i + 2);
             size_t len = (end == String::npos) ? (n - i) : (end + 2 - i);
@@ -109,7 +114,7 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cpp(const Strin
             continue;
         }
 
-        // Cadenas y caracteres
+        // Cadenas de texto y literales de caracter
         if (c == '"' || c == '\'') {
             char quote = c;
             size_t start = i++;
@@ -122,7 +127,7 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cpp(const Strin
             continue;
         }
 
-        // Numeros
+        // Literales numericos (enteros, flotantes y hexadecimales)
         if (std::isdigit(static_cast<unsigned char>(c))) {
             size_t start = i++;
             while (i < n && (std::isalnum(static_cast<unsigned char>(p_line[i])) || p_line[i] == '.')) i++;
@@ -130,7 +135,7 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cpp(const Strin
             continue;
         }
 
-        // Identificadores
+        // Identificadores: palabras clave, tipos, namespaces, funciones y macros
         if (is_ident_start(c)) {
             size_t start = i++;
             while (i < n && is_ident_char(p_line[i])) i++;
@@ -168,6 +173,8 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cmake(const Str
     };
 
     std::vector<TextEdit::HighlightSpan> spans;
+    spans.reserve(12);
+
     const size_t n = p_line.size();
     size_t i = 0;
 
@@ -188,6 +195,7 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cmake(const Str
             spans.push_back({ start, i - start, CMakeTheme::STRING });
             continue;
         }
+        // Variables ${VAR} y expresiones generadoras $<...>
         if (c == '$' && i + 1 < n && (p_line[i + 1] == '{' || p_line[i + 1] == '<')) {
             char close = (p_line[i + 1] == '{') ? '}' : '>';
             Color col  = (close == '}') ? CMakeTheme::VARIABLE : CMakeTheme::GENERATOR_EXPR;
@@ -201,7 +209,7 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cmake(const Str
         if (is_ident_start(c)) {
             size_t start = i++;
             while (i < n && is_ident_char(p_line[i])) i++;
-            String word = p_line.substr(start, i - start);
+            String word  = p_line.substr(start, i - start);
             String lower = to_lower_str(word);
 
             Color col = CMakeTheme::TEXT_DEFAULT;
@@ -228,6 +236,8 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_cmake(const Str
 
 std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_puzzle(const String& p_line) {
     std::vector<TextEdit::HighlightSpan> spans;
+    spans.reserve(4);
+
     const size_t n = p_line.size();
     size_t i = 0;
 
@@ -254,14 +264,19 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_puzzle(const St
 
         size_t v = eq + 1;
         while (v < n && std::isspace(static_cast<unsigned char>(p_line[v]))) v++;
-        if (v < n) {
-            String val = p_line.substr(v);
+
+        // Recorta espacios finales para detectar booleanos y tipos con precision
+        size_t v_end = n;
+        while (v_end > v && std::isspace(static_cast<unsigned char>(p_line[v_end - 1]))) v_end--;
+
+        if (v < v_end) {
+            String val = p_line.substr(v, v_end - v);
             Color col = PuzzleTheme::TEXT_DEFAULT;
-            if (val.rfind("res://", 0) == 0 || val.find("res://") != String::npos) col = PuzzleTheme::RESOURCE_PATH;
+            if (val.find("res://") != String::npos) col = PuzzleTheme::RESOURCE_PATH;
             else if (val == "true" || val == "false") col = PuzzleTheme::BOOLEAN;
             else if (val[0] == '"') col = PuzzleTheme::STRING;
             else if (std::isdigit(static_cast<unsigned char>(val[0])) || val[0] == '-') col = PuzzleTheme::NUMBER;
-            spans.push_back({ v, n - v, col });
+            spans.push_back({ v, v_end - v, col });
         }
     }
 
@@ -272,47 +287,62 @@ std::vector<TextEdit::HighlightSpan> CodeHighlighter::_highlight_puzzle(const St
 
 std::vector<CodeHighlighter::SymbolEntry> CodeHighlighter::extract_symbols(Language p_lang, const String& p_full_text) {
     std::vector<SymbolEntry> symbols;
-    std::istringstream stream(p_full_text);
-    String line;
+    if (p_lang == Language::PlainText || p_full_text.empty()) return symbols;
+
+    // Recorre linea por linea sin duplicar el contenido completo en un istringstream
+    size_t pos = 0;
     size_t line_idx = 0;
+    const size_t total_len = p_full_text.size();
 
-    while (std::getline(stream, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    while (pos <= total_len) {
+        size_t nl = p_full_text.find('\n', pos);
+        size_t end_pos = (nl == String::npos) ? total_len : nl;
+        if (end_pos > pos && p_full_text[end_pos - 1] == '\r') {
+            end_pos--;
+        }
 
-        size_t s = 0;
-        while (s < line.size() && std::isspace(static_cast<unsigned char>(line[s]))) s++;
-        String trimmed = line.substr(s);
+        size_t s = pos;
+        while (s < end_pos && std::isspace(static_cast<unsigned char>(p_full_text[s]))) s++;
 
-        if (p_lang == Language::Cpp) {
-            // Detecta definiciones o declaraciones de funciones/metodos con parentesis
-            size_t paren = trimmed.find('(');
-            if (paren != String::npos && paren > 0 &&
-                trimmed.rfind("//", 0) != 0 && trimmed.rfind("#", 0) != 0 &&
-                trimmed.rfind("if", 0) != 0 && trimmed.rfind("for", 0) != 0 &&
-                trimmed.rfind("while", 0) != 0 && trimmed.rfind("switch", 0) != 0 &&
-                trimmed.rfind("return", 0) != 0) {
+        if (s < end_pos) {
+            String trimmed = p_full_text.substr(s, end_pos - s);
 
-                size_t end = paren;
-                while (end > 0 && std::isspace(static_cast<unsigned char>(trimmed[end - 1]))) end--;
-                size_t start = end;
-                while (start > 0 && (is_ident_char(trimmed[start - 1]) || trimmed[start - 1] == ':' || trimmed[start - 1] == '~')) {
-                    start--;
+            if (p_lang == Language::Cpp) {
+                // Detecta definiciones o declaraciones de funciones/metodos excluyendo flujo de control
+                size_t paren = trimmed.find('(');
+                if (paren != String::npos && paren > 0 &&
+                    trimmed.rfind("//", 0) != 0 && trimmed.rfind("#", 0) != 0 &&
+                    trimmed.rfind("if", 0) != 0 && trimmed.rfind("else", 0) != 0 &&
+                    trimmed.rfind("for", 0) != 0 && trimmed.rfind("while", 0) != 0 &&
+                    trimmed.rfind("switch", 0) != 0 && trimmed.rfind("catch", 0) != 0 &&
+                    trimmed.rfind("return", 0) != 0) {
+
+                    size_t name_end = paren;
+                    while (name_end > 0 && std::isspace(static_cast<unsigned char>(trimmed[name_end - 1]))) name_end--;
+                    size_t name_start = name_end;
+                    while (name_start > 0 && (is_ident_char(trimmed[name_start - 1]) ||
+                                              trimmed[name_start - 1] == ':' ||
+                                              trimmed[name_start - 1] == '~')) {
+                        name_start--;
+                    }
+                    if (name_end > name_start && (trimmed.find('{') != String::npos || trimmed.find(';') != String::npos)) {
+                        symbols.push_back({ trimmed.substr(name_start, name_end - name_start), line_idx });
+                    }
                 }
-                if (end > start && (trimmed.find('{') != String::npos || trimmed.find(';') != String::npos)) {
-                    symbols.push_back({ trimmed.substr(start, end - start), line_idx });
+            } else if (p_lang == Language::CMake) {
+                String low = to_lower_str(trimmed);
+                if (low.rfind("function(", 0) == 0 || low.rfind("macro(", 0) == 0 || low.rfind("project(", 0) == 0) {
+                    symbols.push_back({ trimmed, line_idx });
                 }
-            }
-        } else if (p_lang == Language::CMake) {
-            String low = to_lower_str(trimmed);
-            if (low.rfind("function(", 0) == 0 || low.rfind("macro(", 0) == 0 || low.rfind("project(", 0) == 0) {
-                symbols.push_back({ trimmed, line_idx });
-            }
-        } else if (p_lang == Language::Puzzle) {
-            if (!trimmed.empty() && trimmed[0] == '[') {
-                symbols.push_back({ trimmed, line_idx });
+            } else if (p_lang == Language::Puzzle) {
+                if (trimmed[0] == '[') {
+                    symbols.push_back({ trimmed, line_idx });
+                }
             }
         }
 
+        if (nl == String::npos) break;
+        pos = nl + 1;
         line_idx++;
     }
 
