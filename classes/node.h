@@ -8,8 +8,9 @@
 #pragma once
 
 #include "object.h"
-#include <vector>
+#include <cstdint>
 #include <string_view>
+#include <vector>
 
 class SceneTree;
 
@@ -49,19 +50,31 @@ public:
     void propagate_process(float p_delta);
 
     /*propiedades de edicion en el viewport*/
-    void set_editor_locked(bool p_locked)         { editor_locked = p_locked; }
-    bool is_editor_locked() const                 { return editor_locked; }
+    void set_editor_locked(bool p_locked) {
+        if (p_locked) flags |= FLAG_EDITOR_LOCKED;
+        else          flags &= static_cast<uint8_t>(~FLAG_EDITOR_LOCKED);
+    }
+    bool is_editor_locked() const {
+        return (flags & FLAG_EDITOR_LOCKED) != 0;
+    }
 
-    void set_editor_selectable(bool p_selectable) { editor_selectable = p_selectable; }
-    bool is_editor_selectable() const             { return editor_selectable; }
+    void set_editor_selectable(bool p_selectable) {
+        if (p_selectable) flags |= FLAG_EDITOR_SELECTABLE;
+        else              flags &= static_cast<uint8_t>(~FLAG_EDITOR_SELECTABLE);
+    }
+    bool is_editor_selectable() const {
+        return (flags & FLAG_EDITOR_SELECTABLE) != 0;
+    }
 
 private:
+    /*banderas empaquetadas (1 byte en total)*/
+    static constexpr uint8_t FLAG_READY             = 1u << 0;
+    static constexpr uint8_t FLAG_EDITOR_LOCKED     = 1u << 1;
+    static constexpr uint8_t FLAG_EDITOR_SELECTABLE = 1u << 2;
+
     /*estado interno*/
     String name;
     Node* parent = nullptr;
     std::vector<Node*> children;
-    bool is_ready = false;
-
-    bool editor_locked = false;
-    bool editor_selectable = true;
+    uint8_t flags = FLAG_EDITOR_SELECTABLE;
 };

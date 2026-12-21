@@ -13,7 +13,7 @@
 /*ciclo de vida*/
 
 Node::Node(const String& p_node_name)
-    : name(p_node_name), parent(nullptr), is_ready(false) {
+    : name(p_node_name), parent(nullptr), flags(FLAG_EDITOR_SELECTABLE) {
 }
 
 Node::~Node() {
@@ -62,7 +62,7 @@ void Node::add_child(Node* p_child) {
     emit_signal("child_entered_tree");
 
     // Inicializa al hijo de inmediato si el padre ya paso por _ready
-    if (is_ready && !p_child->is_ready) {
+    if ((flags & FLAG_READY) && !(p_child->flags & FLAG_READY)) {
         p_child->propagate_ready();
     }
 }
@@ -81,17 +81,14 @@ void Node::remove_child(Node* p_child) {
 }
 
 Node* Node::get_child(size_t p_index) const {
-    if (p_index < children.size()) {
-        return children[p_index];
-    }
-    return nullptr;
+    return (p_index < children.size()) ? children[p_index] : nullptr;
 }
 
 /*rutas y busqueda*/
 
 Node* Node::find_child(std::string_view p_child_name) const {
     for (Node* child : children) {
-        if (child && child->get_name() == p_child_name) {
+        if (child && child->name == p_child_name) {
             return child;
         }
     }
@@ -120,7 +117,7 @@ Node* Node::get_node(std::string_view p_path) const {
 
         if (!segment.empty() && segment != ".") {
             if (segment == "..") {
-                current = current->get_parent();
+                current = current->parent;
                 if (!current) return nullptr;
             } else {
                 current = current->find_child(segment);
@@ -136,23 +133,35 @@ Node* Node::get_node(std::string_view p_path) const {
 }
 
 String Node::get_path() const {
-    if (!parent) {
-        return "/" + name;
+    // Recolecta la cadena de ancestros y construye la ruta en una sola asignacion de memoria
+    std::vector<std::string_view> chain;
+    size_t total_len = 0;
+
+    for (const Node* curr = this; curr != nullptr; curr = curr->parent) {
+        chain.push_back(curr->name);
+        total_len += curr->name.size() + 1; // +1 por cada '/'
     }
-    return parent->get_path() + "/" + name;
+
+    String out;
+    out.reserve(total_len);
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+        out.push_back('/');
+        out.append(it->data(), it->size());
+    }
+    return out;
 }
 
 /*propagacion*/
 
 void Node::propagate_ready() {
     for (Node* child : children) {
-        if (child && !child->is_ready) {
+        if (child && !(child->flags & FLAG_READY)) {
             child->propagate_ready();
         }
     }
 
-    if (!is_ready) {
-        is_ready = true;
+    if (!(flags & FLAG_READY)) {
+        flags |= FLAG_READY;
         _ready();
         emit_signal("ready");
     }
@@ -161,6 +170,7 @@ void Node::propagate_ready() {
 void Node::propagate_process(float p_delta) {
     _process(p_delta);
 
+    // Recorre por indice para tolerar inserciones o eliminaciones durante _process
     for (size_t i = 0; i < children.size(); ++i) {
         if (children[i]) {
             children[i]->propagate_process(p_delta);

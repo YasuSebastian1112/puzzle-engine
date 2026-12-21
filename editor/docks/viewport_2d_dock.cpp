@@ -16,6 +16,7 @@
 #include "core/class_db.h"
 #include <filesystem>
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace fs = std::filesystem;
@@ -26,6 +27,19 @@ class Viewport2DCanvas : public Interface {
     CLASS_TYPE(Viewport2DCanvas, Interface);
 
 public:
+    // Los 8 puntos de agarre de redimensionado estilo Godot (4 esquinas + 4 bordes)
+    enum class ResizeHandle : int {
+        None = -1,
+        TopLeft = 0,
+        Top,
+        TopRight,
+        Right,
+        BottomRight,
+        Bottom,
+        BottomLeft,
+        Left
+    };
+
     EditorCamera2DController camera_ctrl;
     Viewport2DGuides::Settings* guides_ptr = nullptr;
     Node* scene_root = nullptr;
@@ -49,11 +63,43 @@ public:
         return Vector2(std::max(160.0f, custom.x), std::max(120.0f, custom.y));
     }
 
+    // Calcula las posiciones en mundo de los 8 puntos de agarre alrededor de un rectangulo
+    static std::array<Vector2, 8> _get_handle_positions(const Rect2& p_r) {
+        float x0 = p_r.position.x;
+        float xm = p_r.position.x + p_r.size.x * 0.5f;
+        float x1 = p_r.position.x + p_r.size.x;
+        float y0 = p_r.position.y;
+        float ym = p_r.position.y + p_r.size.y * 0.5f;
+        float y1 = p_r.position.y + p_r.size.y;
+
+        return {
+            Vector2(x0, y0), Vector2(xm, y0), Vector2(x1, y0), Vector2(x1, ym),
+            Vector2(x1, y1), Vector2(xm, y1), Vector2(x0, y1), Vector2(x0, ym)
+        };
+    }
+
+    // Detecta si el cursor cae sobre alguno de los 8 puntos de agarre del nodo seleccionado
+    ResizeHandle _hit_test_handle(const Vector2& p_world_pt) const {
+        if (!selected_node || selected_node->is_editor_locked()) return ResizeHandle::None;
+        Interface* sel_ui = Object::cast_to<Interface>(selected_node);
+        if (!sel_ui) return ResizeHandle::None;
+
+        auto handles = _get_handle_positions(sel_ui->get_global_rect());
+        float hit_r = 8.0f / std::max(0.05f, camera_ctrl.get_zoom_scalar());
+        float hit_r_sq = hit_r * hit_r;
+
+        for (int i = 0; i < 8; ++i) {
+            if ((p_world_pt - handles[static_cast<size_t>(i)]).length_squared() <= hit_r_sq) {
+                return static_cast<ResizeHandle>(i);
+            }
+        }
+        return ResizeHandle::None;
+    }
+
     // Busca el nodo visible mas arriba (ultimo dibujado) que contenga el punto en mundo
     Node* _pick_node_recursive(Node* p_node, const Vector2& p_world_pt) const {
         if (!p_node) return nullptr;
 
-        // Recorre hijos en orden inverso para priorizar los dibujados encima
         for (int i = static_cast<int>(p_node->get_child_count()) - 1; i >= 0; --i) {
             if (Node* hit = _pick_node_recursive(p_node->get_child(static_cast<size_t>(i)), p_world_pt)) {
                 return hit;
@@ -75,7 +121,7 @@ public:
         try { return std::stod(p_args[p_idx]); } catch (...) { return p_def; }
     }
 
-    void _begin_transform(const Vector2& p_world_mouse) {
+    void _begin_transform(const Vector2& p_world_mouse, ResizeHandle p_handle) {
         if (!selected_node || selected_node->is_editor_locked()) return;
 
         const auto& db = ClassDB::get_singleton();
@@ -99,6 +145,7 @@ public:
         has_rot_prop = !rot_args.empty();
         start_rot = static_cast<float>(_arg_to_double(rot_args, 0, 0.0));
 
+        active_handle = p_handle;
         drag_start_world = p_world_mouse;
         Vector2 pivot = start_pos + (has_size_prop ? start_size * 0.5f : Vector2::ZERO);
         drag_start_angle = std::atan2(p_world_mouse.y - pivot.y, p_world_mouse.x - pivot.x);
@@ -112,13 +159,30 @@ public:
         String cls = selected_node->get_class_name();
         Vector2 delta = p_world_mouse - drag_start_world;
         float step = (guides_ptr && guides_ptr->base_grid_step > 0.0f) ? guides_ptr->base_grid_step : 8.0f;
+        auto snap_val = [&](float v) { return snap_enabled ? std::round(v / step) * step : v; };
 
-        if (tool_mode == Viewport2DDock::ToolMode::Select || tool_mode == Viewport2DDock::ToolMode::Move) {
-            Vector2 next_pos = start_pos + delta;
-            if (snap_enabled) {
-                next_pos.x = std::round(next_pos.x / step) * step;
-                next_pos.y = std::round(next_pos.y / step) * step;
-            }
+        // 1. Redimensionado directo desde cualquiera de los 8 puntos de agarre
+        if (active_handle != ResizeHandle::None && has_size_prop) {
+            float left   = start_pos.x;
+            float top    = start_pos.y;
+            float right  = start_pos.x + start_size.x;
+            float bottom = start_pos.y + start_size.y;
+
+            bool mod_left   = (active_handle == ResizeHandle::TopLeft || active_handle == ResizeHandle::Left || active_handle == ResizeHandle::BottomLeft);
+            bool mod_right  = (active_handle == ResizeHandle::TopRight || active_handle == ResizeHandle::Right || active_handle == ResizeHandle::BottomRight);
+            bool mod_top    = (active_handle == ResizeHandle::TopLeft || active_handle == ResizeHandle::Top || active_handle == ResizeHandle::TopRight);
+            bool mod_bottom = (active_handle == ResizeHandle::BottomLeft || active_handle == ResizeHandle::Bottom || active_handle == ResizeHandle::BottomRight);
+
+            constexpr float MIN_SZ = 8.0f;
+            if (mod_left)   left   = std::min(right - MIN_SZ, snap_val(start_pos.x + delta.x));
+            if (mod_right)  right  = std::max(left  + MIN_SZ, snap_val(start_pos.x + start_size.x + delta.x));
+            if (mod_top)    top    = std::min(bottom - MIN_SZ, snap_val(start_pos.y + delta.y));
+            if (mod_bottom) bottom = std::max(top    + MIN_SZ, snap_val(start_pos.y + start_size.y + delta.y));
+
+            db.set_property(selected_node, cls, "position", { std::to_string(left), std::to_string(top) });
+            db.set_property(selected_node, cls, "size",     { std::to_string(right - left), std::to_string(bottom - top) });
+        } else if (tool_mode == Viewport2DDock::ToolMode::Select || tool_mode == Viewport2DDock::ToolMode::Move) {
+            Vector2 next_pos(snap_val(start_pos.x + delta.x), snap_val(start_pos.y + delta.y));
             db.set_property(selected_node, cls, "position", { std::to_string(next_pos.x), std::to_string(next_pos.y) });
         } else if (tool_mode == Viewport2DDock::ToolMode::Rotate && has_rot_prop) {
             Vector2 pivot = start_pos + (has_size_prop ? start_size * 0.5f : Vector2::ZERO);
@@ -127,11 +191,8 @@ public:
             db.set_property(selected_node, cls, "rotation", { std::to_string(next_rot) });
         } else if (tool_mode == Viewport2DDock::ToolMode::Scale) {
             if (has_size_prop) {
-                Vector2 next_sz(std::max(8.0f, start_size.x + delta.x), std::max(8.0f, start_size.y + delta.y));
-                if (snap_enabled) {
-                    next_sz.x = std::max(step, std::round(next_sz.x / step) * step);
-                    next_sz.y = std::max(step, std::round(next_sz.y / step) * step);
-                }
+                Vector2 next_sz(std::max(8.0f, snap_val(start_size.x + delta.x)),
+                                std::max(8.0f, snap_val(start_size.y + delta.y)));
                 db.set_property(selected_node, cls, "size", { std::to_string(next_sz.x), std::to_string(next_sz.y) });
             } else if (has_scale_prop) {
                 Vector2 next_sc(std::max(0.05f, start_scale.x + delta.x * 0.01f),
@@ -161,22 +222,27 @@ public:
             cursor_world_pos = camera_ctrl.screen_to_world(mouse_pos, rect);
         }
 
-        // Seleccion y manipulacion directa de nodos con clic izquierdo (si no se esta paneando)
+        // Seleccion, agarre de puntos de escala y transformacion con clic izquierdo
         if (cursor_inside && !camera_ctrl.is_panning() && !Input::is_key_pressed(Key::Space) &&
             Input::is_mouse_button_just_pressed(MouseButton::Left)) {
             grab_focus();
 
-            if (tool_mode == Viewport2DDock::ToolMode::Select) {
-                Node* hit = _pick_node_recursive(scene_root, cursor_world_pos);
-                if (hit != selected_node) {
-                    selected_node = hit;
-                    if (on_node_selected_cb) on_node_selected_cb(selected_node);
-                    queue_redraw();
+            // Prioriza los 8 puntos de agarre si hay un nodo seleccionado
+            ResizeHandle hit_handle = _hit_test_handle(cursor_world_pos);
+            if (hit_handle != ResizeHandle::None) {
+                _begin_transform(cursor_world_pos, hit_handle);
+            } else {
+                if (tool_mode == Viewport2DDock::ToolMode::Select) {
+                    Node* hit = _pick_node_recursive(scene_root, cursor_world_pos);
+                    if (hit != selected_node) {
+                        selected_node = hit;
+                        if (on_node_selected_cb) on_node_selected_cb(selected_node);
+                        queue_redraw();
+                    }
                 }
-            }
-
-            if (selected_node) {
-                _begin_transform(cursor_world_pos);
+                if (selected_node) {
+                    _begin_transform(cursor_world_pos, ResizeHandle::None);
+                }
             }
         }
 
@@ -185,6 +251,7 @@ public:
                 _update_transform(camera_ctrl.screen_to_world(mouse_pos, rect));
             } else {
                 transforming_node = false;
+                active_handle = ResizeHandle::None;
             }
         }
     }
@@ -245,14 +312,53 @@ public:
 
                 _draw_scene_recursive(scene_root, p_geometry);
 
-                // Contorno de seleccion (naranja si es editable, rojo si esta bloqueado)
+                // Contorno de seleccion, rotacion y 8 puntos de agarre estilo Godot
                 if (selected_node) {
                     if (Interface* sel_ui = Object::cast_to<Interface>(selected_node)) {
-                        float border_w = std::max(1.0f, 1.5f / camera_ctrl.get_zoom_scalar());
+                        Rect2 sel_r = sel_ui->get_global_rect();
+                        float inv_z = 1.0f / std::max(0.05f, camera_ctrl.get_zoom_scalar());
+                        float border_w = std::max(1.0f, 1.5f * inv_z);
                         Color outline = selected_node->is_editor_locked()
                             ? Color(0.95f, 0.25f, 0.25f, 0.95f)
                             : Color(1.0f, 0.55f, 0.20f, 0.95f);
-                        p_geometry->draw_rect(sel_ui->get_global_rect(), outline, false, border_w);
+
+                        // Dibuja el rectangulo rotado segun la propiedad rotation del nodo
+                        float rot = sel_ui->get_rotation();
+                        Vector2 pivot = sel_r.position + sel_r.size * 0.5f;
+                        if (std::abs(rot) > 0.0001f) {
+                            float c = std::cos(rot), s = std::sin(rot);
+                            auto rot_pt = [&](const Vector2& p) {
+                                Vector2 d = p - pivot;
+                                return Vector2(pivot.x + d.x * c - d.y * s, pivot.y + d.x * s + d.y * c);
+                            };
+                            Vector2 p0 = rot_pt(sel_r.position);
+                            Vector2 p1 = rot_pt(Vector2(sel_r.position.x + sel_r.size.x, sel_r.position.y));
+                            Vector2 p2 = rot_pt(sel_r.position + sel_r.size);
+                            Vector2 p3 = rot_pt(Vector2(sel_r.position.x, sel_r.position.y + sel_r.size.y));
+                            p_geometry->draw_line(p0, p1, outline, border_w);
+                            p_geometry->draw_line(p1, p2, outline, border_w);
+                            p_geometry->draw_line(p2, p3, outline, border_w);
+                            p_geometry->draw_line(p3, p0, outline, border_w);
+                        } else {
+                            p_geometry->draw_rect(sel_r, outline, false, border_w);
+                        }
+
+                        // Linea guia desde el pivote hacia el cursor durante la rotacion activa
+                        if (transforming_node && tool_mode == Viewport2DDock::ToolMode::Rotate) {
+                            p_geometry->draw_line(pivot, cursor_world_pos, Color(0.95f, 0.85f, 0.25f, 0.9f), border_w);
+                            p_geometry->draw_circle(pivot, 3.5f * inv_z, Color(0.95f, 0.85f, 0.25f, 0.95f), true, 12);
+                        }
+
+                        // 8 puntos de agarre rojo/blanco para escalar (solo si el nodo no esta bloqueado)
+                        if (!selected_node->is_editor_locked()) {
+                            auto handles = _get_handle_positions(sel_r);
+                            float outer_r = 4.6f * inv_z;
+                            float inner_r = 3.0f * inv_z;
+                            for (const Vector2& hp : handles) {
+                                p_geometry->draw_circle(hp, outer_r, Color::white(), true, 14);
+                                p_geometry->draw_circle(hp, inner_r, Color(0.92f, 0.20f, 0.20f, 1.0f), true, 14);
+                            }
+                        }
                     }
                 }
 
@@ -265,6 +371,7 @@ public:
     }
 
 private:
+    ResizeHandle active_handle = ResizeHandle::None;
     bool transforming_node = false;
     bool has_size_prop = false;
     bool has_scale_prop = false;

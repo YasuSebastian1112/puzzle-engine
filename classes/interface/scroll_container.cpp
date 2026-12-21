@@ -63,6 +63,36 @@ void ScrollContainer::set_scroll_speed(float p_speed) {
     scroll_speed = std::max(1.0f, p_speed);
 }
 
+/*deteccion de hijos que consumen rueda del mouse*/
+
+bool ScrollContainer::_has_scroll_consumer_under_mouse(const Node* p_node, const Vector2& p_mouse_pos) const {
+    if (!p_node) return false;
+
+    for (size_t i = 0; i < p_node->get_child_count(); ++i) {
+        const Node* child = p_node->get_child(i);
+        if (!child) continue;
+
+        const Interface* ui = Object::cast_to<Interface>(child);
+        if (ui) {
+            if (!ui->is_visible()) continue;
+            if (ui->get_global_rect().has_point(p_mouse_pos)) {
+                const char* cls = child->get_class_name();
+                if (cls) {
+                    String cname(cls);
+                    if (cname == "SpinBox" || cname == "TextEdit" || cname == "Tree" || cname == "ScrollContainer") {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        if (_has_scroll_consumer_under_mouse(child, p_mouse_pos)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /*layout y desplazamiento*/
 
 void ScrollContainer::_sort_children() {
@@ -115,19 +145,23 @@ void ScrollContainer::_process(float p_delta) {
 
     if (!is_visible_in_tree()) return;
 
-    // Responde a la rueda del mouse cuando el cursor esta dentro del area visible
-    if (get_global_rect().has_point(Input::get_mouse_position())) {
+    Vector2 mouse_pos = Input::get_mouse_position();
+
+    // Responde a la rueda solo si el cursor esta dentro y ningun hijo (SpinBox, TextEdit, etc.) la consume
+    if (get_global_rect().has_point(mouse_pos)) {
         Vector2 scroll = Input::get_mouse_scroll();
-        if (scroll.y != 0.0f) {
-            bool shift_held = Input::is_key_pressed(Key::ShiftLeft) || Input::is_key_pressed(Key::ShiftRight);
-            if (shift_held && horizontal_scroll_mode != ScrollMode::Disabled) {
-                set_scroll_horizontal(scroll_horizontal - scroll.y * scroll_speed);
-            } else if (vertical_scroll_mode != ScrollMode::Disabled) {
-                set_scroll_vertical(scroll_vertical - scroll.y * scroll_speed);
+        if ((scroll.x != 0.0f || scroll.y != 0.0f) && !_has_scroll_consumer_under_mouse(this, mouse_pos)) {
+            if (scroll.y != 0.0f) {
+                bool shift_held = Input::is_key_pressed(Key::ShiftLeft) || Input::is_key_pressed(Key::ShiftRight);
+                if (shift_held && horizontal_scroll_mode != ScrollMode::Disabled) {
+                    set_scroll_horizontal(scroll_horizontal - scroll.y * scroll_speed);
+                } else if (vertical_scroll_mode != ScrollMode::Disabled) {
+                    set_scroll_vertical(scroll_vertical - scroll.y * scroll_speed);
+                }
             }
-        }
-        if (scroll.x != 0.0f && horizontal_scroll_mode != ScrollMode::Disabled) {
-            set_scroll_horizontal(scroll_horizontal - scroll.x * scroll_speed);
+            if (scroll.x != 0.0f && horizontal_scroll_mode != ScrollMode::Disabled) {
+                set_scroll_horizontal(scroll_horizontal - scroll.x * scroll_speed);
+            }
         }
     }
 }

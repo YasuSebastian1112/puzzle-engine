@@ -70,5 +70,6 @@ private:
 
     Vector2 content_size = Vector2::ZERO;
 
+    bool _has_scroll_consumer_under_mouse(const Node* p_node, const Vector2& p_mouse_pos) const;
     void _draw_scrollbars(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_mod) const;
 };
