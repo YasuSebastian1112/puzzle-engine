@@ -10,6 +10,7 @@
 #include "globals/input/input.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
+#include <cmath>
 
 /*estado estatico*/
 
@@ -29,19 +30,31 @@ Interface::~Interface() {
 
 void Interface::_enter_tree() {
     _invalidate_global_rect();
+    _invalidate_global_rotation();
 }
 
 /*geometria y layout*/
 
 void Interface::_invalidate_global_rect() {
-    if (global_rect_dirty) return;
-    global_rect_dirty = true;
+    if (ui_flags & FLAG_GLOBAL_RECT_DIRTY) return;
+    ui_flags |= FLAG_GLOBAL_RECT_DIRTY;
 
     // Propaga la invalidacion hacia los hijos Interface para refrescar sus anclajes
     for (size_t i = 0; i < get_child_count(); ++i) {
-        Interface* child_ui = Object::cast_to<Interface>(get_child(i));
-        if (child_ui) {
+        if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
             child_ui->_invalidate_global_rect();
+        }
+    }
+}
+
+void Interface::_invalidate_global_rotation() {
+    if (ui_flags & FLAG_GLOBAL_ROT_DIRTY) return;
+    ui_flags |= FLAG_GLOBAL_ROT_DIRTY;
+
+    // Propaga el cambio de rotacion a toda la subjerarquia de hijos
+    for (size_t i = 0; i < get_child_count(); ++i) {
+        if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
+            child_ui->_invalidate_global_rotation();
         }
     }
 }
@@ -64,10 +77,43 @@ void Interface::set_size(const Vector2& p_size) {
 }
 
 void Interface::set_rotation(float p_radians) {
+    // Ignora rotaciones locales cuando el control esta bloqueado por un contenedor
+    if (is_rotation_locked()) return;
+
     if (rotation != p_radians) {
         rotation = p_radians;
+        _invalidate_global_rotation();
         queue_redraw();
     }
+}
+
+void Interface::set_rotation_locked(bool p_locked) {
+    if (is_rotation_locked() == p_locked) return;
+
+    if (p_locked) {
+        ui_flags |= FLAG_ROTATION_LOCKED;
+        rotation = 0.0f;
+    } else {
+        ui_flags &= static_cast<uint8_t>(~FLAG_ROTATION_LOCKED);
+    }
+
+    _invalidate_global_rotation();
+    queue_redraw();
+}
+
+float Interface::get_global_rotation() const {
+    if (!(ui_flags & FLAG_GLOBAL_ROT_DIRTY)) {
+        return cached_global_rotation;
+    }
+
+    float local_rot = is_rotation_locked() ? 0.0f : rotation;
+    const Interface* parent_ui = Object::cast_to<Interface>(get_parent());
+    cached_global_rotation = (parent_ui && !is_top_level())
+        ? (parent_ui->get_global_rotation() + local_rot)
+        : local_rot;
+
+    ui_flags &= static_cast<uint8_t>(~FLAG_GLOBAL_ROT_DIRTY);
+    return cached_global_rotation;
 }
 
 void Interface::set_scale(const Vector2& p_scale) {
@@ -94,7 +140,7 @@ void Interface::set_custom_minimum_size(const Vector2& p_size) {
 }
 
 Rect2 Interface::get_global_rect() const {
-    if (!global_rect_dirty) {
+    if (!(ui_flags & FLAG_GLOBAL_RECT_DIRTY)) {
         return cached_global_rect;
     }
 
@@ -105,10 +151,9 @@ Rect2 Interface::get_global_rect() const {
     );
 
     const Interface* parent_ui = Object::cast_to<Interface>(get_parent());
-    // Sin padre Interface, las coordenadas locales coinciden con las globales
-    if (!parent_ui) {
+    if (!parent_ui || is_top_level()) {
         cached_global_rect = Rect2(position, final_size);
-        global_rect_dirty = false;
+        ui_flags &= static_cast<uint8_t>(~FLAG_GLOBAL_RECT_DIRTY);
         return cached_global_rect;
     }
 
@@ -134,8 +179,26 @@ Rect2 Interface::get_global_rect() const {
     }
 
     cached_global_rect = Rect2(global_pos, final_size);
-    global_rect_dirty = false;
+    ui_flags &= static_cast<uint8_t>(~FLAG_GLOBAL_RECT_DIRTY);
     return cached_global_rect;
+}
+
+Vector2 Interface::get_global_pivot() const {
+    Rect2 r = get_global_rect();
+    // Si pivot_offset es (0,0) rota sobre el centro del control (coherente con el gizmo del editor)
+    if (pivot_offset.x == 0.0f && pivot_offset.y == 0.0f) {
+        return r.position + r.size * 0.5f;
+    }
+    return r.position + pivot_offset;
+}
+
+Vector2 Interface::rotate_point_around_pivot(const Vector2& p_point, float p_radians) const {
+    if (std::abs(p_radians) <= 0.0001f) return p_point;
+    Vector2 pivot = get_global_pivot();
+    Vector2 d = p_point - pivot;
+    float c = std::cos(p_radians);
+    float s = std::sin(p_radians);
+    return Vector2(pivot.x + d.x * c - d.y * s, pivot.y + d.x * s + d.y * c);
 }
 
 void Interface::set_anchor(Side p_side, float p_ratio) {
@@ -180,9 +243,11 @@ void Interface::set_anchors_preset(LayoutPreset p_preset) {
 /*visibilidad y render*/
 
 void Interface::set_visible(bool p_visible) {
-    if (visible != p_visible) {
-        visible = p_visible;
-        if (!visible && focused) {
+    if (is_visible() != p_visible) {
+        if (p_visible) ui_flags |= FLAG_VISIBLE;
+        else           ui_flags &= static_cast<uint8_t>(~FLAG_VISIBLE);
+
+        if (!p_visible && has_focus()) {
             release_focus();
         }
         queue_redraw();
@@ -191,14 +256,17 @@ void Interface::set_visible(bool p_visible) {
 }
 
 bool Interface::is_visible_in_tree() const {
-    if (!visible) return false;
+    if (!is_visible()) return false;
     const Interface* parent_ui = Object::cast_to<Interface>(get_parent());
     return parent_ui ? parent_ui->is_visible_in_tree() : true;
 }
 
 void Interface::set_top_level(bool p_top_level) {
-    if (top_level != p_top_level) {
-        top_level = p_top_level;
+    if (is_top_level() != p_top_level) {
+        if (p_top_level) ui_flags |= FLAG_TOP_LEVEL;
+        else             ui_flags &= static_cast<uint8_t>(~FLAG_TOP_LEVEL);
+        _invalidate_global_rect();
+        _invalidate_global_rotation();
         queue_redraw();
     }
 }
@@ -228,16 +296,16 @@ void Interface::_propagate_child_draw(
 
 void Interface::_propagate_draw_internal(RenderingGeometry* p_geometry, std::vector<Interface*>& r_overlays, bool p_bypass_top_level) {
     // Corta la rama completa si este nodo esta oculto sin recorrer hacia la raiz
-    if (!visible || !p_geometry) return;
+    if (!is_visible() || !p_geometry) return;
 
     // Difiere los nodos top_level para dibujarlos encima de todo el arbol principal
-    if (top_level && !p_bypass_top_level) {
+    if (is_top_level() && !p_bypass_top_level) {
         r_overlays.push_back(this);
         return;
     }
 
     _draw(p_geometry);
-    redraw_requested = false;
+    ui_flags &= static_cast<uint8_t>(~FLAG_REDRAW_REQUESTED);
     emit_signal("draw");
 
     if (has_overlay()) {
@@ -245,15 +313,14 @@ void Interface::_propagate_draw_internal(RenderingGeometry* p_geometry, std::vec
     }
 
     for (size_t i = 0; i < get_child_count(); ++i) {
-        Interface* child_ui = Object::cast_to<Interface>(get_child(i));
-        if (child_ui) {
+        if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
             child_ui->_propagate_draw_internal(p_geometry, r_overlays, false);
         }
     }
 }
 
 void Interface::propagate_draw(RenderingGeometry* p_geometry) {
-    if (!visible || !p_geometry) return;
+    if (!is_visible() || !p_geometry) return;
 
     std::vector<Interface*> overlays;
     _propagate_draw_internal(p_geometry, overlays, true);
@@ -279,22 +346,22 @@ void Interface::propagate_draw(RenderingGeometry* p_geometry) {
 /*foco e interaccion*/
 
 void Interface::grab_focus() {
-    if (focus_mode == FocusMode::None || focused || !is_visible_in_tree()) return;
+    if (focus_mode == FocusMode::None || has_focus() || !is_visible_in_tree()) return;
 
     // Libera el foco del control activo anterior antes de transferirlo
     if (current_focused && current_focused != this) {
         current_focused->release_focus();
     }
 
-    focused = true;
+    ui_flags |= FLAG_FOCUSED;
     current_focused = this;
     queue_redraw();
     emit_signal("focus_entered");
 }
 
 void Interface::release_focus() {
-    if (!focused) return;
-    focused = false;
+    if (!has_focus()) return;
+    ui_flags &= static_cast<uint8_t>(~FLAG_FOCUSED);
     if (current_focused == this) {
         current_focused = nullptr;
     }
@@ -326,7 +393,13 @@ bool Interface::is_shortcut_in_context() const {
 }
 
 bool Interface::has_point(const Vector2& p_point) const {
-    return get_global_rect().has_point(p_point);
+    float rot = get_global_rotation();
+    if (std::abs(rot) <= 0.0001f) {
+        return get_global_rect().has_point(p_point);
+    }
+    // Transforma el punto al espacio local sin rotacion para hit-testing preciso
+    Vector2 local_pt = rotate_point_around_pivot(p_point, -rot);
+    return get_global_rect().has_point(local_pt);
 }
 
 Interface* Interface::_pick_top_overlay(Interface* p_node, const Vector2& p_point) {
@@ -337,13 +410,15 @@ Interface* Interface::_pick_top_overlay(Interface* p_node, const Vector2& p_poin
         Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i - 1));
         if (!child_ui) continue;
 
-        Interface* hit = _pick_top_overlay(child_ui, p_point);
-        if (hit) return hit;
+        if (Interface* hit = _pick_top_overlay(child_ui, p_point)) {
+            return hit;
+        }
     }
 
     if (p_node->is_top_level()) {
-        Interface* hit = _pick_top_hovered(p_node, p_point, false);
-        if (hit) return hit;
+        if (Interface* hit = _pick_top_hovered(p_node, p_point, false)) {
+            return hit;
+        }
     }
 
     if (p_node->has_overlay() && p_node->has_overlay_point(p_point)) {
@@ -368,8 +443,9 @@ Interface* Interface::_pick_top_hovered(Interface* p_node, const Vector2& p_poin
         Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i - 1));
         if (!child_ui) continue;
 
-        Interface* hit = _pick_top_hovered(child_ui, p_point, p_skip_top_level);
-        if (hit) return hit;
+        if (Interface* hit = _pick_top_hovered(child_ui, p_point, p_skip_top_level)) {
+            return hit;
+        }
     }
 
     if (p_node->mouse_filter != MouseFilter::Ignore && p_node->has_point(p_point)) {
@@ -424,6 +500,7 @@ Interface* Interface::_find_auto_neighbor(Interface* p_root, Interface* p_curren
     if (!p_root || !p_current || p_step == 0) return nullptr;
 
     std::vector<Interface*> focusables;
+    focusables.reserve(32);
     _collect_focusable_nodes(p_root, focusables);
 
     const size_t count = focusables.size();
@@ -448,8 +525,7 @@ void Interface::_collect_focusable_nodes(Interface* p_node, std::vector<Interfac
 
     const size_t count = p_node->get_child_count();
     for (size_t i = 0; i < count; ++i) {
-        Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i));
-        if (child_ui) {
+        if (Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i))) {
             _collect_focusable_nodes(child_ui, r_list);
         }
     }
@@ -468,20 +544,21 @@ void Interface::_process(float p_delta) {
         _handle_focus_navigation(this);
     }
 
+    bool was_hovered = is_mouse_hovered();
     if (!is_visible_in_tree()) {
-        if (mouse_hovered) {
-            mouse_hovered = false;
+        if (was_hovered) {
+            ui_flags &= static_cast<uint8_t>(~FLAG_MOUSE_HOVERED);
             emit_signal("mouse_exited");
         }
         return;
     }
 
     bool now_hovered = (current_hovered == this);
-    if (now_hovered && !mouse_hovered) {
-        mouse_hovered = true;
+    if (now_hovered && !was_hovered) {
+        ui_flags |= FLAG_MOUSE_HOVERED;
         emit_signal("mouse_entered");
-    } else if (!now_hovered && mouse_hovered) {
-        mouse_hovered = false;
+    } else if (!now_hovered && was_hovered) {
+        ui_flags &= static_cast<uint8_t>(~FLAG_MOUSE_HOVERED);
         emit_signal("mouse_exited");
     }
 }
@@ -494,12 +571,13 @@ void Interface::_bind_methods() {
     ClassDB::add_property("custom_minimum_size", &Interface::set_custom_minimum_size, &Interface::get_custom_minimum_size);
     ClassDB::add_property("scale",               &Interface::set_scale,               &Interface::get_scale);
     ClassDB::add_property("rotation",            &Interface::set_rotation,            &Interface::get_rotation);
+    ClassDB::add_property("rotation_locked",     &Interface::set_rotation_locked,     &Interface::is_rotation_locked);
     ClassDB::add_property("pivot_offset",        &Interface::set_pivot_offset,        &Interface::get_pivot_offset);
     ClassDB::add_property("visible",             &Interface::set_visible,             &Interface::is_visible);
     ClassDB::add_property("top_level",           &Interface::set_top_level,           &Interface::is_top_level);
     ClassDB::add_property("modulate",            &Interface::set_modulate,            &Interface::get_modulate);
-    ClassDB::add_property("focus_mode",          &Interface::set_focus_mode,          &Interface::get_focus_mode);
-    ClassDB::add_property("mouse_filter",        &Interface::set_mouse_filter,        &Interface::get_mouse_filter);
+    ClassDB::add_property("focus_mode",          &Interface::set_focus_mode,          &Interface::get_focus_mode,   PropertyHint::Enum, "FocusMode");
+    ClassDB::add_property("mouse_filter",        &Interface::set_mouse_filter,        &Interface::get_mouse_filter, PropertyHint::Enum, "MouseFilter");
 
     ClassDB::bind_enum_constant<Interface>("FocusMode", "None",  FocusMode::None);
     ClassDB::bind_enum_constant<Interface>("FocusMode", "Click", FocusMode::Click);

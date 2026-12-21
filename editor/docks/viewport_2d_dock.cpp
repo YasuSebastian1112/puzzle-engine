@@ -63,28 +63,37 @@ public:
         return Vector2(std::max(160.0f, custom.x), std::max(120.0f, custom.y));
     }
 
-    // Calcula las posiciones en mundo de los 8 puntos de agarre alrededor de un rectangulo
-    static std::array<Vector2, 8> _get_handle_positions(const Rect2& p_r) {
-        float x0 = p_r.position.x;
-        float xm = p_r.position.x + p_r.size.x * 0.5f;
-        float x1 = p_r.position.x + p_r.size.x;
-        float y0 = p_r.position.y;
-        float ym = p_r.position.y + p_r.size.y * 0.5f;
-        float y1 = p_r.position.y + p_r.size.y;
+    // Calcula las posiciones en mundo de los 8 puntos de agarre aplicando la rotacion global del nodo
+    static std::array<Vector2, 8> _get_handle_positions(const Interface* p_ui) {
+        Rect2 r = p_ui->get_global_rect();
+        float x0 = r.position.x;
+        float xm = r.position.x + r.size.x * 0.5f;
+        float x1 = r.position.x + r.size.x;
+        float y0 = r.position.y;
+        float ym = r.position.y + r.size.y * 0.5f;
+        float y1 = r.position.y + r.size.y;
 
-        return {
+        std::array<Vector2, 8> pts = {
             Vector2(x0, y0), Vector2(xm, y0), Vector2(x1, y0), Vector2(x1, ym),
             Vector2(x1, y1), Vector2(xm, y1), Vector2(x0, y1), Vector2(x0, ym)
         };
+
+        float rot = p_ui->get_global_rotation();
+        if (std::abs(rot) > 0.0001f) {
+            for (Vector2& pt : pts) {
+                pt = p_ui->rotate_point_around_pivot(pt, rot);
+            }
+        }
+        return pts;
     }
 
-    // Detecta si el cursor cae sobre alguno de los 8 puntos de agarre del nodo seleccionado
+    // Detecta si el cursor cae sobre alguno de los 8 puntos de agarre rotados del nodo seleccionado
     ResizeHandle _hit_test_handle(const Vector2& p_world_pt) const {
         if (!selected_node || selected_node->is_editor_locked()) return ResizeHandle::None;
         Interface* sel_ui = Object::cast_to<Interface>(selected_node);
         if (!sel_ui) return ResizeHandle::None;
 
-        auto handles = _get_handle_positions(sel_ui->get_global_rect());
+        auto handles = _get_handle_positions(sel_ui);
         float hit_r = 8.0f / std::max(0.05f, camera_ctrl.get_zoom_scalar());
         float hit_r_sq = hit_r * hit_r;
 
@@ -97,6 +106,7 @@ public:
     }
 
     // Busca el nodo visible mas arriba (ultimo dibujado) que contenga el punto en mundo
+    // Busca el nodo visible mas arriba (ultimo dibujado) respetando su rotacion via Interface::has_point
     Node* _pick_node_recursive(Node* p_node, const Vector2& p_world_pt) const {
         if (!p_node) return nullptr;
 
@@ -109,7 +119,7 @@ public:
         if (!p_node->is_editor_selectable()) return nullptr;
 
         if (Interface* ui = Object::cast_to<Interface>(p_node)) {
-            if (ui->is_visible() && ui->get_global_rect().has_point(p_world_pt)) {
+            if (ui->is_visible() && ui->has_point(p_world_pt)) {
                 return p_node;
             }
         }
@@ -163,6 +173,14 @@ public:
 
         // 1. Redimensionado directo desde cualquiera de los 8 puntos de agarre
         if (active_handle != ResizeHandle::None && has_size_prop) {
+            // Proyecta el desplazamiento al espacio local del nodo cuando esta rotado
+            Vector2 local_delta = delta;
+            if (std::abs(start_rot) > 0.0001f) {
+                float c = std::cos(-start_rot);
+                float s = std::sin(-start_rot);
+                local_delta = Vector2(delta.x * c - delta.y * s, delta.x * s + delta.y * c);
+            }
+
             float left   = start_pos.x;
             float top    = start_pos.y;
             float right  = start_pos.x + start_size.x;
@@ -174,10 +192,10 @@ public:
             bool mod_bottom = (active_handle == ResizeHandle::BottomLeft || active_handle == ResizeHandle::Bottom || active_handle == ResizeHandle::BottomRight);
 
             constexpr float MIN_SZ = 8.0f;
-            if (mod_left)   left   = std::min(right - MIN_SZ, snap_val(start_pos.x + delta.x));
-            if (mod_right)  right  = std::max(left  + MIN_SZ, snap_val(start_pos.x + start_size.x + delta.x));
-            if (mod_top)    top    = std::min(bottom - MIN_SZ, snap_val(start_pos.y + delta.y));
-            if (mod_bottom) bottom = std::max(top    + MIN_SZ, snap_val(start_pos.y + start_size.y + delta.y));
+            if (mod_left)   left   = std::min(right - MIN_SZ, snap_val(start_pos.x + local_delta.x));
+            if (mod_right)  right  = std::max(left  + MIN_SZ, snap_val(start_pos.x + start_size.x + local_delta.x));
+            if (mod_top)    top    = std::min(bottom - MIN_SZ, snap_val(start_pos.y + local_delta.y));
+            if (mod_bottom) bottom = std::max(top    + MIN_SZ, snap_val(start_pos.y + start_size.y + local_delta.y));
 
             db.set_property(selected_node, cls, "position", { std::to_string(left), std::to_string(top) });
             db.set_property(selected_node, cls, "size",     { std::to_string(right - left), std::to_string(bottom - top) });
@@ -259,13 +277,24 @@ public:
     void _draw_scene_recursive(Node* p_node, RenderingGeometry* p_geometry) const {
         if (!p_node || !p_geometry) return;
 
-        if (Interface* ui = Object::cast_to<Interface>(p_node)) {
+        Interface* ui = Object::cast_to<Interface>(p_node);
+        bool pushed_rot = false;
+        if (ui) {
             if (!ui->is_visible()) return;
+            float rot = ui->get_rotation();
+            if (std::abs(rot) > 0.0001f) {
+                p_geometry->push_rotation_around(ui->get_global_pivot(), rot);
+                pushed_rot = true;
+            }
             ui->_draw(p_geometry);
         }
 
         for (size_t i = 0; i < p_node->get_child_count(); ++i) {
             _draw_scene_recursive(p_node->get_child(i), p_geometry);
+        }
+
+        if (pushed_rot) {
+            p_geometry->pop_transform();
         }
     }
 
@@ -312,35 +341,26 @@ public:
 
                 _draw_scene_recursive(scene_root, p_geometry);
 
-                // Contorno de seleccion, rotacion y 8 puntos de agarre estilo Godot
+                // Contorno de seleccion, rotacion y 8 puntos de agarre rotados estilo Godot
                 if (selected_node) {
                     if (Interface* sel_ui = Object::cast_to<Interface>(selected_node)) {
-                        Rect2 sel_r = sel_ui->get_global_rect();
-                        float inv_z = 1.0f / std::max(0.05f, camera_ctrl.get_zoom_scalar());
+                        Rect2 sel_r    = sel_ui->get_global_rect();
+                        float rot      = sel_ui->get_global_rotation();
+                        Vector2 pivot  = sel_ui->get_global_pivot();
+                        float inv_z    = 1.0f / std::max(0.05f, camera_ctrl.get_zoom_scalar());
                         float border_w = std::max(1.0f, 1.5f * inv_z);
-                        Color outline = selected_node->is_editor_locked()
+                        Color outline  = selected_node->is_editor_locked()
                             ? Color(0.95f, 0.25f, 0.25f, 0.95f)
                             : Color(1.0f, 0.55f, 0.20f, 0.95f);
 
-                        // Dibuja el rectangulo rotado segun la propiedad rotation del nodo
-                        float rot = sel_ui->get_rotation();
-                        Vector2 pivot = sel_r.position + sel_r.size * 0.5f;
-                        if (std::abs(rot) > 0.0001f) {
-                            float c = std::cos(rot), s = std::sin(rot);
-                            auto rot_pt = [&](const Vector2& p) {
-                                Vector2 d = p - pivot;
-                                return Vector2(pivot.x + d.x * c - d.y * s, pivot.y + d.x * s + d.y * c);
-                            };
-                            Vector2 p0 = rot_pt(sel_r.position);
-                            Vector2 p1 = rot_pt(Vector2(sel_r.position.x + sel_r.size.x, sel_r.position.y));
-                            Vector2 p2 = rot_pt(sel_r.position + sel_r.size);
-                            Vector2 p3 = rot_pt(Vector2(sel_r.position.x, sel_r.position.y + sel_r.size.y));
-                            p_geometry->draw_line(p0, p1, outline, border_w);
-                            p_geometry->draw_line(p1, p2, outline, border_w);
-                            p_geometry->draw_line(p2, p3, outline, border_w);
-                            p_geometry->draw_line(p3, p0, outline, border_w);
-                        } else {
-                            p_geometry->draw_rect(sel_r, outline, false, border_w);
+                        // Dibuja el contorno usando la pila de rotacion para que coincida exactamente con el nodo
+                        bool pushed_rot = (std::abs(rot) > 0.0001f);
+                        if (pushed_rot) {
+                            p_geometry->push_rotation_around(pivot, rot);
+                        }
+                        p_geometry->draw_rect(sel_r, outline, false, border_w);
+                        if (pushed_rot) {
+                            p_geometry->pop_transform();
                         }
 
                         // Linea guia desde el pivote hacia el cursor durante la rotacion activa
@@ -349,9 +369,9 @@ public:
                             p_geometry->draw_circle(pivot, 3.5f * inv_z, Color(0.95f, 0.85f, 0.25f, 0.95f), true, 12);
                         }
 
-                        // 8 puntos de agarre rojo/blanco para escalar (solo si el nodo no esta bloqueado)
+                        // 8 puntos de agarre rojo/blanco sobre las esquinas y bordes rotados
                         if (!selected_node->is_editor_locked()) {
-                            auto handles = _get_handle_positions(sel_r);
+                            auto handles = _get_handle_positions(sel_ui);
                             float outer_r = 4.6f * inv_z;
                             float inner_r = 3.0f * inv_z;
                             for (const Vector2& hp : handles) {

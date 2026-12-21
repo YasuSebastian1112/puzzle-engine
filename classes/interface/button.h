@@ -13,6 +13,7 @@
 #include "classes/resources/font_resource.h"
 #include "classes/resources/texture.h"
 #include "classes/resources/style_box.h"
+#include <cstdint>
 #include <functional>
 
 class Button : public Interface {
@@ -22,7 +23,7 @@ public:
     /*tipos y enums*/
 
     // Estado visual actual del boton
-    enum class DrawMode {
+    enum class DrawMode : uint8_t {
         Normal,
         Hover,
         Pressed,
@@ -30,7 +31,7 @@ public:
     };
 
     // Disposicion del icono respecto al texto del boton
-    enum class IconLayout {
+    enum class IconLayout : uint8_t {
         Left,
         Top,
         IconOnly
@@ -67,7 +68,7 @@ public:
     IconLayout get_icon_layout() const { return icon_layout; }
 
     void set_disabled(bool p_disabled);
-    bool is_disabled() const { return disabled; }
+    bool is_disabled() const { return (btn_flags & FLAG_DISABLED) != 0; }
 
     /*estilos*/
     void set_style_normal(const Ref<StyleBox>& p_style);
@@ -89,6 +90,12 @@ public:
     void set_on_pressed(std::function<void()> p_callback) { on_pressed_callback = std::move(p_callback); }
 
 private:
+    /*banderas empaquetadas (1 byte en total)*/
+    static constexpr uint8_t FLAG_DISABLED        = 1u << 0;
+    static constexpr uint8_t FLAG_HOVERED         = 1u << 1;
+    static constexpr uint8_t FLAG_PRESSED         = 1u << 2;
+    static constexpr uint8_t FLAG_TEXT_SIZE_DIRTY = 1u << 3;
+
     /*estado interno*/
     String text = "Button";
     Ref<FontResource> font;
@@ -105,14 +112,14 @@ private:
     Color color_text = Color(0.95f, 0.95f, 0.98f, 1.0f);
     Color icon_modulate = Color::white();
     Vector2 icon_size = Vector2(20.0f, 20.0f);
+    mutable Vector2 cached_text_size = Vector2::ZERO;
 
     DrawMode current_draw_mode = DrawMode::Normal;
     IconLayout icon_layout = IconLayout::Left;
-    bool disabled = false;
-    bool is_hovered = false;
-    bool is_pressed = false;
+    mutable uint8_t btn_flags = FLAG_TEXT_SIZE_DIRTY;
 
     void _ensure_default_font() const;
     void _ensure_default_styles() const;
-    void _draw_icon_quad(RenderingGeometry* p_geometry, const Rect2& p_icon_rect, const Color& p_tint) const;
+    Vector2 _get_cached_text_size() const;
+    void _draw_rotated_quad(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint, float p_rot) const;
 };

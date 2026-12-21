@@ -17,6 +17,61 @@ RenderingGeometry::RenderingGeometry(RenderingDevice* p_device)
     // Reserva memoria contigua inicial para evitar reasignaciones durante el renderizado
     batched_vertices.reserve(MAX_BATCH_VERTICES);
     batched_indices.reserve(MAX_BATCH_INDICES);
+    clip_stack.reserve(16);
+    transform_stack.reserve(16);
+}
+
+/*pila de transformacion 2D*/
+
+void RenderingGeometry::push_transform(const Transform2DMatrix& p_matrix) {
+    // Compone sobre la matriz activa para soportar rotaciones anidadas de padre -> hijo
+    Transform2DMatrix composed = has_active_transform ? current_transform.multiply(p_matrix) : p_matrix;
+    transform_stack.push_back(composed);
+    current_transform = composed;
+    has_active_transform = true;
+}
+
+void RenderingGeometry::push_rotation_around(const Vector2& p_pivot, float p_radians) {
+    float c = std::cos(p_radians);
+    float s = std::sin(p_radians);
+
+    // Matriz T(pivot) * R(radians) * T(-pivot)
+    Transform2DMatrix rot_mat;
+    rot_mat.m00 =  c;
+    rot_mat.m01 = -s;
+    rot_mat.m10 =  s;
+    rot_mat.m11 =  c;
+    rot_mat.tx  = p_pivot.x - (p_pivot.x * c - p_pivot.y * s);
+    rot_mat.ty  = p_pivot.y - (p_pivot.x * s + p_pivot.y * c);
+
+    push_transform(rot_mat);
+}
+
+void RenderingGeometry::push_translation(const Vector2& p_offset) {
+    Transform2DMatrix tr;
+    tr.tx = p_offset.x;
+    tr.ty = p_offset.y;
+    push_transform(tr);
+}
+
+void RenderingGeometry::pop_transform() {
+    if (!transform_stack.empty()) {
+        transform_stack.pop_back();
+    }
+
+    if (transform_stack.empty()) {
+        current_transform = Transform2DMatrix{};
+        has_active_transform = false;
+    } else {
+        current_transform = transform_stack.back();
+        has_active_transform = true;
+    }
+}
+
+void RenderingGeometry::clear_transforms() {
+    transform_stack.clear();
+    current_transform = Transform2DMatrix{};
+    has_active_transform = false;
 }
 
 /*recorte por scissor*/
@@ -84,6 +139,7 @@ void RenderingGeometry::clear_clip_rects() {
 void RenderingGeometry::begin() {
     m_draw_calls = 0;
     clip_stack.clear();
+    clear_transforms();
     glDisable(GL_SCISSOR_TEST);
     clear();
 }
@@ -153,28 +209,28 @@ void RenderingGeometry::push_quad(
 
     uint32_t base_index = static_cast<uint32_t>(batched_vertices.size());
 
-    batched_vertices.push_back({ v0, p_color, uv0, tex_idx });
-    batched_vertices.push_back({ v1, p_color, uv1, tex_idx });
-    batched_vertices.push_back({ v2, p_color, uv2, tex_idx });
-    batched_vertices.push_back({ v3, p_color, uv3, tex_idx });
+    // Transforma los 4 vertices en lote si hay una rotacion o traslacion activa en la pila
+    batched_vertices.emplace_back(Vertex2D{ _xform(v0), p_color, uv0, tex_idx });
+    batched_vertices.emplace_back(Vertex2D{ _xform(v1), p_color, uv1, tex_idx });
+    batched_vertices.emplace_back(Vertex2D{ _xform(v2), p_color, uv2, tex_idx });
+    batched_vertices.emplace_back(Vertex2D{ _xform(v3), p_color, uv3, tex_idx });
 
-    batched_indices.push_back(base_index + 0);
-    batched_indices.push_back(base_index + 1);
-    batched_indices.push_back(base_index + 2);
-
-    batched_indices.push_back(base_index + 2);
-    batched_indices.push_back(base_index + 3);
-    batched_indices.push_back(base_index + 0);
+    batched_indices.emplace_back(base_index + 0);
+    batched_indices.emplace_back(base_index + 1);
+    batched_indices.emplace_back(base_index + 2);
+    batched_indices.emplace_back(base_index + 2);
+    batched_indices.emplace_back(base_index + 3);
+    batched_indices.emplace_back(base_index + 0);
 }
 
 void RenderingGeometry::draw_line(const Vector2& p_from, const Vector2& p_to, const Color& p_color, float p_width) {
     Vector2 delta = p_to - p_from;
-    float len = delta.length();
-    if (len <= 0.0001f) return;
+    float len_sq = delta.length_squared();
+    if (len_sq <= 0.00000001f) return;
 
     // Extrusion perpendicular al vector director para generar el grosor de la linea como quad
-    Vector2 dir = delta / len;
-    Vector2 normal = Vector2(-dir.y, dir.x) * (p_width * 0.5f);
+    float inv_len = 1.0f / std::sqrt(len_sq);
+    Vector2 normal(-delta.y * inv_len * (p_width * 0.5f), delta.x * inv_len * (p_width * 0.5f));
 
     push_quad(
         p_from + normal, p_to + normal, p_to - normal, p_from - normal,
@@ -229,37 +285,45 @@ void RenderingGeometry::draw_circle(const Vector2& p_center, float p_radius, con
     // Garantiza al menos tres lados para formar una figura cerrada valida
     if (p_segments < 3) p_segments = 3;
 
+    // Precalcula cos/sin del paso angular para rotar el vector incrementalmente sin trigonometria en el bucle
     float step = MathDefs::TAU / static_cast<float>(p_segments);
+    float c = std::cos(step);
+    float s = std::sin(step);
+    float rx = p_radius;
+    float ry = 0.0f;
 
-    // Genera triangulacion en abanico desde el centro para circulos rellenos
     if (p_filled) {
-        size_t required_verts = static_cast<size_t>(p_segments) + 1;
+        size_t required_verts   = static_cast<size_t>(p_segments) + 1;
         size_t required_indices = static_cast<size_t>(p_segments) * 3;
         check_batch_overflow(required_verts, required_indices);
 
         uint32_t center_idx = static_cast<uint32_t>(batched_vertices.size());
-        batched_vertices.push_back({ p_center, p_color, Vector2(0.5f, 0.5f) });
+        batched_vertices.emplace_back(Vertex2D{ _xform(p_center), p_color, Vector2(0.5f, 0.5f), 0.0f });
 
         for (int i = 0; i < p_segments; ++i) {
-            float angle = static_cast<float>(i) * step;
-            Vector2 pos = p_center + Vector2(Math::cos(angle) * p_radius, Math::sin(angle) * p_radius);
-            batched_vertices.push_back({ pos, p_color, Vector2(0.0f, 0.0f) });
+            batched_vertices.emplace_back(Vertex2D{ _xform(Vector2(p_center.x + rx, p_center.y + ry)), p_color, Vector2(0.0f, 0.0f), 0.0f });
+            float next_rx = rx * c - ry * s;
+            float next_ry = rx * s + ry * c;
+            rx = next_rx;
+            ry = next_ry;
         }
 
         // Conecta cada par consecutivo del perimetro cerrando el ultimo triangulo con el primer vertice
         for (int i = 0; i < p_segments; ++i) {
             uint32_t curr = center_idx + 1 + static_cast<uint32_t>(i);
             uint32_t next = center_idx + 1 + static_cast<uint32_t>((i + 1) % p_segments);
-            batched_indices.push_back(center_idx);
-            batched_indices.push_back(curr);
-            batched_indices.push_back(next);
+            batched_indices.emplace_back(center_idx);
+            batched_indices.emplace_back(curr);
+            batched_indices.emplace_back(next);
         }
     } else {
-        // Traza el perimetro reutilizando el vertice anterior para reducir llamadas trigonometricas
-        Vector2 prev = p_center + Vector2(p_radius, 0.0f);
+        Vector2 prev(p_center.x + rx, p_center.y + ry);
         for (int i = 1; i <= p_segments; ++i) {
-            float angle = static_cast<float>(i) * step;
-            Vector2 curr = p_center + Vector2(Math::cos(angle) * p_radius, Math::sin(angle) * p_radius);
+            float next_rx = rx * c - ry * s;
+            float next_ry = rx * s + ry * c;
+            rx = next_rx;
+            ry = next_ry;
+            Vector2 curr(p_center.x + rx, p_center.y + ry);
             draw_line(prev, curr, p_color, 1.0f);
             prev = curr;
         }
@@ -269,21 +333,21 @@ void RenderingGeometry::draw_circle(const Vector2& p_center, float p_radius, con
 void RenderingGeometry::draw_polygon(const std::vector<Vector2>& p_points, const Color& p_color) {
     if (p_points.size() < 3) return;
 
-    size_t vert_count = p_points.size();
+    size_t vert_count  = p_points.size();
     size_t index_count = (vert_count - 2) * 3;
     check_batch_overflow(vert_count, index_count);
 
     uint32_t base_index = static_cast<uint32_t>(batched_vertices.size());
 
     for (const auto& pt : p_points) {
-        batched_vertices.push_back({ pt, p_color, Vector2(0.0f, 0.0f) });
+        batched_vertices.emplace_back(Vertex2D{ _xform(pt), p_color, Vector2(0.0f, 0.0f), 0.0f });
     }
 
     // Triangulacion en abanico tomando el primer vertice como pivote
     for (size_t i = 1; i < vert_count - 1; ++i) {
-        batched_indices.push_back(base_index);
-        batched_indices.push_back(base_index + static_cast<uint32_t>(i));
-        batched_indices.push_back(base_index + static_cast<uint32_t>(i + 1));
+        batched_indices.emplace_back(base_index);
+        batched_indices.emplace_back(base_index + static_cast<uint32_t>(i));
+        batched_indices.emplace_back(base_index + static_cast<uint32_t>(i + 1));
     }
 }
 
@@ -296,14 +360,12 @@ void RenderingGeometry::draw_text(const Vector2& p_pos, const String& p_text, co
     for (size_t i = 0; i < p_text.length(); ++i) {
         char c = p_text[i];
 
-        // Aplica salto de linea reiniciando la coordenada horizontal
         if (c == '\n') {
             cur_x = p_pos.x;
             cur_y += (DefaultFont::GLYPH_HEIGHT + 2) * p_scale;
             continue;
         }
 
-        // Sustituye caracteres fuera del rango ASCII imprimible
         if (c < 32 || c > 126) {
             c = '?';
         }
@@ -313,11 +375,9 @@ void RenderingGeometry::draw_text(const Vector2& p_pos, const String& p_text, co
 
         for (int row = 0; row < DefaultFont::GLYPH_HEIGHT; ++row) {
             uint8_t row_bits = glyph[row];
-            // Omite filas vacias sin pixeles encendidos
             if (!row_bits) continue;
 
             for (int col = 0; col < DefaultFont::GLYPH_WIDTH; ++col) {
-                // Agrupa bits consecutivos en una sola tira horizontal para reducir quads emitidos
                 if (row_bits & (0x80 >> col)) {
                     int run_len = 1;
                     while ((col + run_len < DefaultFont::GLYPH_WIDTH) && (row_bits & (0x80 >> (col + run_len)))) {
