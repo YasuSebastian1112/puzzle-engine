@@ -16,7 +16,7 @@ Node2D::Node2D(const String& p_node_name)
 }
 
 void Node2D::_enter_tree() {
-    global_transform_dirty = true;
+    n2d_flags |= FLAG_GLOBAL_DIRTY;
     _propagate_transform_changed();
 }
 
@@ -25,8 +25,7 @@ void Node2D::_enter_tree() {
 void Node2D::set_position(const Vector2& p_pos) {
     if (position != p_pos) {
         position = p_pos;
-        transform_dirty = true;
-        global_transform_dirty = true;
+        n2d_flags |= (FLAG_LOCAL_DIRTY | FLAG_GLOBAL_DIRTY);
         _propagate_transform_changed();
         queue_redraw();
     }
@@ -35,8 +34,7 @@ void Node2D::set_position(const Vector2& p_pos) {
 void Node2D::set_rotation(float p_radians) {
     if (rotation != p_radians) {
         rotation = p_radians;
-        transform_dirty = true;
-        global_transform_dirty = true;
+        n2d_flags |= (FLAG_LOCAL_DIRTY | FLAG_GLOBAL_DIRTY);
         _propagate_transform_changed();
         queue_redraw();
     }
@@ -53,8 +51,7 @@ float Node2D::get_rotation_degrees() const {
 void Node2D::set_scale(const Vector2& p_scale) {
     if (scale != p_scale) {
         scale = p_scale;
-        transform_dirty = true;
-        global_transform_dirty = true;
+        n2d_flags |= (FLAG_LOCAL_DIRTY | FLAG_GLOBAL_DIRTY);
         _propagate_transform_changed();
         queue_redraw();
     }
@@ -73,22 +70,22 @@ void Node2D::rotate(float p_radians) {
 void Node2D::_update_transform() const {
     local_transform.set_rotation_and_scale(rotation, scale);
     local_transform.set_origin(position);
-    transform_dirty = false;
+    n2d_flags &= static_cast<uint8_t>(~FLAG_LOCAL_DIRTY);
 }
 
 void Node2D::_propagate_transform_changed() {
     // Invalida unicamente la cache global de los descendientes sin recalcular sus matrices locales
     for (size_t i = 0; i < get_child_count(); ++i) {
         Node2D* child_node = Object::cast_to<Node2D>(get_child(i));
-        if (child_node && !child_node->global_transform_dirty) {
-            child_node->global_transform_dirty = true;
+        if (child_node && !(child_node->n2d_flags & FLAG_GLOBAL_DIRTY)) {
+            child_node->n2d_flags |= FLAG_GLOBAL_DIRTY;
             child_node->_propagate_transform_changed();
         }
     }
 }
 
 Transform2D Node2D::get_transform() const {
-    if (transform_dirty) {
+    if (n2d_flags & FLAG_LOCAL_DIRTY) {
         _update_transform();
     }
     return local_transform;
@@ -96,15 +93,11 @@ Transform2D Node2D::get_transform() const {
 
 Transform2D Node2D::get_global_transform() const {
     // Recalcula la composicion afin global solo cuando el nodo o un ancestro fue modificado
-    if (global_transform_dirty) {
+    if (n2d_flags & FLAG_GLOBAL_DIRTY) {
         Transform2D local = get_transform();
         const Spatial2D* parent_spatial = Object::cast_to<Spatial2D>(get_parent());
-        if (parent_spatial) {
-            global_transform = parent_spatial->get_global_transform() * local;
-        } else {
-            global_transform = local;
-        }
-        global_transform_dirty = false;
+        global_transform = parent_spatial ? (parent_spatial->get_global_transform() * local) : local;
+        n2d_flags &= static_cast<uint8_t>(~FLAG_GLOBAL_DIRTY);
     }
     return global_transform;
 }
@@ -158,10 +151,13 @@ void Node2D::look_at(const Vector2& p_target) {
 /*registro de clase*/
 
 void Node2D::_bind_methods() {
+    ClassDB::add_property_group<Node2D>("Transform");
     ClassDB::add_property("position",         &Node2D::set_position,         &Node2D::get_position);
     ClassDB::add_property("rotation",         &Node2D::set_rotation,         &Node2D::get_rotation);
-    ClassDB::add_property("rotation_degrees", &Node2D::set_rotation_degrees, &Node2D::get_rotation_degrees);
+    ClassDB::add_property("rotation_degrees", &Node2D::set_rotation_degrees, &Node2D::get_rotation_degrees, PropertyHint::None, "", PropertyUsage::Editor);
     ClassDB::add_property("scale",            &Node2D::set_scale,            &Node2D::get_scale);
-    ClassDB::add_property("global_position",  &Node2D::set_global_position,  &Node2D::get_global_position);
-    ClassDB::add_property("global_rotation",  &Node2D::set_global_rotation,  &Node2D::get_global_rotation);
+
+    ClassDB::add_property_subgroup<Node2D>("Global");
+    ClassDB::add_property("global_position",  &Node2D::set_global_position,  &Node2D::get_global_position,  PropertyHint::None, "", PropertyUsage::Editor);
+    ClassDB::add_property("global_rotation",  &Node2D::set_global_rotation,  &Node2D::get_global_rotation,  PropertyHint::None, "", PropertyUsage::Editor);
 }

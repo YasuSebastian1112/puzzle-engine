@@ -16,13 +16,20 @@
 /*elemento de menu desplegable*/
 
 struct PopupMenuItem {
+    static constexpr uint8_t FLAG_SEPARATOR = 1u << 0;
+    static constexpr uint8_t FLAG_DISABLED  = 1u << 1;
+    static constexpr uint8_t FLAG_CHECKABLE = 1u << 2;
+    static constexpr uint8_t FLAG_CHECKED   = 1u << 3;
+
     String text;
     String shortcut_text;
     int64_t id = 0;
-    bool is_separator = false;
-    bool disabled = false;
-    bool checkable = false;
-    bool checked = false;
+    uint8_t flags = 0;
+
+    bool is_separator() const { return (flags & FLAG_SEPARATOR) != 0; }
+    bool is_disabled() const  { return (flags & FLAG_DISABLED) != 0; }
+    bool is_checkable() const { return (flags & FLAG_CHECKABLE) != 0; }
+    bool is_checked() const   { return (flags & FLAG_CHECKED) != 0; }
 };
 
 /*menu emergente*/
@@ -102,7 +109,4 @@ private:
     int hovered_menu = -1;
     int active_menu = -1;
     float bar_height = 28.0f;
-
-    std::vector<PopupMenu*> _get_menus() const;
-    std::vector<Rect2> _compute_menu_rects(const Rect2& p_rect, const std::vector<PopupMenu*>& p_menus) const;
 };

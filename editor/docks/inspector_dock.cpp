@@ -16,6 +16,7 @@
 #include "classes/interface/spin_box.h"
 #include "classes/interface/option_button.h"
 #include "classes/interface/color_picker_button.h"
+#include "classes/interface/resource_picker.h"
 #include "classes/resources/font_resource.h"
 #include <algorithm>
 #include <cctype>
@@ -35,8 +36,6 @@ void InspectorDock::_build_ui() {
     if (!content_vbox) return;
     content_vbox->set_separation(6.0f);
 
-    /*cabecera del nodo seleccionado*/
-
     lbl_header = new Label("InspHeaderLabel");
     lbl_header->set_text("Sin nodo seleccionado");
     lbl_header->set_font(FontResource::get_default_font(13));
@@ -45,16 +44,12 @@ void InspectorDock::_build_ui() {
     lbl_header->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     content_vbox->add_child(lbl_header);
 
-    /*buscador de propiedades*/
-
     filter_edit = new LineEdit("InspFilterEdit");
     filter_edit->set_placeholder_text("Filtrar propiedades...");
     filter_edit->set_style_normal(EditorTheme::input_normal());
     filter_edit->set_style_focus(EditorTheme::input_focus());
     filter_edit->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     content_vbox->add_child(filter_edit);
-
-    /*lista desplazable de secciones y propiedades*/
 
     props_scroll = new ScrollContainer("InspPropsScroll");
     props_scroll->set_horizontal_scroll_mode(ScrollContainer::ScrollMode::Disabled);
@@ -63,8 +58,6 @@ void InspectorDock::_build_ui() {
     props_vbox = new VBoxContainer("InspPropsVBox");
     props_vbox->set_separation(4.0f);
     props_scroll->add_child(props_vbox);
-
-    /*eventos*/
 
     filter_edit->connect("text_changed", [this](const std::vector<Variant>&) {
         _rebuild_inspector();
@@ -83,7 +76,7 @@ void InspectorDock::refresh() {
     _rebuild_inspector();
 }
 
-/*construccion dinamica desde ClassDB*/
+/*construccion dinamica por clase, grupo y subgrupo desde ClassDB*/
 
 void InspectorDock::_rebuild_inspector() {
     clear_container_children(props_vbox);
@@ -111,15 +104,15 @@ void InspectorDock::_rebuild_inspector() {
     String query = filter_edit ? to_lower_ascii(filter_edit->get_text()) : "";
     float row_w = std::floor(std::max(160.0f, (props_scroll ? props_scroll->get_size().x : get_size().x) - 18.0f));
 
-    // Obtiene propiedades agrupadas por clase en orden de herencia (propia -> padre -> Node)
-    auto groups = ClassDB::get_singleton().get_property_info_list(class_name);
+    auto sections = ClassDB::get_singleton().get_property_info_list(class_name);
 
     syncing_ui = true;
-    for (const auto& [section_class, props] : groups) {
-        // Filtra las propiedades de esta seccion si hay texto de busqueda
+    for (const auto& [section_class, props] : sections) {
         std::vector<const PropertyInfo*> visible_props;
         for (const auto& prop : props) {
-            if (!query.empty() && to_lower_ascii(prop.name).find(query) == String::npos) {
+            if (!has_usage(prop.usage, PropertyUsage::Editor)) continue;
+            if (!query.empty() && to_lower_ascii(prop.name).find(query) == String::npos &&
+                to_lower_ascii(prop.group).find(query) == String::npos) {
                 continue;
             }
             visible_props.push_back(&prop);
@@ -127,13 +120,45 @@ void InspectorDock::_rebuild_inspector() {
 
         if (visible_props.empty()) continue;
 
-        _add_section_header(section_class, row_w);
+        // Recuadro principal de clase (ej. Button, Interface, Node)
+        _add_class_header(section_class, row_w);
 
-        bool is_collapsed = query.empty() && (collapsed_sections.count(section_class) > 0);
-        if (is_collapsed) continue;
+        bool class_collapsed = query.empty() && (collapsed_sections.count(section_class) > 0);
+        if (class_collapsed) continue;
+
+        String current_group;
+        String current_subgroup;
 
         for (const PropertyInfo* prop : visible_props) {
-            _add_property_row(*prop, row_w);
+            // Cabecera desplegable de grupo (ej. Layout, Theme Overrides)
+            if (prop->group != current_group) {
+                current_group = prop->group;
+                current_subgroup.clear();
+                if (!current_group.empty()) {
+                    _add_group_header(section_class + "::" + current_group, current_group, row_w, false);
+                }
+            }
+
+            String group_key = section_class + "::" + current_group;
+            if (!current_group.empty() && query.empty() && collapsed_sections.count(group_key) > 0) {
+                continue;
+            }
+
+            // Cabecera desplegable de subgrupo (ej. Transform, Fonts, Styles)
+            if (prop->subgroup != current_subgroup) {
+                current_subgroup = prop->subgroup;
+                if (!current_subgroup.empty()) {
+                    _add_group_header(group_key + "::" + current_subgroup, current_subgroup, row_w, true);
+                }
+            }
+
+            String subgroup_key = group_key + "::" + current_subgroup;
+            if (!current_subgroup.empty() && query.empty() && collapsed_sections.count(subgroup_key) > 0) {
+                continue;
+            }
+
+            float indent = (!current_subgroup.empty()) ? 14.0f : (!current_group.empty() ? 6.0f : 0.0f);
+            _add_property_row(*prop, row_w, indent);
         }
     }
     syncing_ui = false;
@@ -142,31 +167,49 @@ void InspectorDock::_rebuild_inspector() {
     queue_redraw();
 }
 
-void InspectorDock::_add_section_header(const String& p_class_name, float p_row_w) {
+void InspectorDock::_add_class_header(const String& p_class_name, float p_row_w) {
     bool is_collapsed = (collapsed_sections.count(p_class_name) > 0);
 
-    Button* header_btn = new Button("InspSec_" + p_class_name);
+    Button* header_btn = new Button("InspClass_" + p_class_name);
     header_btn->set_font(FontResource::get_default_font(12));
     header_btn->set_text((is_collapsed ? ">  " : "v  ") + p_class_name);
     header_btn->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     header_btn->set_size(Vector2(p_row_w, 26.0f));
-    _style_section_button(header_btn);
+    _style_class_button(header_btn);
 
     header_btn->set_on_pressed([this, p_class_name]() {
-        if (collapsed_sections.count(p_class_name)) {
-            collapsed_sections.erase(p_class_name);
-        } else {
-            collapsed_sections.insert(p_class_name);
-        }
+        if (collapsed_sections.count(p_class_name)) collapsed_sections.erase(p_class_name);
+        else                                        collapsed_sections.insert(p_class_name);
         _rebuild_inspector();
     });
 
     props_vbox->add_child(header_btn);
 }
 
-void InspectorDock::_add_property_row(const PropertyInfo& p_prop, float p_row_w) {
-    float label_w  = std::floor(p_row_w * 0.42f);
-    float editor_w = std::floor(std::max(80.0f, p_row_w - label_w - 6.0f));
+void InspectorDock::_add_group_header(const String& p_key, const String& p_label, float p_row_w, bool p_is_subgroup) {
+    bool is_collapsed = (collapsed_sections.count(p_key) > 0);
+
+    Button* grp_btn = new Button("InspGrp_" + p_key);
+    grp_btn->set_font(FontResource::get_default_font(12));
+    String prefix = p_is_subgroup ? (is_collapsed ? "   > " : "   v ") : (is_collapsed ? "> " : "v ");
+    grp_btn->set_text(prefix + p_label);
+    grp_btn->set_custom_minimum_size(Vector2(0.0f, 22.0f));
+    grp_btn->set_size(Vector2(p_row_w, 22.0f));
+    _style_group_button(grp_btn, p_is_subgroup);
+
+    grp_btn->set_on_pressed([this, p_key]() {
+        if (collapsed_sections.count(p_key)) collapsed_sections.erase(p_key);
+        else                                 collapsed_sections.insert(p_key);
+        _rebuild_inspector();
+    });
+
+    props_vbox->add_child(grp_btn);
+}
+
+void InspectorDock::_add_property_row(const PropertyInfo& p_prop, float p_row_w, float p_indent) {
+    float avail_w  = std::max(120.0f, p_row_w - p_indent);
+    float label_w  = std::floor(avail_w * 0.42f);
+    float editor_w = std::floor(std::max(80.0f, avail_w - label_w - 6.0f));
 
     Interface* editor = _create_editor_widget(p_prop, editor_w);
     if (!editor) return;
@@ -179,12 +222,13 @@ void InspectorDock::_add_property_row(const PropertyInfo& p_prop, float p_row_w)
     row->set_size(Vector2(p_row_w, row_h));
 
     Label* name_lbl = new Label("InspLbl_" + p_prop.name);
-    name_lbl->set_text(_prettify_name(p_prop.name));
+    String pad_str(static_cast<size_t>(p_indent > 0.0f ? (p_indent > 8.0f ? 3 : 1) : 0), ' ');
+    name_lbl->set_text(pad_str + _prettify_name(p_prop.name));
     name_lbl->set_font(FontResource::get_default_font(12));
     name_lbl->set_font_color(EditorTheme::TEXT_SECONDARY);
     name_lbl->set_vertical_alignment(Label::VALIGN_CENTER);
-    name_lbl->set_custom_minimum_size(Vector2(label_w, row_h));
-    name_lbl->set_size(Vector2(label_w, row_h));
+    name_lbl->set_custom_minimum_size(Vector2(label_w + p_indent, row_h));
+    name_lbl->set_size(Vector2(label_w + p_indent, row_h));
     row->add_child(name_lbl);
 
     row->add_child(editor);
@@ -200,6 +244,7 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
     String class_name = target_node->get_class_name();
     std::vector<String> args = db.get_property_args(target_node, class_name, p_prop.name);
     String prop_name = p_prop.name;
+    bool read_only = has_usage(p_prop.usage, PropertyUsage::ReadOnly);
 
     switch (p_prop.type) {
         case PropertyType::Bool: {
@@ -207,6 +252,7 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
             cb->set_text("Activado");
             cb->set_font(FontResource::get_default_font(12));
             cb->set_box_size(16.0f);
+            cb->set_disabled(read_only);
             cb->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
             cb->set_size(Vector2(p_editor_w, 26.0f));
             bool current = (!args.empty() && (args[0] == "true" || args[0] == "1"));
@@ -227,6 +273,7 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
             sb->set_max(100000.0);
             sb->set_step(is_int ? 1.0 : 0.1);
             sb->set_rounded(is_int);
+            sb->set_editable(!read_only);
             sb->set_value(_parse_double(args, 0, 0.0));
             sb->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
             sb->set_size(Vector2(p_editor_w, 26.0f));
@@ -242,6 +289,7 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
             LineEdit* le = new LineEdit("InspLE_" + prop_name);
             le->set_style_normal(EditorTheme::input_normal());
             le->set_style_focus(EditorTheme::input_focus());
+            le->set_editable(!read_only);
             le->set_text(args.empty() ? "" : args[0]);
             le->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
             le->set_size(Vector2(p_editor_w, 26.0f));
@@ -254,7 +302,7 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
             });
             return le;
         }
-        
+
         case PropertyType::Vector2:
         case PropertyType::Vector2i: {
             bool is_int = (p_prop.type == PropertyType::Vector2i);
@@ -274,8 +322,9 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
                 sb->set_prefix(p_axis + ": ");
                 sb->set_min(-100000.0);
                 sb->set_max(100000.0);
-                sb->set_step(is_int ? 1.0 : 1.0);
+                sb->set_step(1.0);
                 sb->set_rounded(is_int);
+                sb->set_editable(!read_only);
                 sb->set_value(p_init);
                 sb->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
                 sb->set_size(Vector2(p_editor_w, 26.0f));
@@ -313,6 +362,7 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
                 sb->set_font(FontResource::get_default_font(11));
                 sb->set_prefix(p_lbl + ":");
                 sb->set_step(1.0);
+                sb->set_editable(!read_only);
                 sb->set_value((*state)[p_idx]);
                 sb->set_custom_minimum_size(Vector2(half_w, 26.0f));
                 sb->set_size(Vector2(half_w, 26.0f));
@@ -345,6 +395,7 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
         case PropertyType::Color: {
             ColorPickerButton* cpb = new ColorPickerButton("InspColor_" + prop_name);
             cpb->set_edit_alpha(p_prop.hint != PropertyHint::ColorNoAlpha);
+            cpb->set_disabled(read_only);
             cpb->set_pick_color(Color(
                 static_cast<float>(_parse_double(args, 0, 1.0)),
                 static_cast<float>(_parse_double(args, 1, 1.0)),
@@ -364,10 +415,10 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
         }
 
         case PropertyType::Enum: {
-            // Usa OptionButton si la propiedad declara su enum en hint_string; si no, SpinBox entero
             if (!p_prop.hint_string.empty()) {
                 OptionButton* ob = new OptionButton("InspEnum_" + prop_name);
                 ob->set_font(FontResource::get_default_font(12));
+                ob->set_disabled(read_only);
                 ob->populate_from_enum(class_name, p_prop.hint_string);
                 ob->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
                 ob->set_size(Vector2(p_editor_w, 26.0f));
@@ -392,6 +443,7 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
             sb->set_max(64.0);
             sb->set_step(1.0);
             sb->set_rounded(true);
+            sb->set_editable(!read_only);
             sb->set_value(_parse_double(args, 0, 0.0));
             sb->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
             sb->set_size(Vector2(p_editor_w, 26.0f));
@@ -404,19 +456,22 @@ Interface* InspectorDock::_create_editor_widget(const PropertyInfo& p_prop, floa
 
         case PropertyType::Resource:
         default: {
-            LineEdit* le = new LineEdit("InspRes_" + prop_name);
-            le->set_style_normal(EditorTheme::input_normal());
-            le->set_style_focus(EditorTheme::input_focus());
-            le->set_placeholder_text("<vacio>");
-            le->set_text((!args.empty() && args[0] != "null") ? args[0] : "");
-            le->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
-            le->set_size(Vector2(p_editor_w, 26.0f));
+            ResourcePicker* rp = new ResourcePicker("InspRes_" + prop_name);
+            rp->set_font(FontResource::get_default_font(12));
+            rp->set_base_type(p_prop.hint_string.empty() ? "Resource" : p_prop.hint_string);
+            rp->set_editable(!read_only);
+            rp->set_resource_path((!args.empty() && args[0] != "null") ? args[0] : "");
+            rp->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
+            rp->set_size(Vector2(p_editor_w, 26.0f));
 
-            le->connect("text_submitted", [this, prop_name, le](const std::vector<Variant>&) {
-                String val = le->get_text();
-                _apply_property(prop_name, { val.empty() ? "null" : val });
+            rp->set_on_resource_changed([this, prop_name](const String& p_path) {
+                if (p_path.empty()) {
+                    _apply_property(prop_name, { "null" });
+                } else {
+                    _apply_property(prop_name, { resolve_res_path(p_path) });
+                }
             });
-            return le;
+            return rp;
         }
     }
 }
@@ -457,7 +512,6 @@ void InspectorDock::_update_responsive_layout() {
     props_scroll->set_custom_minimum_size(Vector2(0.0f, scroll_h));
     props_scroll->set_size(Vector2(inner_w, scroll_h));
 
-    // Reconstruye filas si cambia el ancho del dock para mantener proporcion etiqueta/editor
     _rebuild_inspector();
     content_vbox->queue_sort();
 }
@@ -492,11 +546,20 @@ double InspectorDock::_parse_double(const std::vector<String>& p_args, size_t p_
     try { return std::stod(p_args[p_idx]); } catch (...) { return p_default; }
 }
 
-void InspectorDock::_style_section_button(Button* p_btn) {
+void InspectorDock::_style_class_button(Button* p_btn) {
     if (!p_btn) return;
-    p_btn->set_style_normal(EditorTheme::make_flat(Color(0.14f, 0.17f, 0.23f, 1.0f), EditorTheme::BORDER_SUBTLE, 1.0f, 4.0f));
-    p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::ACCENT_MID, 1.0f, 4.0f));
+    p_btn->set_style_normal(EditorTheme::make_flat(Color(0.16f, 0.20f, 0.28f, 1.0f), EditorTheme::ACCENT_MID, 1.0f, 4.0f));
+    p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f));
     p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f));
+    p_btn->set_style_focus(EditorTheme::button_focus());
+}
+
+void InspectorDock::_style_group_button(Button* p_btn, bool p_is_subgroup) {
+    if (!p_btn) return;
+    Color bg = p_is_subgroup ? Color(0.10f, 0.12f, 0.16f, 1.0f) : Color(0.12f, 0.14f, 0.19f, 1.0f);
+    p_btn->set_style_normal(EditorTheme::make_flat(bg, EditorTheme::BORDER_SUBTLE, 1.0f, 2.0f));
+    p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::BORDER_SUBTLE, 1.0f, 2.0f));
+    p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::SURFACE_ACTIVE, EditorTheme::ACCENT_MID, 1.0f, 2.0f));
     p_btn->set_style_focus(EditorTheme::button_focus());
 }
 

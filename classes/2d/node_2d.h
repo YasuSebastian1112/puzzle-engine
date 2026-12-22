@@ -10,6 +10,7 @@
 #include "classes/spatial_2d.h"
 #include "core/mathematics/math_2d.h"
 #include "core/mathematics/transform_2d.h"
+#include <cstdint>
 
 class Node2D : public Spatial2D {
     CLASS_TYPE(Node2D, Spatial2D);
@@ -54,6 +55,10 @@ public:
     void look_at(const Vector2& p_target);
 
 private:
+    /*banderas empaquetadas (1 byte)*/
+    static constexpr uint8_t FLAG_LOCAL_DIRTY  = 1u << 0;
+    static constexpr uint8_t FLAG_GLOBAL_DIRTY = 1u << 1;
+
     /*estado interno*/
     void _update_transform() const;
     void _propagate_transform_changed();
@@ -63,6 +68,5 @@ private:
     Vector2 position = Vector2(0.0f, 0.0f);
     Vector2 scale = Vector2(1.0f, 1.0f);
     float rotation = 0.0f;
-    mutable bool transform_dirty = true;
-    mutable bool global_transform_dirty = true;
+    mutable uint8_t n2d_flags = FLAG_LOCAL_DIRTY | FLAG_GLOBAL_DIRTY;
 };

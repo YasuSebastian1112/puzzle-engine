@@ -69,7 +69,7 @@ void LineEdit::_ensure_default_styles() const {
 }
 
 std::string LineEdit::_get_display_string() const {
-    if (secret) {
+    if (is_secret()) {
         return std::string(text.size(), '*');
     }
     return text;
@@ -135,12 +135,12 @@ void LineEdit::_push_undo_state() {
 void LineEdit::select_all() {
     selection_anchor = 0;
     caret_column = text.size();
-    selection_active = !text.empty();
+    _set_flag(FLAG_SELECTION_ACTIVE, !text.empty());
     queue_redraw();
 }
 
 void LineEdit::deselect() {
-    selection_active = false;
+    _set_flag(FLAG_SELECTION_ACTIVE, false);
     selection_anchor = caret_column;
     queue_redraw();
 }
@@ -225,16 +225,16 @@ void LineEdit::set_texture(const Ref<Texture>& p_texture) {
 }
 
 void LineEdit::set_editable(bool p_editable) {
-    if (editable != p_editable) {
-        editable = p_editable;
-        if (!editable) release_focus();
+    if (is_editable() != p_editable) {
+        _set_flag(FLAG_EDITABLE, p_editable);
+        if (!p_editable) release_focus();
         queue_redraw();
     }
 }
 
 void LineEdit::set_secret(bool p_secret) {
-    if (secret != p_secret) {
-        secret = p_secret;
+    if (is_secret() != p_secret) {
+        _set_flag(FLAG_SECRET, p_secret);
         queue_redraw();
     }
 }
@@ -250,7 +250,7 @@ void LineEdit::set_caret_column(size_t p_col) {
     caret_column = std::min(p_col, text.size());
     deselect();
     caret_blink_timer = 0.0f;
-    caret_visible = true;
+    _set_flag(FLAG_CARET_VISIBLE, true);
     queue_redraw();
 }
 
@@ -280,8 +280,8 @@ void LineEdit::_process(float p_delta) {
     if (!is_visible_in_tree()) {
         release_focus();
         held_key = Key::Unknown;
-        key_repeating = false;
-        mouse_selecting = false;
+        _set_flag(FLAG_KEY_REPEATING, false);
+        _set_flag(FLAG_MOUSE_SELECTING, false);
         return;
     }
 
@@ -292,75 +292,71 @@ void LineEdit::_process(float p_delta) {
 
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    // Gestiona foco y seleccion por clic simple, doble clic o triple clic
+    // Gestiona foco y seleccion por clic
     if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-        if (is_mouse_hovered() && editable) {
+        if (is_mouse_hovered() && is_editable()) {
             grab_focus();
             size_t col = _get_column_from_mouse(mouse_pos);
 
-            if (click_timer > 0.0f) {
-                click_count++;
-            } else {
-                click_count = 1;
-            }
+            click_count = (click_timer > 0.0f) ? (click_count + 1) : 1;
             click_timer = 0.35f;
 
             if (click_count >= 3) {
                 select_all();
-                mouse_selecting = false;
-            } else if (click_count == 2 && !secret) {
+                _set_flag(FLAG_MOUSE_SELECTING, false);
+            } else if (click_count == 2 && !is_secret()) {
                 size_t ws = col;
                 while (ws > 0 && is_word_char_le(text[ws - 1])) ws--;
                 size_t we = col;
                 while (we < text.size() && is_word_char_le(text[we])) we++;
                 selection_anchor = ws;
                 caret_column = we;
-                selection_active = (ws != we);
-                mouse_selecting = false;
+                _set_flag(FLAG_SELECTION_ACTIVE, ws != we);
+                _set_flag(FLAG_MOUSE_SELECTING, false);
             } else {
                 if (Input::is_shift_pressed()) {
-                    if (!selection_active) selection_anchor = caret_column;
+                    if (!(le_flags & FLAG_SELECTION_ACTIVE)) selection_anchor = caret_column;
                     caret_column = col;
-                    selection_active = (selection_anchor != caret_column);
+                    _set_flag(FLAG_SELECTION_ACTIVE, selection_anchor != caret_column);
                 } else {
                     caret_column = col;
                     selection_anchor = col;
-                    selection_active = false;
+                    _set_flag(FLAG_SELECTION_ACTIVE, false);
                 }
-                mouse_selecting = true;
+                _set_flag(FLAG_MOUSE_SELECTING, true);
             }
             caret_blink_timer = 0.0f;
-            caret_visible = true;
+            _set_flag(FLAG_CARET_VISIBLE, true);
             queue_redraw();
         } else {
             release_focus();
             deselect();
             held_key = Key::Unknown;
-            key_repeating = false;
-            mouse_selecting = false;
+            _set_flag(FLAG_KEY_REPEATING, false);
+            _set_flag(FLAG_MOUSE_SELECTING, false);
         }
     }
 
-    if (mouse_selecting) {
+    if (le_flags & FLAG_MOUSE_SELECTING) {
         if (Input::is_mouse_button_pressed(MouseButton::Left)) {
             size_t col = _get_column_from_mouse(mouse_pos);
             if (col != caret_column) {
                 caret_column = col;
-                selection_active = (selection_anchor != caret_column);
+                _set_flag(FLAG_SELECTION_ACTIVE, selection_anchor != caret_column);
                 queue_redraw();
             }
         } else {
-            mouse_selecting = false;
+            _set_flag(FLAG_MOUSE_SELECTING, false);
         }
     }
 
-    if (!has_focus() || !editable) return;
+    if (!has_focus() || !is_editable()) return;
 
     // Controla el parpadeo periodico del cursor
     caret_blink_timer += p_delta;
     if (caret_blink_timer >= 0.5f) {
         caret_blink_timer = 0.0f;
-        caret_visible = !caret_visible;
+        _set_flag(FLAG_CARET_VISIBLE, !(le_flags & FLAG_CARET_VISIBLE));
         queue_redraw();
     }
 
@@ -368,15 +364,15 @@ void LineEdit::_process(float p_delta) {
     bool shift = Input::is_shift_pressed();
     bool modified = false;
 
-    // Atajos estandar de portapapeles, seleccion e historial
+    // Atajos estandar de edicion
     if (Input::is_action_just_pressed("ui_select_all")) {
         select_all();
     } else if (Input::is_action_just_pressed("ui_copy")) {
-        if (!secret && has_selection()) {
+        if (!is_secret() && has_selection()) {
             Input::set_clipboard_text(get_selected_text());
         }
     } else if (Input::is_action_just_pressed("ui_cut")) {
-        if (!secret && has_selection()) {
+        if (!is_secret() && has_selection()) {
             Input::set_clipboard_text(get_selected_text());
             _push_undo_state();
             delete_selection();
@@ -426,21 +422,21 @@ void LineEdit::_process(float p_delta) {
         if (Input::is_key_just_pressed(p_key)) {
             held_key = p_key;
             key_repeat_timer = 0.0f;
-            key_repeating = false;
+            _set_flag(FLAG_KEY_REPEATING, false);
             return true;
         }
         if (held_key == p_key) {
             if (Input::is_key_pressed(p_key)) {
                 key_repeat_timer += p_delta;
-                float threshold = key_repeating ? KEY_REPEAT_RATE : KEY_REPEAT_DELAY;
+                float threshold = (le_flags & FLAG_KEY_REPEATING) ? KEY_REPEAT_RATE : KEY_REPEAT_DELAY;
                 if (key_repeat_timer >= threshold) {
                     key_repeat_timer = 0.0f;
-                    key_repeating = true;
+                    _set_flag(FLAG_KEY_REPEATING, true);
                     return true;
                 }
             } else {
                 held_key = Key::Unknown;
-                key_repeating = false;
+                _set_flag(FLAG_KEY_REPEATING, false);
             }
         }
         return false;
@@ -448,15 +444,15 @@ void LineEdit::_process(float p_delta) {
 
     auto move_caret = [&](size_t p_new_col) {
         if (shift) {
-            if (!selection_active) selection_anchor = caret_column;
+            if (!(le_flags & FLAG_SELECTION_ACTIVE)) selection_anchor = caret_column;
             caret_column = p_new_col;
-            selection_active = (selection_anchor != caret_column);
+            _set_flag(FLAG_SELECTION_ACTIVE, selection_anchor != caret_column);
         } else {
             caret_column = p_new_col;
             deselect();
         }
         caret_blink_timer = 0.0f;
-        caret_visible = true;
+        _set_flag(FLAG_CARET_VISIBLE, true);
         queue_redraw();
     };
 
@@ -517,7 +513,7 @@ void LineEdit::_process(float p_delta) {
 
     if (modified) {
         caret_blink_timer = 0.0f;
-        caret_visible = true;
+        _set_flag(FLAG_CARET_VISIBLE, true);
         queue_redraw();
         emit_signal("text_changed");
     }
@@ -536,10 +532,11 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
     _ensure_default_font();
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
+    bool editable_now = is_editable();
 
     // Renderiza textura directa o StyleBox segun estado de edicion
     if (texture.is_valid() && texture->is_valid()) {
-        Color tint = editable ? Color::white() : Color(0.65f, 0.65f, 0.65f, 0.8f);
+        Color tint = editable_now ? Color::white() : Color(0.65f, 0.65f, 0.65f, 0.8f);
 
         float u0 = 0.0f, v_top = 0.0f, u1 = 1.0f, v_bot = 1.0f;
         if (const AtlasTexture* atlas = Object::cast_to<AtlasTexture>(texture.ptr())) {
@@ -561,12 +558,12 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
         );
     } else {
         _ensure_default_styles();
-        const Ref<StyleBox>& active_style = editable ? style_normal : style_read_only;
+        const Ref<StyleBox>& active_style = editable_now ? style_normal : style_read_only;
         if (active_style.is_valid()) {
             active_style->draw(p_geometry, rect, mod);
         }
 
-        if (has_focus() && editable && style_focus.is_valid()) {
+        if (has_focus() && editable_now && style_focus.is_valid()) {
             style_focus->draw(p_geometry, rect, mod);
         }
     }
@@ -587,12 +584,10 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
         scroll_offset = display.size();
     }
 
-    // Desplaza el scroll a la izquierda cuando el cursor retrocede al inicio visible
     if (caret_column <= scroll_offset && scroll_offset > 0) {
         scroll_offset = (caret_column > 4) ? (caret_column - 4) : 0;
     }
 
-    // Recupera caracteres ocultos a la izquierda si queda espacio disponible
     while (scroll_offset > 0) {
         if (font->get_string_size(display.substr(scroll_offset - 1)).x <= available_w) {
             scroll_offset--;
@@ -601,7 +596,6 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
         }
     }
 
-    // Avanza el scroll para mantener el cursor dentro del borde derecho
     while (scroll_offset < caret_column) {
         if (font->get_string_size(display.substr(scroll_offset, caret_column - scroll_offset)).x <= available_w) break;
         scroll_offset++;
@@ -632,7 +626,7 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
             visible_len++;
         }
 
-        Color active_text = editable
+        Color active_text = editable_now
             ? color_text
             : Color(color_text.r, color_text.g, color_text.b, color_text.a * 0.55f);
 
@@ -651,7 +645,7 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
     }
 
     // Dibuja el cursor vertical en la columna activa
-    if (has_focus() && editable && caret_visible) {
+    if (has_focus() && editable_now && (le_flags & FLAG_CARET_VISIBLE)) {
         float caret_x = text_pos.x;
         if (caret_column > scroll_offset) {
             caret_x += font->get_string_size(display.substr(scroll_offset, caret_column - scroll_offset)).x;
@@ -664,17 +658,30 @@ void LineEdit::_draw(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void LineEdit::_bind_methods() {
+    ClassDB::add_property_group<LineEdit>("LineEdit");
     ClassDB::add_property("text",             &LineEdit::set_text,             &LineEdit::get_text);
     ClassDB::add_property("placeholder_text", &LineEdit::set_placeholder_text, &LineEdit::get_placeholder_text);
     ClassDB::add_property("editable",         &LineEdit::set_editable,         &LineEdit::is_editable);
     ClassDB::add_property("secret",           &LineEdit::set_secret,           &LineEdit::is_secret);
     ClassDB::add_property("max_length",       &LineEdit::set_max_length,       &LineEdit::get_max_length);
+
+    ClassDB::add_property_group<LineEdit>("Theme Overrides");
+    ClassDB::add_property_subgroup<LineEdit>("Fonts");
     ClassDB::add_property("font",             &LineEdit::set_font,             &LineEdit::get_font);
+
+    ClassDB::add_property_subgroup<LineEdit>("Textures");
     ClassDB::add_property("texture",          &LineEdit::set_texture,          &LineEdit::get_texture);
+
+    ClassDB::add_property_subgroup<LineEdit>("Styles");
     ClassDB::add_property("style_normal",     &LineEdit::set_style_normal,     &LineEdit::get_style_normal);
     ClassDB::add_property("style_focus",      &LineEdit::set_style_focus,      &LineEdit::get_style_focus);
     ClassDB::add_property("style_read_only",  &LineEdit::set_style_read_only,  &LineEdit::get_style_read_only);
 
-    ClassDB::add_signal<LineEdit>("text_changed");
-    ClassDB::add_signal<LineEdit>("text_submitted");
+    ClassDB::bind_method("clear",      &LineEdit::clear,      "Editing");
+    ClassDB::bind_method("select_all", &LineEdit::select_all, "Editing");
+    ClassDB::bind_method("undo",       &LineEdit::undo,       "Editing");
+    ClassDB::bind_method("redo",       &LineEdit::redo,       "Editing");
+
+    ClassDB::add_signal<LineEdit>("text_changed",   {}, "Input");
+    ClassDB::add_signal<LineEdit>("text_submitted", {}, "Input");
 }

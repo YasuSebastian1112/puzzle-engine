@@ -8,6 +8,7 @@
 #include "camera_2d.h"
 #include "core/viewport.h"
 #include "core/class_db.h"
+#include <cstring>
 
 /*ciclo de vida*/
 
@@ -52,7 +53,7 @@ void Camera2D::update_camera(double p_delta, const Size2i& p_viewport_size) {
     Vector2 target_pos = get_global_position();
 
     // Interpolacion exponencial independiente del framerate cuando el suavizado esta activo
-    if (m_position_smoothing_enabled && p_delta > 0.0) {
+    if (is_position_smoothing_enabled() && p_delta > 0.0) {
         float t = 1.0f - static_cast<float>(Math::exp(-m_position_smoothing_speed * p_delta));
         m_smoothed_position = m_smoothed_position.lerp(target_pos, t);
     } else {
@@ -66,16 +67,14 @@ void Camera2D::update_camera(double p_delta, const Size2i& p_viewport_size) {
 
 Vector2 Camera2D::get_camera_screen_center(const Size2i& p_viewport_size) const {
     (void)p_viewport_size;
-    Vector2 base_pos = m_position_smoothing_enabled ? m_smoothed_position : get_global_position();
+    Vector2 base_pos = is_position_smoothing_enabled() ? m_smoothed_position : get_global_position();
     return base_pos + m_offset;
 }
 
 void Camera2D::get_view_matrix(float* p_out_mat4, const Size2i& p_viewport_size) const {
     if (!p_out_mat4) return;
 
-    for (int i = 0; i < 16; ++i) {
-        p_out_mat4[i] = 0.0f;
-    }
+    std::memset(p_out_mat4, 0, sizeof(float) * 16);
     p_out_mat4[10] = 1.0f;
     p_out_mat4[15] = 1.0f;
 
@@ -86,9 +85,13 @@ void Camera2D::get_view_matrix(float* p_out_mat4, const Size2i& p_viewport_size)
         ? Vector2(static_cast<float>(p_viewport_size.width) * 0.5f, static_cast<float>(p_viewport_size.height) * 0.5f)
         : Vector2::ZERO;
 
-    // Construccion de matriz de vista 4x4 column-major aplicando rotacion inversa, zoom y traslacion
-    float c = static_cast<float>(Math::cos(-rot));
-    float s = static_cast<float>(Math::sin(-rot));
+    // Fast-path sin trigonometria cuando la camara no tiene rotacion
+    float c = 1.0f;
+    float s = 0.0f;
+    if (rot != 0.0f) {
+        c = static_cast<float>(Math::cos(-rot));
+        s = static_cast<float>(Math::sin(-rot));
+    }
 
     p_out_mat4[0] =  c * m_zoom.x;
     p_out_mat4[1] =  s * m_zoom.x;
@@ -126,7 +129,6 @@ Vector2 Camera2D::world_to_screen(const Vector2& p_world_pos, const Size2i& p_vi
     rel.y *= m_zoom.y;
 
     float rot = get_global_rotation();
-    // Aplica la misma rotacion inversa que get_view_matrix para mantener coherencia espacial
     if (rot != 0.0f) {
         float c = static_cast<float>(Math::cos(-rot));
         float s = static_cast<float>(Math::sin(-rot));
@@ -149,16 +151,21 @@ void Camera2D::make_current(Viewport* p_viewport) {
 /*registro de clase*/
 
 void Camera2D::_bind_methods() {
-    ClassDB::add_property("enabled",                    &Camera2D::set_enabled,                    &Camera2D::is_enabled);
-    ClassDB::add_property("offset",                     &Camera2D::set_offset,                     &Camera2D::get_offset);
-    ClassDB::add_property("zoom",                       &Camera2D::set_zoom,                       &Camera2D::get_zoom);
-    ClassDB::add_property("anchor_mode",                &Camera2D::set_anchor_mode,                &Camera2D::get_anchor_mode);
+    ClassDB::add_property_group<Camera2D>("Camera2D");
+    ClassDB::add_property("enabled",     &Camera2D::set_enabled,     &Camera2D::is_enabled);
+    ClassDB::add_property("offset",      &Camera2D::set_offset,      &Camera2D::get_offset);
+    ClassDB::add_property("zoom",        &Camera2D::set_zoom,        &Camera2D::get_zoom);
+    ClassDB::add_property("anchor_mode", &Camera2D::set_anchor_mode, &Camera2D::get_anchor_mode, PropertyHint::Enum, "AnchorMode");
+
+    ClassDB::add_property_group<Camera2D>("Position Smoothing");
     ClassDB::add_property("position_smoothing_enabled", &Camera2D::set_position_smoothing_enabled, &Camera2D::is_position_smoothing_enabled);
     ClassDB::add_property("position_smoothing_speed",   &Camera2D::set_position_smoothing_speed,   &Camera2D::get_position_smoothing_speed);
-    ClassDB::add_property("limit_left",                 &Camera2D::set_limit_left,                 &Camera2D::get_limit_left);
-    ClassDB::add_property("limit_top",                  &Camera2D::set_limit_top,                  &Camera2D::get_limit_top);
-    ClassDB::add_property("limit_right",                &Camera2D::set_limit_right,                &Camera2D::get_limit_right);
-    ClassDB::add_property("limit_bottom",               &Camera2D::set_limit_bottom,               &Camera2D::get_limit_bottom);
+
+    ClassDB::add_property_group<Camera2D>("Limit");
+    ClassDB::add_property("limit_left",   &Camera2D::set_limit_left,   &Camera2D::get_limit_left);
+    ClassDB::add_property("limit_top",    &Camera2D::set_limit_top,    &Camera2D::get_limit_top);
+    ClassDB::add_property("limit_right",  &Camera2D::set_limit_right,  &Camera2D::get_limit_right);
+    ClassDB::add_property("limit_bottom", &Camera2D::set_limit_bottom, &Camera2D::get_limit_bottom);
 
     ClassDB::bind_enum_constant<Camera2D>("AnchorMode", "FixedTopLeft", AnchorMode::FixedTopLeft);
     ClassDB::bind_enum_constant<Camera2D>("AnchorMode", "DragCenter",   AnchorMode::DragCenter);

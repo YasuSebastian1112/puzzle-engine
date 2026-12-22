@@ -15,7 +15,9 @@
 #include "classes/interface/line_edit.h"
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
+#include "classes/interface/resource_picker.h"
 #include "classes/resources/font_resource.h"
+#include "globals/input/input.h"
 #include <filesystem>
 #include <algorithm>
 #include <cmath>
@@ -136,7 +138,6 @@ void FileSystemDock::navigate_to(const String& p_abs_dir) {
     fs::path canon = fs::weakly_canonical(fs::path(p_abs_dir), ec);
     String target = ec ? p_abs_dir : canon.generic_string();
 
-    // Impide navegar fuera de la raiz del proyecto
     if (!FileAccess::dir_exists(target) || !_is_within_root(target)) return;
 
     current_dir = target;
@@ -165,7 +166,6 @@ void FileSystemDock::_scan_current_dir() {
     std::error_code ec;
     for (const auto& item : fs::directory_iterator(fs::path(current_dir), fs::directory_options::skip_permission_denied, ec)) {
         String name = item.path().filename().generic_string();
-        // Oculta archivos y carpetas ocultos del sistema (ej. .git, .vscode)
         if (name.empty() || name[0] == '.') continue;
 
         Entry e;
@@ -177,7 +177,6 @@ void FileSystemDock::_scan_current_dir() {
         entries.push_back(std::move(e));
     }
 
-    // Ordena carpetas primero y luego archivos alfabeticamente sin distinguir mayusculas
     std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
         if (a.is_dir != b.is_dir) return a.is_dir > b.is_dir;
         return to_lower_ascii(a.name) < to_lower_ascii(b.name);
@@ -211,7 +210,6 @@ void FileSystemDock::_rebuild_list() {
         btn->set_icon_modulate(entry.is_dir ? EditorTheme::DETAIL_YELLOW : _get_file_tint(entry.extension));
         btn->set_icon_layout(Button::IconLayout::Left);
         btn->set_icon_size(Vector2(16.0f, 16.0f));
-        // Minimo 0 en X para no bloquear el encogimiento del SplitContainer lateral
         btn->set_custom_minimum_size(Vector2(0.0f, 26.0f));
         btn->set_size(Vector2(row_w, 26.0f));
 
@@ -232,7 +230,6 @@ void FileSystemDock::_rebuild_list() {
 }
 
 void FileSystemDock::_update_selection_visuals() {
-    // Actualiza unicamente el estilo de los botones existentes sin destruir ni recrear nodos
     for (const auto& row : visible_rows) {
         if (row.button) {
             bool is_sel = (!row.is_dir && row.res_path == selected_path);
@@ -262,6 +259,42 @@ void FileSystemDock::_on_entry_clicked(const Entry& p_entry) {
         double_click_timer = 0.0f;
         emit_signal("file_activated");
         if (on_file_activated_cb) on_file_activated_cb(selected_path);
+    }
+}
+
+/*arrastre de recursos hacia el Inspector*/
+
+void FileSystemDock::_update_file_drag() {
+    Vector2 mouse_pos = Input::get_mouse_position();
+
+    // Detecta el inicio de pulsacion sobre un archivo visible para preparar drag & drop
+    if (Input::is_mouse_button_just_pressed(MouseButton::Left) && list_scroll && list_scroll->get_global_rect().has_point(mouse_pos)) {
+        for (const auto& row : visible_rows) {
+            if (!row.is_dir && row.button && row.button->get_global_rect().has_point(mouse_pos)) {
+                tracking_drag = true;
+                pending_drag_path = row.res_path;
+                drag_start_pos = mouse_pos;
+                break;
+            }
+        }
+    }
+
+    if (tracking_drag) {
+        if (Input::is_mouse_button_pressed(MouseButton::Left)) {
+            if (!ResourcePicker::is_file_dragging() && (mouse_pos - drag_start_pos).length_squared() >= 25.0f) {
+                ResourcePicker::begin_file_drag(pending_drag_path);
+            }
+        } else {
+            tracking_drag = false;
+            pending_drag_path.clear();
+        }
+    }
+
+    // Finaliza el arrastre global un frame despues de soltar para que ResourcePicker procese el drop
+    if (ResourcePicker::is_file_dragging() &&
+        !Input::is_mouse_button_pressed(MouseButton::Left) &&
+        !Input::is_mouse_button_just_released(MouseButton::Left)) {
+        ResourcePicker::end_file_drag();
     }
 }
 
@@ -297,7 +330,6 @@ void FileSystemDock::_update_responsive_layout() {
     list_scroll->set_custom_minimum_size(Vector2(0.0f, scroll_h));
     list_scroll->set_size(Vector2(inner_w, scroll_h));
 
-    // Reajusta el ancho de las filas visibles al nuevo ancho del dock
     float row_w = std::floor(std::max(60.0f, inner_w - 14.0f));
     for (const auto& row : visible_rows) {
         if (row.button) {
@@ -314,6 +346,7 @@ void FileSystemDock::_update_responsive_layout() {
 void FileSystemDock::_process(float p_delta) {
     EditorDock::_process(p_delta);
     _update_responsive_layout();
+    _update_file_drag();
 
     if (double_click_timer > 0.0f) {
         double_click_timer = std::max(0.0f, double_click_timer - p_delta);
@@ -358,6 +391,6 @@ Color FileSystemDock::_get_file_tint(const String& p_ext) {
 /*registro de clase*/
 
 void FileSystemDock::_bind_methods() {
-    ClassDB::add_signal<FileSystemDock>("file_selected");
-    ClassDB::add_signal<FileSystemDock>("file_activated");
+    ClassDB::add_signal<FileSystemDock>("file_selected",  {}, "FileSystem");
+    ClassDB::add_signal<FileSystemDock>("file_activated", {}, "FileSystem");
 }

@@ -12,6 +12,7 @@
 #include "classes/resources/font_resource.h"
 #include "classes/resources/style_box.h"
 #include "globals/input/key_codes.h"
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -41,10 +42,10 @@ public:
     const Ref<Texture>& get_texture() const { return texture; }
 
     void set_editable(bool p_editable);
-    bool is_editable() const { return editable; }
+    bool is_editable() const { return (le_flags & FLAG_EDITABLE) != 0; }
 
     void set_secret(bool p_secret);
-    bool is_secret() const { return secret; }
+    bool is_secret() const { return (le_flags & FLAG_SECRET) != 0; }
 
     void set_max_length(int p_max_length);
     int get_max_length() const { return max_length; }
@@ -53,7 +54,7 @@ public:
     size_t get_caret_column() const { return caret_column; }
 
     /*seleccion e historial*/
-    bool has_selection() const { return selection_active && selection_anchor != caret_column; }
+    bool has_selection() const { return ((le_flags & FLAG_SELECTION_ACTIVE) != 0) && selection_anchor != caret_column; }
     void select_all();
     void deselect();
     String get_selected_text() const;
@@ -73,10 +74,18 @@ public:
     const Ref<StyleBox>& get_style_read_only() const { return style_read_only; }
 
     virtual bool _consumes_focus_navigation(Side p_side) const override {
-        return editable && (p_side == Side::Left || p_side == Side::Right);
+        return is_editable() && (p_side == Side::Left || p_side == Side::Right);
     }
 
 private:
+    /*banderas empaquetadas (1 byte)*/
+    static constexpr uint8_t FLAG_EDITABLE         = 1u << 0;
+    static constexpr uint8_t FLAG_SECRET           = 1u << 1;
+    static constexpr uint8_t FLAG_CARET_VISIBLE    = 1u << 2;
+    static constexpr uint8_t FLAG_KEY_REPEATING    = 1u << 3;
+    static constexpr uint8_t FLAG_SELECTION_ACTIVE = 1u << 4;
+    static constexpr uint8_t FLAG_MOUSE_SELECTING  = 1u << 5;
+
     /*estructuras internas*/
     struct UndoState {
         String text;
@@ -111,17 +120,16 @@ private:
     float click_timer = 0.0f;
     int click_count = 0;
     Key held_key = Key::Unknown;
-
-    bool editable = true;
-    bool secret = false;
-    bool caret_visible = true;
-    bool key_repeating = false;
-    bool selection_active = false;
-    bool mouse_selecting = false;
+    uint8_t le_flags = FLAG_EDITABLE | FLAG_CARET_VISIBLE;
 
     static constexpr float KEY_REPEAT_DELAY = 0.4f;
     static constexpr float KEY_REPEAT_RATE  = 0.04f;
     static constexpr size_t MAX_UNDO_STEPS  = 128;
+
+    void _set_flag(uint8_t p_bit, bool p_val) {
+        if (p_val) le_flags |= p_bit;
+        else       le_flags &= static_cast<uint8_t>(~p_bit);
+    }
 
     void _ensure_default_font() const;
     void _ensure_default_styles() const;

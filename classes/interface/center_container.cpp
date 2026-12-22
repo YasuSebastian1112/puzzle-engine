@@ -22,8 +22,8 @@ Vector2 CenterContainer::get_minimum_size() const {
     const size_t count = get_child_count();
 
     for (size_t i = 0; i < count; ++i) {
-        Interface* child = Object::cast_to<Interface>(get_child(i));
-        if (!child || !child->is_visible()) continue;
+        const Interface* child = Object::cast_to<Interface>(get_child(i));
+        if (!child || !child->is_visible() || child->is_top_level()) continue;
 
         Vector2 min_sz = child->get_minimum_size();
         max_sz.x = std::max(max_sz.x, min_sz.x);
@@ -39,7 +39,7 @@ void CenterContainer::_sort_children() {
 
     for (size_t i = 0; i < count; ++i) {
         Interface* child = Object::cast_to<Interface>(get_child(i));
-        if (!child || !child->is_visible()) continue;
+        if (!child || !child->is_visible() || child->is_top_level()) continue;
 
         Vector2 min_sz = child->get_minimum_size();
         Vector2 pos(

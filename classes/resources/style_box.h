@@ -13,6 +13,8 @@
 #include "core/mathematics/math_2d.h"
 #include "core/color.h"
 
+#include <cstdint>
+
 class RenderingGeometry;
 
 /*stylebox base*/
@@ -146,7 +148,7 @@ public:
     /*tipos y enums*/
 
     // Estrategia de escalado o repeticion para bordes y centro en 9-Slice
-    enum class AxisStretchMode {
+    enum class AxisStretchMode : uint8_t {
         Stretch,
         Tile,
         TileFit

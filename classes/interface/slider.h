@@ -10,6 +10,7 @@
 #include "classes/interface/interface.h"
 #include "classes/resources/style_box.h"
 #include "classes/resources/texture.h"
+#include <cstdint>
 #include <functional>
 
 class Slider : public Interface {
@@ -39,10 +40,10 @@ public:
     double get_step() const { return step; }
 
     void set_editable(bool p_editable);
-    bool is_editable() const { return editable; }
+    bool is_editable() const { return (slider_flags & FLAG_EDITABLE) != 0; }
 
     void set_vertical(bool p_vertical);
-    bool is_vertical() const { return vertical; }
+    bool is_vertical() const { return (slider_flags & FLAG_VERTICAL) != 0; }
 
     double get_ratio() const;
     void set_ratio(double p_ratio);
@@ -78,6 +79,11 @@ public:
     void set_on_value_changed(std::function<void(double)> p_callback) { on_value_changed_callback = std::move(p_callback); }
 
 private:
+    /*banderas empaquetadas (1 byte)*/
+    static constexpr uint8_t FLAG_VERTICAL = 1u << 0;
+    static constexpr uint8_t FLAG_EDITABLE = 1u << 1;
+    static constexpr uint8_t FLAG_DRAGGING = 1u << 2;
+
     /*estado interno*/
     std::function<void(double)> on_value_changed_callback;
 
@@ -97,14 +103,11 @@ private:
 
     float grabber_radius = 7.0f;
     float track_thickness = 6.0f;
-
-    bool vertical = false;
-    bool editable = true;
-    bool dragging = false;
+    uint8_t slider_flags = FLAG_EDITABLE;
 
     double _sanitize_value(double p_val) const;
     void _update_value_from_mouse(const Vector2& p_mouse_pos);
-    void _draw_texture_rect(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint) const;
+    static void _draw_texture_rect(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint);
 };
 
 /*especializaciones horizontal y vertical*/

@@ -25,7 +25,7 @@ public:
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
     virtual void _draw_overlay(RenderingGeometry* p_geometry) override;
-    virtual bool has_overlay() const override { return popup_open && !menu_entries.empty(); }
+    virtual bool has_overlay() const override { return is_popup_open() && !menu_entries.empty(); }
     virtual bool has_overlay_point(const Vector2& p_point) const override;
 
     /*propiedades*/
@@ -49,7 +49,7 @@ public:
     void set_font(const Ref<FontResource>& p_font);
     const Ref<FontResource>& get_font() const { return font; }
 
-    bool is_popup_open() const { return popup_open; }
+    bool is_popup_open() const { return (picker_flags & FLAG_POPUP_OPEN) != 0; }
 
     /*soporte de drag & drop desde FileSystemDock / EditorWorkspace*/
     static void begin_file_drag(const String& p_res_path);
@@ -82,6 +82,7 @@ private:
     static constexpr uint8_t FLAG_EDITABLE     = 1u << 0;
     static constexpr uint8_t FLAG_ALLOW_CREATE = 1u << 1;
     static constexpr uint8_t FLAG_ALLOW_LOAD   = 1u << 2;
+    static constexpr uint8_t FLAG_POPUP_OPEN   = 1u << 3;
 
     /*estado interno*/
     String base_type = "Resource";
@@ -96,7 +97,6 @@ private:
     int hovered_entry = -1;
     float item_height = 24.0f;
     uint8_t picker_flags = FLAG_EDITABLE | FLAG_ALLOW_CREATE | FLAG_ALLOW_LOAD;
-    bool popup_open = false;
 
     /*estado global de arrastre de archivos*/
     static bool s_drag_active;

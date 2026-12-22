@@ -15,6 +15,7 @@
 /*stylebox base y vacio*/
 
 void StyleBox::_bind_methods() {
+    ClassDB::add_property_group<StyleBox>("Content Margins");
     ClassDB::add_property("content_margin_left",   &StyleBox::set_content_margin_left,   &StyleBox::get_content_margin_left);
     ClassDB::add_property("content_margin_top",    &StyleBox::set_content_margin_top,    &StyleBox::get_content_margin_top);
     ClassDB::add_property("content_margin_right",  &StyleBox::set_content_margin_right,  &StyleBox::get_content_margin_right);
@@ -40,10 +41,13 @@ void StyleBoxFlat::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, cons
 }
 
 void StyleBoxFlat::_bind_methods() {
+    ClassDB::add_property_group<StyleBoxFlat>("StyleBoxFlat");
     ClassDB::add_property("bg_color",     &StyleBoxFlat::set_bg_color,     &StyleBoxFlat::get_bg_color);
+    ClassDB::add_property("draw_center",  &StyleBoxFlat::set_draw_center,  &StyleBoxFlat::is_draw_center_enabled);
+
+    ClassDB::add_property_group<StyleBoxFlat>("Border");
     ClassDB::add_property("border_color", &StyleBoxFlat::set_border_color, &StyleBoxFlat::get_border_color);
     ClassDB::add_property("border_width", &StyleBoxFlat::set_border_width, &StyleBoxFlat::get_border_width);
-    ClassDB::add_property("draw_center",  &StyleBoxFlat::set_draw_center,  &StyleBoxFlat::is_draw_center_enabled);
 }
 
 /*stylebox linea*/
@@ -59,6 +63,7 @@ void StyleBoxLine::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, cons
 }
 
 void StyleBoxLine::_bind_methods() {
+    ClassDB::add_property_group<StyleBoxLine>("StyleBoxLine");
     ClassDB::add_property("color",     &StyleBoxLine::set_color,     &StyleBoxLine::get_color);
     ClassDB::add_property("thickness", &StyleBoxLine::set_thickness, &StyleBoxLine::get_thickness);
     ClassDB::add_property("vertical",  &StyleBoxLine::set_vertical,  &StyleBoxLine::is_vertical);
@@ -249,16 +254,21 @@ void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, c
 }
 
 void StyleBoxTexture::_bind_methods() {
-    ClassDB::add_property("texture",                 &StyleBoxTexture::set_texture,                 &StyleBoxTexture::get_texture);
-    ClassDB::add_property("modulate",                &StyleBoxTexture::set_modulate,                &StyleBoxTexture::get_modulate);
-    ClassDB::add_property("region_rect",             &StyleBoxTexture::set_region_rect,             &StyleBoxTexture::get_region_rect);
-    ClassDB::add_property("texture_margin_left",     &StyleBoxTexture::set_texture_margin_left,     &StyleBoxTexture::get_texture_margin_left);
-    ClassDB::add_property("texture_margin_top",      &StyleBoxTexture::set_texture_margin_top,      &StyleBoxTexture::get_texture_margin_top);
-    ClassDB::add_property("texture_margin_right",    &StyleBoxTexture::set_texture_margin_right,    &StyleBoxTexture::get_texture_margin_right);
-    ClassDB::add_property("texture_margin_bottom",   &StyleBoxTexture::set_texture_margin_bottom,   &StyleBoxTexture::get_texture_margin_bottom);
-    ClassDB::add_property("axis_stretch_horizontal", &StyleBoxTexture::set_axis_stretch_horizontal, &StyleBoxTexture::get_axis_stretch_horizontal);
-    ClassDB::add_property("axis_stretch_vertical",   &StyleBoxTexture::set_axis_stretch_vertical,   &StyleBoxTexture::get_axis_stretch_vertical);
-    ClassDB::add_property("draw_center",             &StyleBoxTexture::set_draw_center,             &StyleBoxTexture::is_draw_center_enabled);
+    ClassDB::add_property_group<StyleBoxTexture>("Texture");
+    ClassDB::add_property("texture",     &StyleBoxTexture::set_texture,     &StyleBoxTexture::get_texture);
+    ClassDB::add_property("modulate",    &StyleBoxTexture::set_modulate,    &StyleBoxTexture::get_modulate);
+    ClassDB::add_property("region_rect", &StyleBoxTexture::set_region_rect, &StyleBoxTexture::get_region_rect);
+    ClassDB::add_property("draw_center", &StyleBoxTexture::set_draw_center, &StyleBoxTexture::is_draw_center_enabled);
+
+    ClassDB::add_property_group<StyleBoxTexture>("Texture Margins");
+    ClassDB::add_property("texture_margin_left",   &StyleBoxTexture::set_texture_margin_left,   &StyleBoxTexture::get_texture_margin_left);
+    ClassDB::add_property("texture_margin_top",    &StyleBoxTexture::set_texture_margin_top,    &StyleBoxTexture::get_texture_margin_top);
+    ClassDB::add_property("texture_margin_right",  &StyleBoxTexture::set_texture_margin_right,  &StyleBoxTexture::get_texture_margin_right);
+    ClassDB::add_property("texture_margin_bottom", &StyleBoxTexture::set_texture_margin_bottom, &StyleBoxTexture::get_texture_margin_bottom);
+
+    ClassDB::add_property_group<StyleBoxTexture>("Axis Stretch");
+    ClassDB::add_property("axis_stretch_horizontal", &StyleBoxTexture::set_axis_stretch_horizontal, &StyleBoxTexture::get_axis_stretch_horizontal, PropertyHint::Enum, "AxisStretchMode");
+    ClassDB::add_property("axis_stretch_vertical",   &StyleBoxTexture::set_axis_stretch_vertical,   &StyleBoxTexture::get_axis_stretch_vertical,   PropertyHint::Enum, "AxisStretchMode");
 
     ClassDB::bind_enum_constant<StyleBoxTexture>("AxisStretchMode", "Stretch", AxisStretchMode::Stretch);
     ClassDB::bind_enum_constant<StyleBoxTexture>("AxisStretchMode", "Tile",    AxisStretchMode::Tile);

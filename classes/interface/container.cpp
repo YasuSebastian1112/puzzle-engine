@@ -32,8 +32,7 @@ void Container::_draw(RenderingGeometry* p_geometry) {
 /*ordenamiento y layout*/
 
 void Container::_notify_parent_container() {
-    Container* parent_container = Object::cast_to<Container>(get_parent());
-    if (parent_container) {
+    if (Container* parent_container = Object::cast_to<Container>(get_parent())) {
         parent_container->queue_sort();
     }
 }
@@ -56,6 +55,8 @@ void Container::sort_children() {
 void Container::fit_child_in_rect(Interface* p_child, const Rect2& p_rect) {
     if (!p_child) return;
 
+    // Bloquea la rotacion local del hijo para que herede unicamente la del contenedor
+    p_child->set_rotation_locked(true);
     p_child->set_anchors_preset(LayoutPreset::TopLeft);
 
     Vector2 min_sz = p_child->get_minimum_size();
@@ -75,7 +76,7 @@ std::vector<Interface*> Container::get_visible_children() const {
 
     for (size_t i = 0; i < count; ++i) {
         Interface* child_ui = Object::cast_to<Interface>(get_child(i));
-        if (child_ui && child_ui->is_visible()) {
+        if (child_ui && child_ui->is_visible() && !child_ui->is_top_level()) {
             result.push_back(child_ui);
         }
     }
@@ -108,4 +109,6 @@ void Container::_check_and_sort() {
 /*registro de clase*/
 
 void Container::_bind_methods() {
+    ClassDB::bind_method("queue_sort",    &Container::queue_sort,    "Layout");
+    ClassDB::bind_method("sort_children", &Container::sort_children, "Layout");
 }

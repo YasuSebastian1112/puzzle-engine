@@ -85,6 +85,10 @@ public:
     bool store_float(float p_val);
 
 private:
+    /*banderas empaquetadas (1 byte)*/
+    static constexpr uint8_t FLAG_ATOMIC_WRITE = 1u << 0;
+    static constexpr uint8_t FLAG_WRITE_FAILED = 1u << 1;
+
     /*estado interno*/
     std::fstream stream;
     String target_path;
@@ -92,8 +96,7 @@ private:
     String last_error;
     ModeFlags mode = ModeFlags::Read;
     SecurityMode security_mode = SecurityMode::Plain;
-    bool atomic_write = false;
-    bool write_failed = false;
+    uint8_t file_flags = 0;
 
     bool _open_internal(const String& p_path, ModeFlags p_mode, bool p_atomic_write);
 };

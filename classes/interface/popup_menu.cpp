@@ -26,7 +26,7 @@ void PopupMenu::_recalculate_size() {
     float total_h = 8.0f;
 
     for (const auto& item : items) {
-        if (item.is_separator) {
+        if (item.is_separator()) {
             total_h += separator_height;
             continue;
         }
@@ -54,15 +54,14 @@ void PopupMenu::add_check_item(const String& p_label, int64_t p_id, bool p_check
     PopupMenuItem item;
     item.text = p_label;
     item.id = (p_id < 0) ? static_cast<int64_t>(items.size()) : p_id;
-    item.checkable = true;
-    item.checked = p_checked;
+    item.flags = PopupMenuItem::FLAG_CHECKABLE | (p_checked ? PopupMenuItem::FLAG_CHECKED : 0u);
     items.push_back(std::move(item));
     _recalculate_size();
 }
 
 void PopupMenu::add_separator() {
     PopupMenuItem sep;
-    sep.is_separator = true;
+    sep.flags = PopupMenuItem::FLAG_SEPARATOR;
     items.push_back(std::move(sep));
     _recalculate_size();
 }
@@ -75,19 +74,23 @@ void PopupMenu::clear() {
 
 void PopupMenu::set_item_disabled(int p_idx, bool p_disabled) {
     if (p_idx < 0 || p_idx >= static_cast<int>(items.size())) return;
-    items[static_cast<size_t>(p_idx)].disabled = p_disabled;
+    uint8_t& f = items[static_cast<size_t>(p_idx)].flags;
+    if (p_disabled) f |= PopupMenuItem::FLAG_DISABLED;
+    else            f &= static_cast<uint8_t>(~PopupMenuItem::FLAG_DISABLED);
     queue_redraw();
 }
 
 void PopupMenu::set_item_checked(int p_idx, bool p_checked) {
     if (p_idx < 0 || p_idx >= static_cast<int>(items.size())) return;
-    items[static_cast<size_t>(p_idx)].checked = p_checked;
+    uint8_t& f = items[static_cast<size_t>(p_idx)].flags;
+    if (p_checked) f |= PopupMenuItem::FLAG_CHECKED;
+    else           f &= static_cast<uint8_t>(~PopupMenuItem::FLAG_CHECKED);
     queue_redraw();
 }
 
 bool PopupMenu::is_item_checked(int p_idx) const {
     if (p_idx < 0 || p_idx >= static_cast<int>(items.size())) return false;
-    return items[static_cast<size_t>(p_idx)].checked;
+    return items[static_cast<size_t>(p_idx)].is_checked();
 }
 
 void PopupMenu::popup(const Vector2& p_position) {
@@ -118,9 +121,10 @@ void PopupMenu::set_font(const Ref<FontResource>& p_font) {
 int PopupMenu::_get_item_at_y(float p_local_y) const {
     float cur_y = 4.0f;
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
-        float h = items[static_cast<size_t>(i)].is_separator ? separator_height : item_height;
+        bool is_sep = items[static_cast<size_t>(i)].is_separator();
+        float h = is_sep ? separator_height : item_height;
         if (p_local_y >= cur_y && p_local_y < cur_y + h) {
-            return items[static_cast<size_t>(i)].is_separator ? -1 : i;
+            return is_sep ? -1 : i;
         }
         cur_y += h;
     }
@@ -130,10 +134,10 @@ int PopupMenu::_get_item_at_y(float p_local_y) const {
 void PopupMenu::_activate_item(int p_idx) {
     if (p_idx < 0 || p_idx >= static_cast<int>(items.size())) return;
     PopupMenuItem& item = items[static_cast<size_t>(p_idx)];
-    if (item.is_separator || item.disabled) return;
+    if (item.is_separator() || item.is_disabled()) return;
 
-    if (item.checkable) {
-        item.checked = !item.checked;
+    if (item.is_checkable()) {
+        item.flags ^= PopupMenuItem::FLAG_CHECKED;
     }
 
     int64_t pressed_id = item.id;
@@ -189,7 +193,7 @@ void PopupMenu::_draw(RenderingGeometry* p_geometry) {
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
         const PopupMenuItem& item = items[static_cast<size_t>(i)];
 
-        if (item.is_separator) {
+        if (item.is_separator()) {
             float line_y = std::floor(cur_y + separator_height * 0.5f);
             p_geometry->draw_line(
                 Vector2(rect.position.x + 8.0f, line_y),
@@ -201,20 +205,19 @@ void PopupMenu::_draw(RenderingGeometry* p_geometry) {
         }
 
         Rect2 row_r(rect.position.x + 3.0f, cur_y, rect.size.x - 6.0f, item_height);
-        if (i == hovered_index && !item.disabled) {
+        if (i == hovered_index && !item.is_disabled()) {
             p_geometry->draw_rect(row_r, Color(0.20f, 0.45f, 0.78f, 1.0f) * mod, true);
         }
 
         if (active_font.is_valid()) {
-            Color text_col = item.disabled
+            Color text_col = item.is_disabled()
                 ? Color(0.55f, 0.58f, 0.65f, 0.55f)
                 : Color(0.94f, 0.95f, 0.98f, 1.0f);
 
             Vector2 text_sz = active_font->get_string_size(item.text);
             float text_y = std::floor(cur_y + (item_height - text_sz.y) * 0.5f);
 
-            // Indicador de casilla marcada en elementos checkable
-            if (item.checkable && item.checked) {
+            if (item.is_checkable() && item.is_checked()) {
                 active_font->draw_text(p_geometry, Vector2(std::floor(rect.position.x + 9.0f), text_y), "*", text_col * mod);
             }
 
@@ -236,10 +239,14 @@ void PopupMenu::_draw(RenderingGeometry* p_geometry) {
 }
 
 void PopupMenu::_bind_methods() {
+    ClassDB::add_property_group<PopupMenu>("Theme Overrides");
     ClassDB::add_property("font", &PopupMenu::set_font, &PopupMenu::get_font);
 
-    ClassDB::add_signal<PopupMenu>("id_pressed");
-    ClassDB::add_signal<PopupMenu>("popup_hide");
+    ClassDB::bind_method("clear",      &PopupMenu::clear,      "Items");
+    ClassDB::bind_method("hide_popup", &PopupMenu::hide_popup, "Popup");
+
+    ClassDB::add_signal<PopupMenu>("id_pressed", {}, "Input");
+    ClassDB::add_signal<PopupMenu>("popup_hide", {}, "Popup");
 }
 
 /*menubar*/
@@ -256,8 +263,10 @@ PopupMenu* MenuBar::add_menu(const String& p_title) {
 }
 
 void MenuBar::close_all_menus() {
-    for (PopupMenu* menu : _get_menus()) {
-        menu->hide_popup();
+    for (size_t i = 0; i < get_child_count(); ++i) {
+        if (PopupMenu* menu = Object::cast_to<PopupMenu>(get_child(i))) {
+            menu->hide_popup();
+        }
     }
     active_menu = -1;
 }
@@ -269,33 +278,6 @@ void MenuBar::set_font(const Ref<FontResource>& p_font) {
     }
 }
 
-std::vector<PopupMenu*> MenuBar::_get_menus() const {
-    std::vector<PopupMenu*> list;
-    for (size_t i = 0; i < get_child_count(); ++i) {
-        if (PopupMenu* m = Object::cast_to<PopupMenu>(get_child(i))) {
-            list.push_back(m);
-        }
-    }
-    return list;
-}
-
-std::vector<Rect2> MenuBar::_compute_menu_rects(const Rect2& p_rect, const std::vector<PopupMenu*>& p_menus) const {
-    std::vector<Rect2> rects;
-    rects.reserve(p_menus.size());
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(14);
-
-    float x = p_rect.position.x + 4.0f;
-    for (PopupMenu* m : p_menus) {
-        float w = 64.0f;
-        if (active_font.is_valid()) {
-            w = std::ceil(active_font->get_string_size(m->get_name()).x + 20.0f);
-        }
-        rects.emplace_back(x, p_rect.position.y, w, p_rect.size.y);
-        x += w + 2.0f;
-    }
-    return rects;
-}
-
 Vector2 MenuBar::get_minimum_size() const {
     Vector2 custom = get_custom_minimum_size();
     return Vector2(std::max(120.0f, custom.x), std::max(bar_height, custom.y));
@@ -305,39 +287,52 @@ void MenuBar::_process(float p_delta) {
     Interface::_process(p_delta);
     if (!is_visible_in_tree()) return;
 
-    auto menus = _get_menus();
-    if (menus.empty()) return;
-
-    // Sincroniza el indice activo si el PopupMenu se cerro internamente
-    if (active_menu >= 0 && (active_menu >= static_cast<int>(menus.size()) || !menus[static_cast<size_t>(active_menu)]->is_open())) {
-        active_menu = -1;
-    }
-
     Rect2 rect = get_global_rect();
-    auto rects = _compute_menu_rects(rect, menus);
     Vector2 mouse_pos = Input::get_mouse_position();
+    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(14);
+
+    // Sincroniza el estado activo y resuelve interaccion sin reservar vectores temporales
+    bool active_still_open = false;
+    int menu_idx = 0;
+    float x = rect.position.x + 4.0f;
     hovered_menu = -1;
 
-    for (size_t i = 0; i < rects.size(); ++i) {
-        if (rects[i].has_point(mouse_pos)) {
-            hovered_menu = static_cast<int>(i);
+    for (size_t i = 0; i < get_child_count(); ++i) {
+        PopupMenu* menu = Object::cast_to<PopupMenu>(get_child(i));
+        if (!menu) continue;
 
-            // Cambia de menu automaticamente al deslizar el puntero si ya hay uno abierto
+        if (menu_idx == active_menu && menu->is_open()) {
+            active_still_open = true;
+        }
+
+        float w = active_font.is_valid() ? std::ceil(active_font->get_string_size(menu->get_name()).x + 20.0f) : 64.0f;
+        Rect2 item_r(x, rect.position.y, w, rect.size.y);
+
+        if (item_r.has_point(mouse_pos)) {
+            hovered_menu = menu_idx;
             if (active_menu >= 0 && active_menu != hovered_menu) {
-                menus[static_cast<size_t>(active_menu)]->hide_popup();
+                close_all_menus();
                 active_menu = hovered_menu;
-                menus[i]->popup(Vector2(rects[i].position.x - rect.position.x, rect.size.y));
+                menu->popup(Vector2(item_r.position.x - rect.position.x, rect.size.y));
+                return;
             } else if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
                 if (active_menu == hovered_menu) {
                     close_all_menus();
                 } else {
                     close_all_menus();
                     active_menu = hovered_menu;
-                    menus[i]->popup(Vector2(rects[i].position.x - rect.position.x, rect.size.y));
+                    menu->popup(Vector2(item_r.position.x - rect.position.x, rect.size.y));
                 }
+                return;
             }
-            break;
         }
+
+        x += w + 2.0f;
+        menu_idx++;
+    }
+
+    if (active_menu >= 0 && !active_still_open) {
+        active_menu = -1;
     }
 }
 
@@ -355,31 +350,40 @@ void MenuBar::_draw(RenderingGeometry* p_geometry) {
         Color(0.20f, 0.23f, 0.29f, 1.0f) * mod, 1.0f
     );
 
-    auto menus = _get_menus();
-    auto rects = _compute_menu_rects(rect, menus);
+    int menu_idx = 0;
+    float x = rect.position.x + 4.0f;
 
-    for (size_t i = 0; i < rects.size(); ++i) {
-        bool is_active = (static_cast<int>(i) == active_menu);
-        bool is_hover  = (static_cast<int>(i) == hovered_menu);
+    for (size_t i = 0; i < get_child_count(); ++i) {
+        PopupMenu* menu = Object::cast_to<PopupMenu>(get_child(i));
+        if (!menu) continue;
 
-        if (is_active) {
-            p_geometry->draw_rect(rects[i], Color(0.20f, 0.45f, 0.78f, 1.0f) * mod, true);
-        } else if (is_hover) {
-            p_geometry->draw_rect(rects[i], Color(0.16f, 0.19f, 0.25f, 1.0f) * mod, true);
+        const String& title = menu->get_name();
+        Vector2 text_sz = active_font.is_valid() ? active_font->get_string_size(title) : Vector2::ZERO;
+        float w = active_font.is_valid() ? std::ceil(text_sz.x + 20.0f) : 64.0f;
+        Rect2 item_r(x, rect.position.y, w, rect.size.y);
+
+        if (menu_idx == active_menu) {
+            p_geometry->draw_rect(item_r, Color(0.20f, 0.45f, 0.78f, 1.0f) * mod, true);
+        } else if (menu_idx == hovered_menu) {
+            p_geometry->draw_rect(item_r, Color(0.16f, 0.19f, 0.25f, 1.0f) * mod, true);
         }
 
         if (active_font.is_valid()) {
-            const String& title = menus[i]->get_name();
-            Vector2 text_sz = active_font->get_string_size(title);
             Vector2 pos(
-                std::floor(rects[i].position.x + (rects[i].size.x - text_sz.x) * 0.5f),
-                std::floor(rects[i].position.y + (rects[i].size.y - text_sz.y) * 0.5f)
+                std::floor(item_r.position.x + (item_r.size.x - text_sz.x) * 0.5f),
+                std::floor(item_r.position.y + (item_r.size.y - text_sz.y) * 0.5f)
             );
             active_font->draw_text(p_geometry, pos, title, Color(0.92f, 0.94f, 0.98f, 1.0f) * mod);
         }
+
+        x += w + 2.0f;
+        menu_idx++;
     }
 }
 
 void MenuBar::_bind_methods() {
+    ClassDB::add_property_group<MenuBar>("Theme Overrides");
     ClassDB::add_property("font", &MenuBar::set_font, &MenuBar::get_font);
+
+    ClassDB::bind_method("close_all_menus", &MenuBar::close_all_menus, "Menus");
 }

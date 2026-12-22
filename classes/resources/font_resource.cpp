@@ -6,6 +6,7 @@
 // ========================================================================= //
 
 #include "classes/resources/font_resource.h"
+#include "core/class_db.h"
 #include "licenses_generated/default_font.h"
 #include <unordered_map>
 
@@ -21,21 +22,29 @@ namespace {
 bool FontResource::load_from_file(const String& p_filepath, uint32_t p_pixel_size) {
     set_path(p_filepath);
     m_font_size = p_pixel_size;
-    m_from_memory = false;
-    m_loaded = m_rendering_text.load_font(p_filepath, p_pixel_size);
-    return m_loaded;
+    m_flags &= static_cast<uint8_t>(~FLAG_FROM_MEMORY);
+
+    bool ok = m_rendering_text.load_font(p_filepath, p_pixel_size);
+    if (ok) m_flags |= FLAG_LOADED;
+    else    m_flags &= static_cast<uint8_t>(~FLAG_LOADED);
+    return ok;
 }
 
 bool FontResource::load_from_memory(const uint8_t* p_data, size_t p_size, uint32_t p_pixel_size) {
     m_font_size = p_pixel_size;
-    m_from_memory = true;
-    m_loaded = m_rendering_text.load_font_from_memory(p_data, p_size, p_pixel_size);
-    return m_loaded;
+    m_flags |= FLAG_FROM_MEMORY;
+
+    bool ok = m_rendering_text.load_font_from_memory(p_data, p_size, p_pixel_size);
+    if (ok) m_flags |= FLAG_LOADED;
+    else    m_flags &= static_cast<uint8_t>(~FLAG_LOADED);
+    return ok;
 }
 
 void FontResource::reload_from_file() {
-    if (!m_from_memory && !get_path().empty()) {
-        m_loaded = m_rendering_text.load_font(get_path(), m_font_size);
+    if (!(m_flags & FLAG_FROM_MEMORY) && !get_path().empty()) {
+        bool ok = m_rendering_text.load_font(get_path(), m_font_size);
+        if (ok) m_flags |= FLAG_LOADED;
+        else    m_flags &= static_cast<uint8_t>(~FLAG_LOADED);
     }
 }
 
@@ -78,7 +87,7 @@ void FontResource::clear_cache() {
 /*metricas y renderizado*/
 
 Vector2 FontResource::get_string_size(const String& p_text) const {
-    if (!m_loaded) return Vector2::ZERO;
+    if (!is_loaded()) return Vector2::ZERO;
     return m_rendering_text.get_string_size(p_text);
 }
 
@@ -88,10 +97,12 @@ void FontResource::draw_text(
     const String& p_text,
     const Color& p_color
 ) const {
-    if (!m_loaded) return;
+    if (!is_loaded()) return;
     m_rendering_text.draw_text(p_geometry, p_position, p_text, p_color);
 }
 
 /*registro de clase*/
 
-void FontResource::_bind_methods() {}
+void FontResource::_bind_methods() {
+    ClassDB::bind_method("reload_from_file", &FontResource::reload_from_file, "Font");
+}

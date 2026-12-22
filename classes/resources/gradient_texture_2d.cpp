@@ -142,12 +142,18 @@ void GradientTexture2D::update() {
 
 /*registro de clase*/
 
+/*registro de clase*/
+
 void GradientTexture2D::_bind_methods() {
-    ClassDB::add_property("width", &GradientTexture2D::set_width, &GradientTexture2D::get_width);
-    ClassDB::add_property("height", &GradientTexture2D::set_height, &GradientTexture2D::get_height);
-    ClassDB::add_property("fill", &GradientTexture2D::set_fill, &GradientTexture2D::get_fill);
+    ClassDB::add_property_group<GradientTexture2D>("GradientTexture2D");
+    ClassDB::add_property("width",     &GradientTexture2D::set_width,     &GradientTexture2D::get_width);
+    ClassDB::add_property("height",    &GradientTexture2D::set_height,    &GradientTexture2D::get_height);
+    ClassDB::add_property("fill",      &GradientTexture2D::set_fill,      &GradientTexture2D::get_fill, PropertyHint::Enum, "Fill");
     ClassDB::add_property("fill_from", &GradientTexture2D::set_fill_from, &GradientTexture2D::get_fill_from);
-    ClassDB::add_property("fill_to", &GradientTexture2D::set_fill_to, &GradientTexture2D::get_fill_to);
+    ClassDB::add_property("fill_to",   &GradientTexture2D::set_fill_to,   &GradientTexture2D::get_fill_to);
+
+    ClassDB::bind_method("update",       &GradientTexture2D::update,       "Texture");
+    ClassDB::bind_method("clear_points", &GradientTexture2D::clear_points, "Gradient");
 
     ClassDB::bind_enum_constant<GradientTexture2D>("Fill", "Linear", Fill::Linear);
     ClassDB::bind_enum_constant<GradientTexture2D>("Fill", "Radial", Fill::Radial);

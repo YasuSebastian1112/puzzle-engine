@@ -19,8 +19,8 @@ Object::Object() {
 Object::~Object() = default;
 
 void Object::queue_free() {
-    if (!queued_for_deletion) {
-        queued_for_deletion = true;
+    if (!(obj_flags & FLAG_QUEUED_FOR_DELETION)) {
+        obj_flags |= FLAG_QUEUED_FOR_DELETION;
         SceneTree::get().queue_delete(this);
     }
 }
@@ -159,4 +159,5 @@ void Object::remove_meta(const std::string& p_name) {
 /*registro de clase*/
 
 void Object::_bind_methods() {
+    ClassDB::bind_method("queue_free", &Object::queue_free, "Lifecycle");
 }

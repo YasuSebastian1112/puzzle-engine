@@ -19,6 +19,44 @@ bool ColorPickerButton::s_presets_initialized = false;
 
 static constexpr float PI_CP = 3.14159265358979323846f;
 
+/*texturas compartidas (1 sola copia en VRAM para todo el motor)*/
+
+const Ref<Texture2D>& ColorPickerButton::_get_shared_hue_tex() {
+    static Ref<Texture2D> s_hue;
+    if (!s_hue.is_valid()) {
+        std::vector<uint8_t> px(256 * 4);
+        for (int y = 0; y < 256; ++y) {
+            Color c = Color::from_hsv(static_cast<float>(y) / 255.0f, 1.0f, 1.0f, 1.0f);
+            px[y * 4 + 0] = static_cast<uint8_t>(c.r * 255.0f);
+            px[y * 4 + 1] = static_cast<uint8_t>(c.g * 255.0f);
+            px[y * 4 + 2] = static_cast<uint8_t>(c.b * 255.0f);
+            px[y * 4 + 3] = 255;
+        }
+        s_hue = new Texture2D();
+        s_hue->create_from_rgba8(1, 256, px.data(), true);
+    }
+    return s_hue;
+}
+
+const Ref<Texture2D>& ColorPickerButton::_get_shared_checker_tex() {
+    static Ref<Texture2D> s_checker;
+    if (!s_checker.is_valid()) {
+        constexpr int S = 16;
+        std::vector<uint8_t> px(S * S * 4);
+        for (int y = 0; y < S; ++y) {
+            for (int x = 0; x < S; ++x) {
+                bool light = (((x / 8) + (y / 8)) % 2) == 0;
+                uint8_t v = light ? 150 : 95;
+                size_t i = (static_cast<size_t>(y) * S + x) * 4;
+                px[i + 0] = v; px[i + 1] = v; px[i + 2] = v; px[i + 3] = 255;
+            }
+        }
+        s_checker = new Texture2D();
+        s_checker->create_from_rgba8(S, S, px.data(), false);
+    }
+    return s_checker;
+}
+
 /*presets y recientes compartidos*/
 
 const std::vector<Color>& ColorPickerButton::get_presets() {
@@ -64,39 +102,15 @@ ColorPickerButton::ColorPickerButton(const String& p_name) : Button(p_name) {
     _sync_hsv_from_color();
 }
 
-/*generacion de texturas suaves*/
+void ColorPickerButton::_set_flag(uint8_t p_bit, bool p_val) {
+    if (p_val) cp_flags |= p_bit;
+    else       cp_flags &= static_cast<uint8_t>(~p_bit);
+    queue_redraw();
+}
 
-void ColorPickerButton::_ensure_textures() {
-    // Barra vertical de matiz (1x256 con filtrado lineal para transicion totalmente suave)
-    if (!hue_tex.is_valid()) {
-        std::vector<uint8_t> px(256 * 4);
-        for (int y = 0; y < 256; ++y) {
-            Color c = Color::from_hsv(static_cast<float>(y) / 255.0f, 1.0f, 1.0f, 1.0f);
-            px[y * 4 + 0] = static_cast<uint8_t>(c.r * 255.0f);
-            px[y * 4 + 1] = static_cast<uint8_t>(c.g * 255.0f);
-            px[y * 4 + 2] = static_cast<uint8_t>(c.b * 255.0f);
-            px[y * 4 + 3] = 255;
-        }
-        hue_tex = new Texture2D();
-        hue_tex->create_from_rgba8(1, 256, px.data(), true);
-    }
+/*generacion bajo demanda de texturas del popup*/
 
-    // Patron de ajedrez para visualizar transparencias
-    if (!checker_tex.is_valid()) {
-        constexpr int S = 16;
-        std::vector<uint8_t> px(S * S * 4);
-        for (int y = 0; y < S; ++y) {
-            for (int x = 0; x < S; ++x) {
-                bool light = (((x / 8) + (y / 8)) % 2) == 0;
-                uint8_t v = light ? 150 : 95;
-                size_t i = (static_cast<size_t>(y) * S + x) * 4;
-                px[i + 0] = v; px[i + 1] = v; px[i + 2] = v; px[i + 3] = 255;
-            }
-        }
-        checker_tex = new Texture2D();
-        checker_tex->create_from_rgba8(S, S, px.data(), false);
-    }
-
+void ColorPickerButton::_ensure_popup_textures() {
     if (picker_shape == PickerShape::HSVRectangle && (!sv_tex.is_valid() || std::abs(cached_sv_hue - hue) > 0.001f)) {
         _rebuild_sv_texture();
     }
@@ -141,7 +155,6 @@ void ColorPickerButton::_rebuild_wheel_texture() {
             float h = angle / (2.0f * PI_CP);
             if (h < 0.0f) h += 1.0f;
 
-            // Suavizado de borde en el perimetro circular
             float edge_a = std::clamp((1.0f - r) * HALF, 0.0f, 1.0f);
             Color c = Color::from_hsv(h, r, val, edge_a);
             size_t i = (static_cast<size_t>(y) * S + x) * 4;
@@ -181,7 +194,7 @@ void ColorPickerButton::_notify_color_changed() {
 }
 
 void ColorPickerButton::_apply_hsv_to_color() {
-    Color next = Color::from_hsv(hue, sat, val, edit_alpha ? color.a : 1.0f);
+    Color next = Color::from_hsv(hue, sat, val, is_editing_alpha() ? color.a : 1.0f);
     if (next != color) {
         color = next;
         _notify_color_changed();
@@ -191,8 +204,8 @@ void ColorPickerButton::_apply_hsv_to_color() {
 String ColorPickerButton::_format_hex() const {
     uint32_t rgba = color.to_rgba32();
     char buf[16];
-    if (edit_alpha) std::snprintf(buf, sizeof(buf), "#%08X", rgba);
-    else            std::snprintf(buf, sizeof(buf), "#%06X", (rgba >> 8) & 0xFFFFFF);
+    if (is_editing_alpha()) std::snprintf(buf, sizeof(buf), "#%08X", rgba);
+    else                    std::snprintf(buf, sizeof(buf), "#%06X", (rgba >> 8) & 0xFFFFFF);
     return String(buf);
 }
 
@@ -200,7 +213,7 @@ String ColorPickerButton::_format_hex() const {
 
 void ColorPickerButton::set_pick_color(const Color& p_color) {
     Color next = p_color.clamped();
-    if (!edit_alpha) next.a = 1.0f;
+    if (!is_editing_alpha()) next.a = 1.0f;
 
     if (color != next) {
         color = next;
@@ -210,13 +223,12 @@ void ColorPickerButton::set_pick_color(const Color& p_color) {
 }
 
 void ColorPickerButton::set_edit_alpha(bool p_edit) {
-    if (edit_alpha != p_edit) {
-        edit_alpha = p_edit;
-        if (!edit_alpha && color.a != 1.0f) {
+    if (is_editing_alpha() != p_edit) {
+        _set_flag(FLAG_EDIT_ALPHA, p_edit);
+        if (!p_edit && color.a != 1.0f) {
             color.a = 1.0f;
             _notify_color_changed();
         }
-        queue_redraw();
     }
 }
 
@@ -238,14 +250,13 @@ void ColorPickerButton::set_color_mode(ColorMode p_mode) {
 
 Rect2 ColorPickerButton::_get_popup_rect(const Rect2& p_btn_rect) const {
     constexpr float POPUP_W = 248.0f;
-    float h = 10.0f + 160.0f + 8.0f + 22.0f + 6.0f; // Area principal + fila de modo/forma
-    if (sliders_visible) h += (edit_alpha ? 4.0f : 3.0f) * 22.0f + 6.0f;
-    if (hex_visible)     h += 24.0f;
-    if (presets_visible) h += 46.0f;
-    if (recents_visible) h += 36.0f;
+    float h = 10.0f + 160.0f + 8.0f + 22.0f + 6.0f;
+    if (are_sliders_visible()) h += (is_editing_alpha() ? 4.0f : 3.0f) * 22.0f + 6.0f;
+    if (is_hex_visible())      h += 24.0f;
+    if (are_presets_visible()) h += 46.0f;
+    if (are_recents_visible()) h += 36.0f;
     h += 8.0f;
 
-    // Alinea a la derecha del boton si abrir hacia la derecha se saldria del borde de pantalla
     float px = p_btn_rect.position.x;
     if (px + POPUP_W > 1100.0f && p_btn_rect.position.x + p_btn_rect.size.x > POPUP_W) {
         px = p_btn_rect.position.x + p_btn_rect.size.x - POPUP_W;
@@ -278,7 +289,7 @@ Rect2 ColorPickerButton::_get_channel_bar_rect(const Rect2& p_popup, int p_row) 
 }
 
 bool ColorPickerButton::has_overlay_point(const Vector2& p_point) const {
-    if (!popup_open) return false;
+    if (!is_popup_open()) return false;
     return _get_popup_rect(get_global_rect()).has_point(p_point);
 }
 
@@ -289,7 +300,7 @@ void ColorPickerButton::_process(float p_delta) {
     Button::_process(p_delta);
 
     if (is_disabled() || !is_visible_in_tree()) {
-        popup_open = false;
+        cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
         drag_target = DragTarget::None;
         return;
     }
@@ -297,20 +308,19 @@ void ColorPickerButton::_process(float p_delta) {
     Rect2 btn_rect = get_global_rect();
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    if (popup_open) {
+    if (is_popup_open()) {
         Rect2 popup_r = _get_popup_rect(btn_rect);
         Rect2 main_r  = _get_main_area_rect(popup_r);
         Rect2 side_r  = _get_side_bar_rect(popup_r);
 
         if (Input::is_key_just_pressed(Key::Escape)) {
             push_recent(color);
-            popup_open = false;
+            cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
             drag_target = DragTarget::None;
             return;
         }
 
         if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-            // 1. Pestanas de modo (RGB / HSV / Linear) y boton de forma (Cuadro / Rueda)
             for (int m = 0; m < 3; ++m) {
                 if (_get_mode_tab_rect(popup_r, m).has_point(mouse_pos)) {
                     set_color_mode(static_cast<ColorMode>(m));
@@ -322,25 +332,23 @@ void ColorPickerButton::_process(float p_delta) {
                 return;
             }
 
-            // 2. Area principal y barra lateral
             if (main_r.has_point(mouse_pos)) {
                 drag_target = DragTarget::MainArea;
             } else if (side_r.has_point(mouse_pos)) {
                 drag_target = DragTarget::SideBar;
-            } else if (sliders_visible) {
+            } else if (are_sliders_visible()) {
                 if (_get_channel_bar_rect(popup_r, 0).has_point(mouse_pos)) drag_target = DragTarget::Channel0;
                 else if (_get_channel_bar_rect(popup_r, 1).has_point(mouse_pos)) drag_target = DragTarget::Channel1;
                 else if (_get_channel_bar_rect(popup_r, 2).has_point(mouse_pos)) drag_target = DragTarget::Channel2;
-                else if (edit_alpha && _get_channel_bar_rect(popup_r, 3).has_point(mouse_pos)) drag_target = DragTarget::Alpha;
+                else if (is_editing_alpha() && _get_channel_bar_rect(popup_r, 3).has_point(mouse_pos)) drag_target = DragTarget::Alpha;
             }
 
-            // 3. Presets / Favoritos y Recientes
             if (drag_target == DragTarget::None) {
                 float cur_y = popup_r.position.y + 206.0f;
-                if (sliders_visible) cur_y += (edit_alpha ? 4.0f : 3.0f) * 22.0f + 6.0f;
-                if (hex_visible)     cur_y += 24.0f;
+                if (are_sliders_visible()) cur_y += (is_editing_alpha() ? 4.0f : 3.0f) * 22.0f + 6.0f;
+                if (is_hex_visible())      cur_y += 24.0f;
 
-                if (presets_visible) {
+                if (are_presets_visible()) {
                     Rect2 add_r(popup_r.position.x + popup_r.size.x - 30.0f, cur_y, 20.0f, 16.0f);
                     if (add_r.has_point(mouse_pos)) {
                         add_preset(color);
@@ -359,7 +367,7 @@ void ColorPickerButton::_process(float p_delta) {
                     cur_y += 46.0f;
                 }
 
-                if (recents_visible) {
+                if (are_recents_visible()) {
                     const auto& recents = get_recents();
                     for (size_t i = 0; i < recents.size(); ++i) {
                         float sx = popup_r.position.x + 10.0f + static_cast<float>(i) * 28.0f;
@@ -372,15 +380,13 @@ void ColorPickerButton::_process(float p_delta) {
                 }
             }
 
-            // Cierra al hacer clic fuera del popup y del boton
             if (drag_target == DragTarget::None && !popup_r.has_point(mouse_pos) && !btn_rect.has_point(mouse_pos)) {
                 push_recent(color);
-                popup_open = false;
+                cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
                 return;
             }
         }
 
-        // Actualizacion continua durante el arrastre
         if (drag_target != DragTarget::None) {
             if (Input::is_mouse_button_pressed(MouseButton::Left)) {
                 if (drag_target == DragTarget::MainArea) {
@@ -432,31 +438,40 @@ void ColorPickerButton::_process(float p_delta) {
         return;
     }
 
-    // Abre el selector al completar el clic sobre el boton
     bool clicked = was_pressed && is_mouse_hovered() && Input::is_mouse_button_just_released(MouseButton::Left);
     if (clicked) {
-        popup_open = true;
+        cp_flags |= FLAG_POPUP_OPEN;
         _sync_hsv_from_color();
     }
 }
 
 /*renderizado del boton y del overlay flotante*/
 
-void ColorPickerButton::_draw_tex(RenderingGeometry* p_geom, const Ref<Texture2D>& p_tex, const Rect2& p_r, const Color& p_tint) {
+void ColorPickerButton::_draw_tex(RenderingGeometry* p_geom, const Ref<Texture2D>& p_tex, const Rect2& p_r, const Color& p_tint, bool p_rotate_uv_90) {
     if (!p_geom || !p_tex.is_valid() || !p_tex->is_valid()) return;
+
+    Vector2 uv0(0.0f, 0.0f), uv1(1.0f, 0.0f), uv2(1.0f, 1.0f), uv3(0.0f, 1.0f);
+    if (p_rotate_uv_90) {
+        // Permite reutilizar la textura vertical hue_tex en barras horizontales en 1 solo quad
+        uv0 = Vector2(0.0f, 0.0f);
+        uv1 = Vector2(0.0f, 1.0f);
+        uv2 = Vector2(1.0f, 1.0f);
+        uv3 = Vector2(1.0f, 0.0f);
+    }
+
     p_geom->push_quad(
         Vector2(p_r.position.x, p_r.position.y),
         Vector2(p_r.position.x + p_r.size.x, p_r.position.y),
         Vector2(p_r.position.x + p_r.size.x, p_r.position.y + p_r.size.y),
         Vector2(p_r.position.x, p_r.position.y + p_r.size.y),
-        Vector2(0.0f, 0.0f), Vector2(1.0f, 0.0f), Vector2(1.0f, 1.0f), Vector2(0.0f, 1.0f),
+        uv0, uv1, uv2, uv3,
         p_tint,
         p_tex->get_rid()
     );
 }
 
 void ColorPickerButton::_draw_h_gradient(RenderingGeometry* p_geom, const Rect2& p_r, const Color& p_left, const Color& p_right, const Color& p_mod) {
-    constexpr int STEPS = 32;
+    constexpr int STEPS = 24;
     float sw = p_r.size.x / static_cast<float>(STEPS);
     for (int i = 0; i < STEPS; ++i) {
         float t = static_cast<float>(i) / static_cast<float>(STEPS - 1);
@@ -467,15 +482,14 @@ void ColorPickerButton::_draw_h_gradient(RenderingGeometry* p_geom, const Rect2&
 
 void ColorPickerButton::_draw(RenderingGeometry* p_geometry) {
     if (!p_geometry) return;
-    _ensure_textures();
 
     Rect2 rect = get_global_rect();
-    Color mod = get_global_modulate();
+    Color mod  = get_global_modulate();
 
     p_geometry->draw_rect(rect, Color(0.14f, 0.16f, 0.20f, 1.0f) * mod, true);
     Rect2 swatch(rect.position.x + 3.0f, rect.position.y + 3.0f,
                  std::max(0.0f, rect.size.x - 6.0f), std::max(0.0f, rect.size.y - 6.0f));
-    _draw_tex(p_geometry, checker_tex, swatch, Color::white() * mod);
+    _draw_tex(p_geometry, _get_shared_checker_tex(), swatch, Color::white() * mod);
     p_geometry->draw_rect(swatch, color * mod, true);
 
     Color border_col = has_focus() ? Color(0.24f, 0.62f, 0.96f, 1.0f) : Color(0.36f, 0.40f, 0.48f, 1.0f);
@@ -483,8 +497,8 @@ void ColorPickerButton::_draw(RenderingGeometry* p_geometry) {
 }
 
 void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
-    if (!p_geometry || !popup_open) return;
-    _ensure_textures();
+    if (!p_geometry || !is_popup_open()) return;
+    _ensure_popup_textures();
 
     Rect2 rect    = get_global_rect();
     Color mod     = get_global_modulate();
@@ -494,7 +508,6 @@ void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
 
     Ref<FontResource> fnt = get_font().is_valid() ? get_font() : FontResource::get_default_font(12);
 
-    // Panel flotante encima de todos los demas controles
     p_geometry->draw_rect(popup_r, Color(0.11f, 0.12f, 0.16f, 0.98f) * mod, true);
     p_geometry->draw_rect(popup_r, Color(0.32f, 0.50f, 0.80f, 1.0f) * mod, false, 1.0f);
 
@@ -507,7 +520,7 @@ void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
         p_geometry->draw_circle(cur, 5.5f, Color::black() * mod, false, 16);
         p_geometry->draw_circle(cur, 4.5f, Color::white() * mod, false, 16);
 
-        _draw_tex(p_geometry, hue_tex, side_r, Color::white() * mod);
+        _draw_tex(p_geometry, _get_shared_hue_tex(), side_r, Color::white() * mod);
         float hy = side_r.position.y + hue * side_r.size.y;
         p_geometry->draw_line(Vector2(side_r.position.x - 2.0f, hy), Vector2(side_r.position.x + side_r.size.x + 2.0f, hy), Color::white() * mod, 2.0f);
     } else {
@@ -521,7 +534,6 @@ void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
         p_geometry->draw_circle(cur, 5.5f, Color::black() * mod, false, 16);
         p_geometry->draw_circle(cur, 4.5f, Color::white() * mod, false, 16);
 
-        // Barra lateral de brillo (Value) cuando esta en modo Rueda
         Color top_c = Color::from_hsv(hue, sat, 1.0f, 1.0f);
         constexpr int V_STEPS = 24;
         float sh = side_r.size.y / static_cast<float>(V_STEPS);
@@ -561,8 +573,8 @@ void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
 
     // 3. Sliders de canales con gradientes suaves
     float cur_y = popup_r.position.y + 206.0f;
-    if (sliders_visible) {
-        int rows = edit_alpha ? 4 : 3;
+    if (are_sliders_visible()) {
+        int rows = is_editing_alpha() ? 4 : 3;
         const char* labels_rgb[4] = { "R", "G", "B", "A" };
         const char* labels_hsv[4] = { "H", "S", "V", "A" };
         const char** lbls = (color_mode == ColorMode::HSV) ? labels_hsv : labels_rgb;
@@ -574,13 +586,14 @@ void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
 
             if (r == 3) {
                 t = color.a;
-                _draw_tex(p_geometry, checker_tex, bar, Color::white() * mod);
+                _draw_tex(p_geometry, _get_shared_checker_tex(), bar, Color::white() * mod);
                 _draw_h_gradient(p_geometry, bar, Color(color.r, color.g, color.b, 0.0f), Color(color.r, color.g, color.b, 1.0f), mod);
                 val_txt = (color_mode == ColorMode::Linear) ? std::to_string(color.a).substr(0, 4) : std::to_string(static_cast<int>(std::round(color.a * 255.0f)));
             } else if (color_mode == ColorMode::HSV) {
                 if (r == 0) {
                     t = hue;
-                    _draw_h_gradient(p_geometry, bar, Color::red(), Color::from_hsv(0.5f, 1.0f, 1.0f), mod);
+                    // Reutiliza hue_tex rotada 90 grados para el arcoiris completo de 360 grados en 1 quad
+                    _draw_tex(p_geometry, _get_shared_hue_tex(), bar, Color::white() * mod, true);
                     val_txt = std::to_string(static_cast<int>(std::round(hue * 360.0f)));
                 } else if (r == 1) {
                     t = sat;
@@ -614,13 +627,13 @@ void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
     }
 
     // 4. Codigo Hexadecimal
-    if (hex_visible && fnt.is_valid()) {
+    if (is_hex_visible() && fnt.is_valid()) {
         fnt->draw_text(p_geometry, Vector2(popup_r.position.x + 10.0f, cur_y + 2.0f), "Hex: " + _format_hex(), Color(0.88f, 0.92f, 0.98f, 1.0f) * mod);
         cur_y += 24.0f;
     }
 
     // 5. Presets / Favoritos
-    if (presets_visible) {
+    if (are_presets_visible()) {
         if (fnt.is_valid()) {
             fnt->draw_text(p_geometry, Vector2(popup_r.position.x + 10.0f, cur_y), "Presets", Color(0.68f, 0.72f, 0.80f, 1.0f) * mod);
         }
@@ -638,7 +651,7 @@ void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
     }
 
     // 6. Colores recientes
-    if (recents_visible) {
+    if (are_recents_visible()) {
         if (fnt.is_valid()) {
             fnt->draw_text(p_geometry, Vector2(popup_r.position.x + 10.0f, cur_y), "Recientes", Color(0.68f, 0.72f, 0.80f, 1.0f) * mod);
         }
@@ -654,10 +667,13 @@ void ColorPickerButton::_draw_overlay(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void ColorPickerButton::_bind_methods() {
-    ClassDB::add_property("color",           &ColorPickerButton::set_pick_color,      &ColorPickerButton::get_pick_color);
-    ClassDB::add_property("edit_alpha",      &ColorPickerButton::set_edit_alpha,      &ColorPickerButton::is_editing_alpha);
-    ClassDB::add_property("picker_shape",    &ColorPickerButton::set_picker_shape,    &ColorPickerButton::get_picker_shape, PropertyHint::Enum, "PickerShape");
-    ClassDB::add_property("color_mode",      &ColorPickerButton::set_color_mode,      &ColorPickerButton::get_color_mode,   PropertyHint::Enum, "ColorMode");
+    ClassDB::add_property_group<ColorPickerButton>("ColorPicker");
+    ClassDB::add_property("color",        &ColorPickerButton::set_pick_color,   &ColorPickerButton::get_pick_color);
+    ClassDB::add_property("edit_alpha",   &ColorPickerButton::set_edit_alpha,   &ColorPickerButton::is_editing_alpha);
+    ClassDB::add_property("picker_shape", &ColorPickerButton::set_picker_shape, &ColorPickerButton::get_picker_shape, PropertyHint::Enum, "PickerShape");
+    ClassDB::add_property("color_mode",   &ColorPickerButton::set_color_mode,   &ColorPickerButton::get_color_mode,   PropertyHint::Enum, "ColorMode");
+
+    ClassDB::add_property_group<ColorPickerButton>("Popup Options");
     ClassDB::add_property("sliders_visible", &ColorPickerButton::set_sliders_visible, &ColorPickerButton::are_sliders_visible);
     ClassDB::add_property("hex_visible",     &ColorPickerButton::set_hex_visible,     &ColorPickerButton::is_hex_visible);
     ClassDB::add_property("presets_visible", &ColorPickerButton::set_presets_visible, &ColorPickerButton::are_presets_visible);
@@ -669,5 +685,5 @@ void ColorPickerButton::_bind_methods() {
     ClassDB::bind_enum_constant<ColorPickerButton>("ColorMode",   "HSV",          ColorMode::HSV);
     ClassDB::bind_enum_constant<ColorPickerButton>("ColorMode",   "Linear",       ColorMode::Linear);
 
-    ClassDB::add_signal<ColorPickerButton>("color_changed");
+    ClassDB::add_signal<ColorPickerButton>("color_changed", {}, "Input");
 }

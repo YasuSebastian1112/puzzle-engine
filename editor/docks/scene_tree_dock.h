@@ -37,6 +37,7 @@ public:
     void open_create_node_dialog();
     void add_node_of_class(const String& p_class_name);
     void delete_selected_node();
+    void delete_node(Node* p_node);
 
     void select_node(Node* p_node);
     void refresh_tree(bool p_mark_dirty = false);
@@ -51,6 +52,11 @@ public:
     void set_on_scene_modified(std::function<void()> p_cb)     { on_scene_modified_cb = std::move(p_cb); }
 
 private:
+    /*identificadores de botones rapidos por fila*/
+    static constexpr int BTN_TOGGLE_VISIBLE = 1;
+    static constexpr int BTN_TOGGLE_LOCK    = 2;
+    static constexpr int BTN_DELETE_NODE    = 3;
+
     /*nodos de interfaz*/
     HBoxContainer* toolbar_hbox = nullptr;
     Button* btn_add = nullptr;
@@ -79,6 +85,7 @@ private:
     void _update_toolbar_state();
     void _rebuild_tree();
     void _populate_tree_recursive(Node* p_node, TreeItem* p_parent_item, const String& p_filter);
+    void _on_tree_button_clicked(TreeItem* p_item, int p_btn_id);
     void _close_dialog();
 
     static String _make_unique_child_name(Node* p_parent, const String& p_base_name);

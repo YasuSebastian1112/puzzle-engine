@@ -44,8 +44,8 @@ Vector2 MarginContainer::get_minimum_size() const {
     const size_t count = get_child_count();
 
     for (size_t i = 0; i < count; ++i) {
-        Interface* child = Object::cast_to<Interface>(get_child(i));
-        if (!child || !child->is_visible()) continue;
+        const Interface* child = Object::cast_to<Interface>(get_child(i));
+        if (!child || !child->is_visible() || child->is_top_level()) continue;
 
         Vector2 min_sz = child->get_minimum_size();
         max_sz.x = std::max(max_sz.x, min_sz.x);
@@ -68,7 +68,7 @@ void MarginContainer::_sort_children() {
     const size_t count = get_child_count();
     for (size_t i = 0; i < count; ++i) {
         Interface* child = Object::cast_to<Interface>(get_child(i));
-        if (child && child->is_visible()) {
+        if (child && child->is_visible() && !child->is_top_level()) {
             fit_child_in_rect(child, inner_rect);
         }
     }
@@ -77,6 +77,7 @@ void MarginContainer::_sort_children() {
 /*registro de clase*/
 
 void MarginContainer::_bind_methods() {
+    ClassDB::add_property_group<MarginContainer>("Margins");
     ClassDB::add_property("margin_left",   &MarginContainer::set_margin_left,   &MarginContainer::get_margin_left);
     ClassDB::add_property("margin_top",    &MarginContainer::set_margin_top,    &MarginContainer::get_margin_top);
     ClassDB::add_property("margin_right",  &MarginContainer::set_margin_right,  &MarginContainer::get_margin_right);

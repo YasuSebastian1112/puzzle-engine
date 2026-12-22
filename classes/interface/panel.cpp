@@ -64,5 +64,6 @@ void Panel::_draw(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void Panel::_bind_methods() {
+    ClassDB::add_property_group<Panel>("Theme Overrides");
     ClassDB::add_property("panel_style", &Panel::set_panel_style, &Panel::get_panel_style);
 }

@@ -8,6 +8,7 @@
 #pragma once
 
 #include "classes/interface/container.h"
+#include <cstdint>
 
 class SplitContainer : public Container {
     CLASS_TYPE(SplitContainer, Container);
@@ -16,7 +17,7 @@ public:
     /*tipos y enums*/
 
     // Visibilidad e interaccion del divisor central
-    enum class DraggerVisibility {
+    enum class DraggerVisibility : uint8_t {
         Visible,
         Hidden,
         HiddenCollapsed
@@ -36,10 +37,10 @@ public:
     float get_clamped_split_offset() const;
 
     void set_vertical(bool p_vertical);
-    bool is_vertical() const { return vertical; }
+    bool is_vertical() const { return (split_flags & FLAG_VERTICAL) != 0; }
 
     void set_collapsed(bool p_collapsed);
-    bool is_collapsed() const { return collapsed; }
+    bool is_collapsed() const { return (split_flags & FLAG_COLLAPSED) != 0; }
 
     void set_dragger_visibility(DraggerVisibility p_vis);
     DraggerVisibility get_dragger_visibility() const { return dragger_visibility; }
@@ -51,17 +52,20 @@ protected:
     virtual void _sort_children() override;
 
 private:
+    /*banderas empaquetadas (1 byte)*/
+    static constexpr uint8_t FLAG_VERTICAL  = 1u << 0;
+    static constexpr uint8_t FLAG_COLLAPSED = 1u << 1;
+    static constexpr uint8_t FLAG_DRAGGING  = 1u << 2;
+    static constexpr uint8_t FLAG_HOVERING  = 1u << 3;
+
     /*estado interno*/
-    DraggerVisibility dragger_visibility = DraggerVisibility::Visible;
     float split_offset = 240.0f;
     float dragger_thickness = 10.0f;
     float drag_start_coord = 0.0f;
     float drag_start_offset = 0.0f;
 
-    bool vertical = false;
-    bool collapsed = false;
-    bool dragging = false;
-    bool hovering_dragger = false;
+    DraggerVisibility dragger_visibility = DraggerVisibility::Visible;
+    uint8_t split_flags = 0;
 
     void _get_split_children(Interface*& r_first, Interface*& r_second) const;
     Rect2 _get_dragger_rect(const Rect2& p_rect) const;

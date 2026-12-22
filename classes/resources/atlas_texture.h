@@ -43,9 +43,11 @@ public:
         float h = static_cast<float>(atlas->get_height());
         if (w <= 0.0f || h <= 0.0f) return Rect2(0.0f, 0.0f, 1.0f, 1.0f);
 
+        float inv_w = 1.0f / w;
+        float inv_h = 1.0f / h;
         float rw = (region.size.x > 0.0f) ? region.size.x : w;
         float rh = (region.size.y > 0.0f) ? region.size.y : h;
-        Rect2 local_uv(region.position.x / w, region.position.y / h, rw / w, rh / h);
+        Rect2 local_uv(region.position.x * inv_w, region.position.y * inv_h, rw * inv_w, rh * inv_h);
 
         // Compone coordenadas UV de forma recursiva si el atlas padre tambien es un AtlasTexture
         if (const AtlasTexture* parent_atlas = Object::cast_to<AtlasTexture>(atlas.ptr())) {
@@ -82,7 +84,8 @@ public:
 };
 
 inline void AtlasTexture::_bind_methods() {
-    ClassDB::add_property("atlas", &AtlasTexture::set_atlas, &AtlasTexture::get_atlas);
+    ClassDB::add_property_group<AtlasTexture>("AtlasTexture");
+    ClassDB::add_property("atlas",  &AtlasTexture::set_atlas,  &AtlasTexture::get_atlas);
     ClassDB::add_property("region", &AtlasTexture::set_region, &AtlasTexture::get_region);
     ClassDB::add_property("margin", &AtlasTexture::set_margin, &AtlasTexture::get_margin);
 }

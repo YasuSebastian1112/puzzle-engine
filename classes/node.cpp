@@ -180,15 +180,20 @@ void Node::propagate_process(float p_delta) {
 
 /*registro de clase*/
 
+/*registro de clase*/
+
 void Node::_bind_methods() {
+    ClassDB::add_property_group<Node>("Node");
     ClassDB::add_property("name",              &Node::set_name,              &Node::get_name);
+
+    ClassDB::add_property_group<Node>("Editor");
     ClassDB::add_property("editor_locked",     &Node::set_editor_locked,     &Node::is_editor_locked);
     ClassDB::add_property("editor_selectable", &Node::set_editor_selectable, &Node::is_editor_selectable);
 
-    ClassDB::add_signal<Node>("ready");
-    ClassDB::add_signal<Node>("tree_entered");
-    ClassDB::add_signal<Node>("tree_exiting");
-    ClassDB::add_signal<Node>("child_entered_tree");
-    ClassDB::add_signal<Node>("child_exiting_tree");
-    ClassDB::add_signal<Node>("renamed");
+    ClassDB::add_signal<Node>("ready",              {}, "Lifecycle");
+    ClassDB::add_signal<Node>("tree_entered",       {}, "Lifecycle");
+    ClassDB::add_signal<Node>("tree_exiting",       {}, "Lifecycle");
+    ClassDB::add_signal<Node>("child_entered_tree", {}, "Hierarchy");
+    ClassDB::add_signal<Node>("child_exiting_tree", {}, "Hierarchy");
+    ClassDB::add_signal<Node>("renamed",            {}, "Hierarchy");
 }

@@ -92,7 +92,7 @@ public:
 
     ObjectID get_instance_id() const { return instance_id; }
     void queue_free();
-    bool is_queued_for_deletion() const { return queued_for_deletion; }
+    bool is_queued_for_deletion() const { return (obj_flags & FLAG_QUEUED_FOR_DELETION) != 0; }
     virtual void notification(int p_notification) { (void)p_notification; }
 
     /*propiedades dinamicas*/
@@ -115,14 +115,17 @@ public:
     void remove_meta(const std::string& p_name);
 
 private:
-    /*estado interno*/
+    /*banderas empaquetadas (1 byte)*/
+    static constexpr uint8_t FLAG_QUEUED_FOR_DELETION = 1u << 0;
+
+    /*estado interno (mapas alojados bajo demanda para ahorrar RAM en objetos simples)*/
     using SignalMap = std::unordered_map<std::string, std::vector<SignalConnection>>;
     using MetaMap   = std::unordered_map<std::string, Variant>;
 
     ObjectID instance_id;
     std::unique_ptr<SignalMap> signal_map;
     std::unique_ptr<MetaMap> metadata;
-    bool queued_for_deletion = false;
+    uint8_t obj_flags = 0;
 
     static inline std::atomic<ObjectID> next_instance_id{1};
 };

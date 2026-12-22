@@ -8,6 +8,7 @@
 #pragma once
 
 #include "classes/interface/container.h"
+#include <cstdint>
 
 class ScrollContainer : public Container {
     CLASS_TYPE(ScrollContainer, Container);
@@ -16,7 +17,7 @@ public:
     /*tipos y enums*/
 
     // Politica de desplazamiento y visibilidad de barra por eje
-    enum class ScrollMode {
+    enum class ScrollMode : uint8_t {
         Disabled,
         Auto,
         ShowAlways,
@@ -58,8 +59,7 @@ protected:
 
 private:
     /*estado interno*/
-    ScrollMode horizontal_scroll_mode = ScrollMode::Auto;
-    ScrollMode vertical_scroll_mode   = ScrollMode::Auto;
+    Vector2 content_size = Vector2::ZERO;
 
     float scroll_horizontal = 0.0f;
     float scroll_vertical   = 0.0f;
@@ -68,7 +68,8 @@ private:
     float scroll_speed      = 32.0f;
     float scrollbar_width   = 8.0f;
 
-    Vector2 content_size = Vector2::ZERO;
+    ScrollMode horizontal_scroll_mode = ScrollMode::Auto;
+    ScrollMode vertical_scroll_mode   = ScrollMode::Auto;
 
     bool _has_scroll_consumer_under_mouse(const Node* p_node, const Vector2& p_mouse_pos) const;
     void _draw_scrollbars(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_mod) const;

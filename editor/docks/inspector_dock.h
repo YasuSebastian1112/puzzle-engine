@@ -52,7 +52,7 @@ private:
     bool syncing_ui = false;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
 
-    // Secciones de clase colapsadas por el usuario durante la sesion
+    // Claves de clases, grupos ("Clase::Grupo") y subgrupos colapsados
     std::unordered_set<String> collapsed_sections;
 
     std::function<void(Node*, const String&)> on_property_changed_cb;
@@ -62,13 +62,15 @@ private:
     void _rebuild_inspector();
     void _update_responsive_layout();
 
-    void _add_section_header(const String& p_class_name, float p_row_w);
-    void _add_property_row(const PropertyInfo& p_prop, float p_row_w);
+    void _add_class_header(const String& p_class_name, float p_row_w);
+    void _add_group_header(const String& p_key, const String& p_label, float p_row_w, bool p_is_subgroup);
+    void _add_property_row(const PropertyInfo& p_prop, float p_row_w, float p_indent);
     Interface* _create_editor_widget(const PropertyInfo& p_prop, float p_editor_w);
 
     void _apply_property(const String& p_prop_name, const std::vector<String>& p_args);
 
     static String _prettify_name(const String& p_snake);
     static double _parse_double(const std::vector<String>& p_args, size_t p_idx, double p_default = 0.0);
-    static void _style_section_button(Button* p_btn);
+    static void _style_class_button(Button* p_btn);
+    static void _style_group_button(Button* p_btn, bool p_is_subgroup);
 };

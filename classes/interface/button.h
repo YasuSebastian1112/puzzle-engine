@@ -89,6 +89,11 @@ public:
     DrawMode get_draw_mode() const { return current_draw_mode; }
     void set_on_pressed(std::function<void()> p_callback) { on_pressed_callback = std::move(p_callback); }
 
+protected:
+    // Disponible para clases derivadas (ej. CheckBox) para evitar medir el texto en cada frame
+    Vector2 _get_cached_text_size() const;
+    void _ensure_default_font() const;
+
 private:
     /*banderas empaquetadas (1 byte en total)*/
     static constexpr uint8_t FLAG_DISABLED        = 1u << 0;
@@ -118,8 +123,6 @@ private:
     IconLayout icon_layout = IconLayout::Left;
     mutable uint8_t btn_flags = FLAG_TEXT_SIZE_DIRTY;
 
-    void _ensure_default_font() const;
     void _ensure_default_styles() const;
-    Vector2 _get_cached_text_size() const;
-    void _draw_rotated_quad(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint, float p_rot) const;
+    static void _draw_textured_quad(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint);
 };

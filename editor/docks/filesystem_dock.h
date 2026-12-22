@@ -51,7 +51,7 @@ private:
         bool is_dir = false;
     };
 
-    // Vincula cada boton visible con su ruta virtual para actualizar seleccion sin reconstruir la lista
+    // Vincula cada boton visible con su ruta virtual para seleccion y drag & drop
     struct VisibleRow {
         Button* button = nullptr;
         String res_path;
@@ -79,12 +79,18 @@ private:
     float double_click_timer = 0.0f;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
 
+    // Estado de arrastre de archivos hacia ResourcePicker
+    String pending_drag_path;
+    Vector2 drag_start_pos = Vector2::ZERO;
+    bool tracking_drag = false;
+
     std::function<void(const String&)> on_file_selected_cb;
     std::function<void(const String&)> on_file_activated_cb;
 
     /*metodos internos*/
     void _build_ui();
     void _update_responsive_layout();
+    void _update_file_drag();
     void _scan_current_dir();
     void _rebuild_list();
     void _update_selection_visuals();

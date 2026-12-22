@@ -45,7 +45,7 @@ public:
 
 /*puntero intrusivo ref*/
 
-// Smart pointer intrusivo con conteo de referencias atomico
+// Smart pointer intrusivo con conteo de referencias atomico (tamano = 1 puntero)
 template <typename T>
 class Ref {
 private:
@@ -113,17 +113,20 @@ public:
         return *this;
     }
 
-    /*acceso*/
+    /*acceso y control*/
     T* operator->() const { return reference_ptr; }
-    T& operator*() const { return *reference_ptr; }
-    T* ptr() const { return reference_ptr; }
-    bool is_valid() const { return reference_ptr != nullptr; }
-    bool is_null() const { return reference_ptr == nullptr; }
+    T& operator*() const  { return *reference_ptr; }
+    T* ptr() const        { return reference_ptr; }
+    void reset()          { unref(); }
+
+    bool is_valid() const         { return reference_ptr != nullptr; }
+    bool is_null() const          { return reference_ptr == nullptr; }
+    explicit operator bool() const { return reference_ptr != nullptr; }
 
     bool operator==(const Ref& p_other) const { return reference_ptr == p_other.reference_ptr; }
     bool operator!=(const Ref& p_other) const { return reference_ptr != p_other.reference_ptr; }
-    bool operator==(const T* p_ptr) const { return reference_ptr == p_ptr; }
-    bool operator!=(const T* p_ptr) const { return reference_ptr != p_ptr; }
+    bool operator==(const T* p_ptr) const     { return reference_ptr == p_ptr; }
+    bool operator!=(const T* p_ptr) const     { return reference_ptr != p_ptr; }
 };
 
 inline void RefCounted::_bind_methods() {}

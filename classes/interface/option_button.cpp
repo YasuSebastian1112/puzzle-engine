@@ -100,7 +100,7 @@ void OptionButton::_process(float p_delta) {
     bool was_pressed = (get_draw_mode() == DrawMode::Pressed);
     Button::_process(p_delta);
 
-    if (is_disabled() || !is_visible_in_tree()) {
+    if (is_disabled() || !is_visible_in_tree() || items.empty()) {
         popup_open = false;
         return;
     }
@@ -111,7 +111,6 @@ void OptionButton::_process(float p_delta) {
     if (popup_open) {
         Rect2 popup_r = _get_popup_rect(btn_rect);
 
-        // Calcula que opcion se encuentra bajo el puntero
         if (popup_r.has_point(mouse_pos)) {
             int idx = static_cast<int>((mouse_pos.y - popup_r.position.y) / item_height);
             hovered_item = std::clamp(idx, 0, std::max(0, get_item_count() - 1));
@@ -133,7 +132,7 @@ void OptionButton::_process(float p_delta) {
         }
 
         // Navegacion por teclado dentro de la lista desplegada
-        if (has_focus() && !items.empty()) {
+        if (has_focus()) {
             if (Input::is_action_just_pressed("ui_down")) {
                 hovered_item = (hovered_item + 1) % get_item_count();
             } else if (Input::is_action_just_pressed("ui_up")) {
@@ -147,9 +146,9 @@ void OptionButton::_process(float p_delta) {
     }
 
     // Abre la lista desplegable al completar el clic o confirmar por teclado
-    bool clicked = was_pressed && is_mouse_hovered() && Input::is_mouse_button_just_released(MouseButton::Left);
+    bool clicked  = was_pressed && is_mouse_hovered() && Input::is_mouse_button_just_released(MouseButton::Left);
     bool accepted = was_pressed && has_focus() && Input::is_action_just_released("ui_accept");
-    if ((clicked || accepted) && !items.empty()) {
+    if (clicked || accepted) {
         popup_open = true;
         hovered_item = selected_index;
     }
@@ -212,7 +211,10 @@ void OptionButton::_draw_overlay(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void OptionButton::_bind_methods() {
+    ClassDB::add_property_group<OptionButton>("OptionButton");
     ClassDB::add_property("selected", &OptionButton::select, &OptionButton::get_selected);
 
-    ClassDB::add_signal<OptionButton>("item_selected");
+    ClassDB::bind_method("clear", &OptionButton::clear, "Items");
+
+    ClassDB::add_signal<OptionButton>("item_selected", {}, "Input");
 }

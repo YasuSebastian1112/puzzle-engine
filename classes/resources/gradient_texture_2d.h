@@ -9,6 +9,7 @@
 
 #include "classes/resources/texture_2d.h"
 #include "core/color.h"
+#include <cstdint>
 #include <vector>
 
 class GradientTexture2D : public Texture2D {
@@ -18,7 +19,7 @@ public:
     /*tipos y estructuras*/
 
     // Patron geometrico de interpolacion del gradiente
-    enum class Fill {
+    enum class Fill : uint8_t {
         Linear,
         Radial
     };
@@ -60,12 +61,12 @@ public:
 
 private:
     /*estado interno*/
+    std::vector<ColorStop> stops;
+    Vector2 fill_from = Vector2(0.0f, 0.0f);
+    Vector2 fill_to   = Vector2(1.0f, 0.0f);
     int tex_width  = 64;
     int tex_height = 64;
     Fill fill = Fill::Linear;
-    Vector2 fill_from = Vector2(0.0f, 0.0f);
-    Vector2 fill_to   = Vector2(1.0f, 0.0f);
-    std::vector<ColorStop> stops;
     mutable bool dirty = true;
 
     void _ensure_updated() const;

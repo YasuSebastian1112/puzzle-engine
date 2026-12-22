@@ -12,6 +12,7 @@
 #include "core/color.h"
 #include "core/mathematics/math_2d.h"
 #include "globals/rendering_global/text/rendering_text.h"
+#include <cstdint>
 
 class RenderingGeometry;
 
@@ -19,11 +20,14 @@ class FontResource : public Resource {
     CLASS_TYPE(FontResource, Resource);
 
 private:
+    /*banderas empaquetadas*/
+    static constexpr uint8_t FLAG_LOADED      = 1u << 0;
+    static constexpr uint8_t FLAG_FROM_MEMORY = 1u << 1;
+
     /*estado interno*/
     RenderingText m_rendering_text;
     uint32_t m_font_size = 16;
-    bool m_loaded = false;
-    bool m_from_memory = false;
+    uint8_t m_flags = 0;
 
 public:
     /*ciclo de vida*/
@@ -40,7 +44,7 @@ public:
     static void clear_cache();
 
     /*metricas y renderizado*/
-    bool is_loaded() const { return m_loaded; }
+    bool is_loaded() const { return (m_flags & FLAG_LOADED) != 0; }
     uint32_t get_font_size() const { return m_font_size; }
     float get_line_height() const { return m_rendering_text.get_line_height(); }
     float get_ascender() const { return m_rendering_text.get_ascender(); }

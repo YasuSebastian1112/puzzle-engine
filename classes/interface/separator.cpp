@@ -72,6 +72,7 @@ void Separator::_draw(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void Separator::_bind_methods() {
+    ClassDB::add_property_group<Separator>("Separator");
     ClassDB::add_property("vertical",  &Separator::set_vertical,  &Separator::is_vertical);
     ClassDB::add_property("color",     &Separator::set_color,     &Separator::get_color);
     ClassDB::add_property("thickness", &Separator::set_thickness, &Separator::get_thickness);

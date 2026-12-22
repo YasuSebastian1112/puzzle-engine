@@ -144,10 +144,15 @@ void NoiseTexture2D::update() {
 
 /*registro de clase*/
 
+/*registro de clase*/
+
 void NoiseTexture2D::_bind_methods() {
-    ClassDB::add_property("width", &NoiseTexture2D::set_width, &NoiseTexture2D::get_width);
-    ClassDB::add_property("height", &NoiseTexture2D::set_height, &NoiseTexture2D::get_height);
-    ClassDB::add_property("seed", &NoiseTexture2D::set_seed, &NoiseTexture2D::get_seed);
+    ClassDB::add_property_group<NoiseTexture2D>("NoiseTexture2D");
+    ClassDB::add_property("width",     &NoiseTexture2D::set_width,     &NoiseTexture2D::get_width);
+    ClassDB::add_property("height",    &NoiseTexture2D::set_height,    &NoiseTexture2D::get_height);
+    ClassDB::add_property("seed",      &NoiseTexture2D::set_seed,      &NoiseTexture2D::get_seed);
     ClassDB::add_property("frequency", &NoiseTexture2D::set_frequency, &NoiseTexture2D::get_frequency);
-    ClassDB::add_property("octaves", &NoiseTexture2D::set_octaves, &NoiseTexture2D::get_octaves);
+    ClassDB::add_property("octaves",   &NoiseTexture2D::set_octaves,   &NoiseTexture2D::get_octaves);
+
+    ClassDB::bind_method("update", &NoiseTexture2D::update, "Texture");
 }

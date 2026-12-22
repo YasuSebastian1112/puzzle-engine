@@ -10,6 +10,7 @@
 #include "classes/interface/interface.h"
 #include "classes/ref_counted.h"
 #include "classes/resources/texture.h"
+#include <cstdint>
 
 class TextureRect : public Interface {
     CLASS_TYPE(TextureRect, Interface);
@@ -18,13 +19,13 @@ public:
     /*tipos y enums*/
 
     // Comportamiento del tamano minimo respecto a las dimensiones de la textura
-    enum class ExpandMode {
+    enum class ExpandMode : uint8_t {
         KeepSize,
         IgnoreSize
     };
 
     // Modo de ajuste visual de la textura dentro del rectangulo asignado
-    enum class StretchMode {
+    enum class StretchMode : uint8_t {
         Scale,
         Keep,
         KeepCentered,
@@ -50,16 +51,19 @@ public:
     StretchMode get_stretch_mode() const { return stretch_mode; }
 
     void set_flip_h(bool p_flip);
-    bool is_flipped_h() const { return flip_h; }
+    bool is_flipped_h() const { return (tex_flags & FLAG_FLIP_H) != 0; }
 
     void set_flip_v(bool p_flip);
-    bool is_flipped_v() const { return flip_v; }
+    bool is_flipped_v() const { return (tex_flags & FLAG_FLIP_V) != 0; }
 
 private:
+    /*banderas empaquetadas (1 byte)*/
+    static constexpr uint8_t FLAG_FLIP_H = 1u << 0;
+    static constexpr uint8_t FLAG_FLIP_V = 1u << 1;
+
     /*estado interno*/
     Ref<Texture> texture;
     ExpandMode expand_mode = ExpandMode::KeepSize;
     StretchMode stretch_mode = StretchMode::Scale;
-    bool flip_h = false;
-    bool flip_v = false;
+    uint8_t tex_flags = 0;
 };

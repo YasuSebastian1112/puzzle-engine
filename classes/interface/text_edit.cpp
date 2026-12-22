@@ -1139,17 +1139,37 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void TextEdit::_bind_methods() {
-    ClassDB::add_property("text",                   &TextEdit::set_text,                   &TextEdit::get_text);
-    ClassDB::add_property("placeholder_text",       &TextEdit::set_placeholder_text,       &TextEdit::get_placeholder_text);
-    ClassDB::add_property("editable",               &TextEdit::set_editable,               &TextEdit::is_editable);
+    ClassDB::add_property_group<TextEdit>("TextEdit");
+    ClassDB::add_property("text",             &TextEdit::set_text,             &TextEdit::get_text, PropertyHint::MultilineText);
+    ClassDB::add_property("placeholder_text", &TextEdit::set_placeholder_text, &TextEdit::get_placeholder_text);
+    ClassDB::add_property("editable",         &TextEdit::set_editable,         &TextEdit::is_editable);
+
+    ClassDB::add_property_group<TextEdit>("Display");
     ClassDB::add_property("draw_line_numbers",      &TextEdit::set_draw_line_numbers,      &TextEdit::is_drawing_line_numbers);
     ClassDB::add_property("highlight_current_line", &TextEdit::set_highlight_current_line, &TextEdit::is_highlighting_current_line);
     ClassDB::add_property("tab_size",               &TextEdit::set_tab_size,               &TextEdit::get_tab_size);
-    ClassDB::add_property("font",                   &TextEdit::set_font,                   &TextEdit::get_font);
-    ClassDB::add_property("style_normal",           &TextEdit::set_style_normal,           &TextEdit::get_style_normal);
-    ClassDB::add_property("style_focus",            &TextEdit::set_style_focus,            &TextEdit::get_style_focus);
-    ClassDB::add_property("style_read_only",        &TextEdit::set_style_read_only,        &TextEdit::get_style_read_only);
 
-    ClassDB::add_signal<TextEdit>("text_changed");
-    ClassDB::add_signal<TextEdit>("caret_changed");
+    ClassDB::add_property_group<TextEdit>("Zoom");
+    ClassDB::add_property("zoom_enabled", &TextEdit::set_zoom_enabled, &TextEdit::is_zoom_enabled);
+    ClassDB::add_property("font_size",    &TextEdit::set_font_size,    &TextEdit::get_font_size);
+
+    ClassDB::add_property_group<TextEdit>("Theme Overrides");
+    ClassDB::add_property_subgroup<TextEdit>("Fonts");
+    ClassDB::add_property("font", &TextEdit::set_font, &TextEdit::get_font);
+
+    ClassDB::add_property_subgroup<TextEdit>("Styles");
+    ClassDB::add_property("style_normal",    &TextEdit::set_style_normal,    &TextEdit::get_style_normal);
+    ClassDB::add_property("style_focus",     &TextEdit::set_style_focus,     &TextEdit::get_style_focus);
+    ClassDB::add_property("style_read_only", &TextEdit::set_style_read_only, &TextEdit::get_style_read_only);
+
+    ClassDB::bind_method("clear",      &TextEdit::clear,      "Editing");
+    ClassDB::bind_method("select_all", &TextEdit::select_all, "Editing");
+    ClassDB::bind_method("undo",       &TextEdit::undo,       "Editing");
+    ClassDB::bind_method("redo",       &TextEdit::redo,       "Editing");
+    ClassDB::bind_method("zoom_in",    &TextEdit::zoom_in,    "Zoom");
+    ClassDB::bind_method("zoom_out",   &TextEdit::zoom_out,   "Zoom");
+    ClassDB::bind_method("reset_zoom", &TextEdit::reset_zoom, "Zoom");
+
+    ClassDB::add_signal<TextEdit>("text_changed",  {}, "Input");
+    ClassDB::add_signal<TextEdit>("caret_changed", {}, "Input");
 }

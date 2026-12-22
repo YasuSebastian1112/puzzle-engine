@@ -50,7 +50,7 @@ void ResourcePicker::set_base_type(const String& p_base_type) {
     String next = p_base_type.empty() ? "Resource" : p_base_type;
     if (base_type != next) {
         base_type = std::move(next);
-        if (popup_open) _rebuild_menu_entries();
+        if (is_popup_open()) _rebuild_menu_entries();
         queue_redraw();
     }
 }
@@ -79,8 +79,7 @@ void ResourcePicker::set_editable(bool p_editable) {
         if (p_editable) {
             picker_flags |= FLAG_EDITABLE;
         } else {
-            picker_flags &= static_cast<uint8_t>(~FLAG_EDITABLE);
-            popup_open = false;
+            picker_flags &= static_cast<uint8_t>(~(FLAG_EDITABLE | FLAG_POPUP_OPEN));
         }
         queue_redraw();
     }
@@ -125,19 +124,15 @@ bool ResourcePicker::can_accept_file(const String& p_res_path) const {
 
     const auto& db = ClassDB::get_singleton();
 
-    // Texturas e imagenes
     if (base_type == "Texture" || base_type == "Texture2D" || db.is_parent_class(base_type, "Texture")) {
         return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".svg";
     }
-    // Fuentes tipograficas
     if (base_type == "FontResource" || db.is_parent_class(base_type, "FontResource")) {
         return ext == ".ttf" || ext == ".otf";
     }
-    // Escenas empaquetadas
     if (base_type == "Scene" || db.is_parent_class(base_type, "Scene")) {
         return ext == ".pzs";
     }
-    // Recurso generico acepta cualquier archivo con extension
     return base_type == "Resource";
 }
 
@@ -147,7 +142,7 @@ void ResourcePicker::_rebuild_menu_entries() {
     menu_entries.clear();
     const auto& db = ClassDB::get_singleton();
 
-    // 1. Opciones "Nuevo <Subclase>" para el tipo base y todas sus subclases instanciables
+    // Opciones de creacion para el tipo base y sus subclases instanciables
     if (is_create_allowed()) {
         if (db.can_instantiate(base_type)) {
             menu_entries.push_back({ EntryKind::CreateClass, "Nuevo " + base_type, base_type });
@@ -160,12 +155,12 @@ void ResourcePicker::_rebuild_menu_entries() {
         }
     }
 
-    // 2. Opcion de carga desde disco (el editor abre FileDialog al recibir load_requested)
+    // Opcion de carga desde disco manejada por el editor
     if (is_load_allowed()) {
         menu_entries.push_back({ EntryKind::LoadFile, "Cargar...", "" });
     }
 
-    // 3. Opcion para limpiar el recurso actual si hay uno asignado
+    // Opcion para limpiar el recurso actual
     if (has_resource()) {
         menu_entries.push_back({ EntryKind::Clear, "Limpiar", "" });
     }
@@ -175,7 +170,7 @@ void ResourcePicker::_activate_entry(int p_index) {
     if (p_index < 0 || p_index >= static_cast<int>(menu_entries.size())) return;
 
     const MenuEntry entry = menu_entries[static_cast<size_t>(p_index)];
-    popup_open = false;
+    picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
     hovered_entry = -1;
 
     switch (entry.kind) {
@@ -217,7 +212,7 @@ Rect2 ResourcePicker::_get_popup_rect(const Rect2& p_btn_rect) const {
 }
 
 bool ResourcePicker::has_overlay_point(const Vector2& p_point) const {
-    if (!popup_open || menu_entries.empty()) return false;
+    if (!is_popup_open() || menu_entries.empty()) return false;
     return _get_popup_rect(get_global_rect()).has_point(p_point);
 }
 
@@ -227,7 +222,7 @@ void ResourcePicker::_process(float p_delta) {
     Interface::_process(p_delta);
 
     if (!is_editable() || !is_visible_in_tree()) {
-        popup_open = false;
+        picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
         return;
     }
 
@@ -244,7 +239,7 @@ void ResourcePicker::_process(float p_delta) {
         }
     }
 
-    if (popup_open) {
+    if (is_popup_open()) {
         Rect2 popup_r = _get_popup_rect(rect);
 
         if (popup_r.has_point(mouse_pos)) {
@@ -258,14 +253,14 @@ void ResourcePicker::_process(float p_delta) {
             if (hovered_entry >= 0) {
                 _activate_entry(hovered_entry);
             } else {
-                popup_open = false;
+                picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
                 hovered_entry = -1;
             }
             return;
         }
 
         if (Input::is_key_just_pressed(Key::Escape)) {
-            popup_open = false;
+            picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
             hovered_entry = -1;
         }
         return;
@@ -276,7 +271,7 @@ void ResourcePicker::_process(float p_delta) {
         grab_focus();
         _rebuild_menu_entries();
         if (!menu_entries.empty()) {
-            popup_open = true;
+            picker_flags |= FLAG_POPUP_OPEN;
             hovered_entry = -1;
             queue_redraw();
         }
@@ -321,7 +316,7 @@ void ResourcePicker::_draw(RenderingGeometry* p_geometry) {
 
         active_font->draw_text(p_geometry, Vector2(std::floor(rect.position.x + 8.0f), text_y), label, text_col * mod);
 
-        String arrow = popup_open ? "^" : "v";
+        String arrow = is_popup_open() ? "^" : "v";
         Vector2 arr_sz = active_font->get_string_size(arrow);
         active_font->draw_text(
             p_geometry,
@@ -333,7 +328,7 @@ void ResourcePicker::_draw(RenderingGeometry* p_geometry) {
 }
 
 void ResourcePicker::_draw_overlay(RenderingGeometry* p_geometry) {
-    if (!p_geometry || !popup_open || menu_entries.empty()) return;
+    if (!p_geometry || !is_popup_open() || menu_entries.empty()) return;
 
     Rect2 rect    = get_global_rect();
     Color mod     = get_global_modulate();
@@ -380,10 +375,14 @@ void ResourcePicker::_bind_methods() {
     ClassDB::add_property("editable",      &ResourcePicker::set_editable,      &ResourcePicker::is_editable);
     ClassDB::add_property("allow_create",  &ResourcePicker::set_allow_create,  &ResourcePicker::is_create_allowed);
     ClassDB::add_property("allow_load",    &ResourcePicker::set_allow_load,    &ResourcePicker::is_load_allowed);
+
+    ClassDB::add_property_group<ResourcePicker>("Theme Overrides");
     ClassDB::add_property("font",          &ResourcePicker::set_font,          &ResourcePicker::get_font);
 
-    ClassDB::add_signal<ResourcePicker>("resource_changed");
-    ClassDB::add_signal<ResourcePicker>("resource_created");
-    ClassDB::add_signal<ResourcePicker>("resource_cleared");
-    ClassDB::add_signal<ResourcePicker>("load_requested");
+    ClassDB::bind_method("clear_resource", &ResourcePicker::clear_resource, "Resource");
+
+    ClassDB::add_signal<ResourcePicker>("resource_changed", {}, "Resource");
+    ClassDB::add_signal<ResourcePicker>("resource_created", {}, "Resource");
+    ClassDB::add_signal<ResourcePicker>("resource_cleared", {}, "Resource");
+    ClassDB::add_signal<ResourcePicker>("load_requested",   {}, "Input");
 }

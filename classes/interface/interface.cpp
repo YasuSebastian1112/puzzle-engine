@@ -304,6 +304,13 @@ void Interface::_propagate_draw_internal(RenderingGeometry* p_geometry, std::vec
         return;
     }
 
+    // Aplica la rotacion local del nodo a toda su geometria y a la de sus hijos
+    float local_rot = get_rotation();
+    bool pushed_rot = (std::abs(local_rot) > 0.0001f);
+    if (pushed_rot) {
+        p_geometry->push_rotation_around(get_global_pivot(), local_rot);
+    }
+
     _draw(p_geometry);
     ui_flags &= static_cast<uint8_t>(~FLAG_REDRAW_REQUESTED);
     emit_signal("draw");
@@ -316,6 +323,10 @@ void Interface::_propagate_draw_internal(RenderingGeometry* p_geometry, std::vec
         if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
             child_ui->_propagate_draw_internal(p_geometry, r_overlays, false);
         }
+    }
+
+    if (pushed_rot) {
+        p_geometry->pop_transform();
     }
 }
 
@@ -565,19 +576,34 @@ void Interface::_process(float p_delta) {
 
 /*registro de clase*/
 
+/*registro de clase*/
+
 void Interface::_bind_methods() {
+    ClassDB::add_property_group<Interface>("Layout");
+    ClassDB::add_property("custom_minimum_size", &Interface::set_custom_minimum_size, &Interface::get_custom_minimum_size);
+
+    ClassDB::add_property_subgroup<Interface>("Transform");
     ClassDB::add_property("position",            &Interface::set_position,            &Interface::get_position);
     ClassDB::add_property("size",                &Interface::set_size,                &Interface::get_size);
-    ClassDB::add_property("custom_minimum_size", &Interface::set_custom_minimum_size, &Interface::get_custom_minimum_size);
     ClassDB::add_property("scale",               &Interface::set_scale,               &Interface::get_scale);
     ClassDB::add_property("rotation",            &Interface::set_rotation,            &Interface::get_rotation);
     ClassDB::add_property("rotation_locked",     &Interface::set_rotation_locked,     &Interface::is_rotation_locked);
     ClassDB::add_property("pivot_offset",        &Interface::set_pivot_offset,        &Interface::get_pivot_offset);
+
+    ClassDB::add_property_group<Interface>("Visibility");
     ClassDB::add_property("visible",             &Interface::set_visible,             &Interface::is_visible);
-    ClassDB::add_property("top_level",           &Interface::set_top_level,           &Interface::is_top_level);
     ClassDB::add_property("modulate",            &Interface::set_modulate,            &Interface::get_modulate);
+    ClassDB::add_property("top_level",           &Interface::set_top_level,           &Interface::is_top_level);
+
+    ClassDB::add_property_group<Interface>("Focus");
     ClassDB::add_property("focus_mode",          &Interface::set_focus_mode,          &Interface::get_focus_mode,   PropertyHint::Enum, "FocusMode");
+
+    ClassDB::add_property_group<Interface>("Mouse");
     ClassDB::add_property("mouse_filter",        &Interface::set_mouse_filter,        &Interface::get_mouse_filter, PropertyHint::Enum, "MouseFilter");
+
+    ClassDB::bind_method("grab_focus",    &Interface::grab_focus,    "Focus");
+    ClassDB::bind_method("release_focus", &Interface::release_focus, "Focus");
+    ClassDB::bind_method("queue_redraw",  &Interface::queue_redraw,  "Rendering");
 
     ClassDB::bind_enum_constant<Interface>("FocusMode", "None",  FocusMode::None);
     ClassDB::bind_enum_constant<Interface>("FocusMode", "Click", FocusMode::Click);
@@ -587,11 +613,11 @@ void Interface::_bind_methods() {
     ClassDB::bind_enum_constant<Interface>("MouseFilter", "Pass",   MouseFilter::Pass);
     ClassDB::bind_enum_constant<Interface>("MouseFilter", "Ignore", MouseFilter::Ignore);
 
-    ClassDB::add_signal<Interface>("resized");
-    ClassDB::add_signal<Interface>("visibility_changed");
-    ClassDB::add_signal<Interface>("mouse_entered");
-    ClassDB::add_signal<Interface>("mouse_exited");
-    ClassDB::add_signal<Interface>("focus_entered");
-    ClassDB::add_signal<Interface>("focus_exited");
-    ClassDB::add_signal<Interface>("draw");
+    ClassDB::add_signal<Interface>("resized",            {}, "Layout");
+    ClassDB::add_signal<Interface>("visibility_changed", {}, "Visibility");
+    ClassDB::add_signal<Interface>("mouse_entered",      {}, "Mouse");
+    ClassDB::add_signal<Interface>("mouse_exited",       {}, "Mouse");
+    ClassDB::add_signal<Interface>("focus_entered",      {}, "Focus");
+    ClassDB::add_signal<Interface>("focus_exited",       {}, "Focus");
+    ClassDB::add_signal<Interface>("draw",               {}, "Rendering");
 }

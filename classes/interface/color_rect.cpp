@@ -34,5 +34,6 @@ void ColorRect::_draw(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void ColorRect::_bind_methods() {
+    ClassDB::add_property_group<ColorRect>("ColorRect");
     ClassDB::add_property("color", &ColorRect::set_color, &ColorRect::get_color);
 }

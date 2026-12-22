@@ -9,6 +9,7 @@
 #include "editor/create_node_dialog.h"
 #include "editor/editor_theme.h"
 #include "core/class_db.h"
+#include "classes/spatial_2d.h"
 #include "classes/resources/scene.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/line_edit.h"
@@ -70,6 +71,10 @@ void SceneTreeDock::_build_ui() {
     scene_tree = new Tree("STSceneTree");
     scene_tree->set_font(FontResource::get_default_font(13));
     scene_tree->set_row_height(24.0f);
+    scene_tree->set_allow_rearrange(true);
+    scene_tree->set_allow_rename(true);
+    scene_tree->set_allow_delete(true);
+    scene_tree->set_icon_alignment(Tree::IconAlignment::Left);
     content_vbox->add_child(scene_tree);
 
     /*eventos*/
@@ -87,17 +92,57 @@ void SceneTreeDock::_build_ui() {
         _update_toolbar_state();
         if (on_node_selected_cb) on_node_selected_cb(selected_node);
     });
+
+    // Renombrado inline directo desde el arbol de escena
+    scene_tree->set_on_item_renamed([this](TreeItem* p_item, const String& p_new_name) {
+        Node* node = p_item ? static_cast<Node*>(p_item->get_metadata()) : nullptr;
+        if (!node || p_new_name.empty()) return;
+
+        Node* parent = node->get_parent();
+        String unique = (parent && parent->find_child(p_new_name) && parent->find_child(p_new_name) != node)
+            ? _make_unique_child_name(parent, p_new_name)
+            : p_new_name;
+
+        node->set_name(unique);
+        p_item->set_text(unique);
+        scene_dirty = true;
+        _update_toolbar_state();
+        if (on_scene_modified_cb) on_scene_modified_cb();
+    });
+
+    // Reparentado de nodos al arrastrar y soltar dentro del Tree
+    scene_tree->set_on_item_moved([this](TreeItem* p_item, TreeItem* p_target, Tree::DropMode p_mode) {
+        Node* moved  = p_item   ? static_cast<Node*>(p_item->get_metadata())   : nullptr;
+        Node* target = p_target ? static_cast<Node*>(p_target->get_metadata()) : nullptr;
+        if (!moved || !target || moved == scene_root) return;
+
+        Node* new_parent = (p_mode == Tree::DropMode::Into) ? target : target->get_parent();
+        if (!new_parent || new_parent == moved) return;
+
+        if (moved->get_parent() != new_parent) {
+            moved->set_name(_make_unique_child_name(new_parent, moved->get_name()));
+            new_parent->add_child(moved);
+        }
+
+        scene_dirty = true;
+        _rebuild_tree();
+        _update_toolbar_state();
+        if (on_scene_modified_cb) on_scene_modified_cb();
+    });
+
+    scene_tree->set_on_item_delete_requested([this](TreeItem* p_item) {
+        Node* node = p_item ? static_cast<Node*>(p_item->get_metadata()) : nullptr;
+        if (node) delete_node(node);
+    });
+
+    scene_tree->set_on_button_clicked([this](TreeItem* p_item, int p_btn_id) {
+        _on_tree_button_clicked(p_item, p_btn_id);
+    });
 }
 
 void SceneTreeDock::_register_commands() {
-    commands.register_command("save_scene",  Key::S,      true,  false, false, [this]() { save_scene(); });
-    commands.register_command("add_node",    Key::A,      true,  false, false, [this]() { open_create_node_dialog(); });
-    commands.register_command("delete_node", Key::Delete, false, false, false, [this]() {
-        // Evita borrar nodos accidentalmente si el foco esta fuera del arbol
-        if (scene_tree && scene_tree->has_focus()) {
-            delete_selected_node();
-        }
-    });
+    commands.register_command("save_scene", Key::S, true, false, false, [this]() { save_scene(); });
+    commands.register_command("add_node",   Key::A, true, false, false, [this]() { open_create_node_dialog(); });
 }
 
 /*gestion de escena y nodos*/
@@ -118,7 +163,6 @@ void SceneTreeDock::new_empty_scene() {
     current_scene_res_path.clear();
     scene_dirty = false;
 
-    // Notifica antes de liberar la memoria para que el Viewport2D suelte el puntero antiguo
     if (on_node_selected_cb) on_node_selected_cb(nullptr);
     if (on_scene_modified_cb) on_scene_modified_cb();
 
@@ -141,7 +185,6 @@ bool SceneTreeDock::load_scene(const String& p_res_path) {
     current_scene_res_path = p_res_path;
     scene_dirty = false;
 
-    // Actualiza listeners antes de destruir la escena anterior
     if (on_node_selected_cb) on_node_selected_cb(selected_node);
     if (on_scene_modified_cb) on_scene_modified_cb();
 
@@ -154,7 +197,6 @@ bool SceneTreeDock::load_scene(const String& p_res_path) {
 bool SceneTreeDock::save_scene() {
     if (!scene_root) return false;
 
-    // Si la escena aun no tiene ruta asignada, guarda por defecto en main.pzs
     if (current_scene_res_path.empty()) {
         current_scene_res_path = "res://scenes/main.pzs";
     }
@@ -221,21 +263,24 @@ void SceneTreeDock::add_node_of_class(const String& p_class_name) {
 }
 
 void SceneTreeDock::delete_selected_node() {
-    if (!selected_node) return;
+    delete_node(selected_node);
+}
 
-    Node* to_delete = selected_node;
-    if (to_delete == scene_root) {
+void SceneTreeDock::delete_node(Node* p_node) {
+    if (!p_node) return;
+
+    if (p_node == scene_root) {
         scene_root = nullptr;
         selected_node = nullptr;
-    } else {
-        selected_node = to_delete->get_parent();
+    } else if (selected_node == p_node) {
+        selected_node = p_node->get_parent();
     }
 
     // Notifica antes de destruir el nodo para evitar punteros colgantes en Viewport/Inspector
     if (on_node_selected_cb) on_node_selected_cb(selected_node);
     if (on_scene_modified_cb) on_scene_modified_cb();
 
-    delete to_delete;
+    delete p_node;
     scene_dirty = true;
     _rebuild_tree();
     _update_toolbar_state();
@@ -257,6 +302,31 @@ void SceneTreeDock::refresh_tree(bool p_mark_dirty) {
     _update_toolbar_state();
 }
 
+void SceneTreeDock::_on_tree_button_clicked(TreeItem* p_item, int p_btn_id) {
+    Node* node = p_item ? static_cast<Node*>(p_item->get_metadata()) : nullptr;
+    if (!node) return;
+
+    if (p_btn_id == BTN_TOGGLE_VISIBLE) {
+        if (Interface* ui = Object::cast_to<Interface>(node)) {
+            ui->set_visible(!ui->is_visible());
+        } else if (Spatial2D* sp = Object::cast_to<Spatial2D>(node)) {
+            sp->set_visible(!sp->is_visible());
+        }
+        scene_dirty = true;
+        _rebuild_tree();
+        _update_toolbar_state();
+        if (on_scene_modified_cb) on_scene_modified_cb();
+    } else if (p_btn_id == BTN_TOGGLE_LOCK) {
+        node->set_editor_locked(!node->is_editor_locked());
+        scene_dirty = true;
+        _rebuild_tree();
+        _update_toolbar_state();
+        if (on_scene_modified_cb) on_scene_modified_cb();
+    } else if (p_btn_id == BTN_DELETE_NODE) {
+        delete_node(node);
+    }
+}
+
 /*construccion del arbol visual*/
 
 void SceneTreeDock::_populate_tree_recursive(Node* p_node, TreeItem* p_parent_item, const String& p_filter) {
@@ -267,8 +337,22 @@ void SceneTreeDock::_populate_tree_recursive(Node* p_node, TreeItem* p_parent_it
 
     if (matches || p_node == scene_root) {
         item = scene_tree->create_item(p_parent_item);
-        item->set_text(p_node->get_name() + "  (" + p_node->get_class_name() + ")");
+        item->set_text(p_node->get_name());
         item->set_metadata(p_node);
+
+        // Botones rapidos por fila: visibilidad (en nodos visuales), candado y eliminar
+        if (Interface* ui = Object::cast_to<Interface>(p_node)) {
+            Color vis_col = ui->is_visible() ? EditorTheme::TEXT_MAIN : Color(0.45f, 0.48f, 0.55f, 0.55f);
+            item->add_button(BTN_TOGGLE_VISIBLE, Ref<Texture>(), ui->is_visible() ? "O" : "-", vis_col);
+        } else if (Spatial2D* sp = Object::cast_to<Spatial2D>(p_node)) {
+            Color vis_col = sp->is_visible() ? EditorTheme::TEXT_MAIN : Color(0.45f, 0.48f, 0.55f, 0.55f);
+            item->add_button(BTN_TOGGLE_VISIBLE, Ref<Texture>(), sp->is_visible() ? "O" : "-", vis_col);
+        }
+
+        Color lock_col = p_node->is_editor_locked() ? Color(0.95f, 0.35f, 0.35f, 1.0f) : Color(0.55f, 0.60f, 0.68f, 0.65f);
+        item->add_button(BTN_TOGGLE_LOCK, Ref<Texture>(), "L", lock_col);
+        item->add_button(BTN_DELETE_NODE, Ref<Texture>(), "x", Color(0.75f, 0.40f, 0.40f, 0.85f));
+
         if (p_node == selected_node) {
             scene_tree->select_item(item);
         }
@@ -330,9 +414,9 @@ void SceneTreeDock::_process(float p_delta) {
         active_create_dialog.reset();
     }
 
-    // No intercepta atajos mientras el usuario escribe en el campo de filtro
-    bool typing_filter = (filter_edit && filter_edit->has_focus());
-    if (is_visible_in_tree() && !typing_filter) {
+    // No intercepta atajos mientras se escribe en el filtro o se renombra un nodo inline
+    bool typing = (filter_edit && filter_edit->has_focus()) || (scene_tree && scene_tree->is_renaming());
+    if (is_visible_in_tree() && !typing) {
         commands.poll_shortcuts();
     }
 }

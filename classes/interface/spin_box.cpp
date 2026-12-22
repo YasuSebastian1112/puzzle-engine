@@ -29,7 +29,7 @@ double SpinBox::_sanitize_value(double p_val) const {
         v = std::round((v - min_value) / step) * step + min_value;
         v = std::clamp(v, min_value, max_value);
     }
-    if (rounded) {
+    if (is_rounded()) {
         v = std::round(v);
     }
     return v;
@@ -37,7 +37,7 @@ double SpinBox::_sanitize_value(double p_val) const {
 
 String SpinBox::_format_numeric_value() const {
     char buf[64];
-    if (rounded || std::floor(step) == step) {
+    if (is_rounded() || std::floor(step) == step) {
         std::snprintf(buf, sizeof(buf), "%.0f", value);
     } else {
         std::snprintf(buf, sizeof(buf), "%.2f", value);
@@ -50,23 +50,23 @@ String SpinBox::_format_value() const {
 }
 
 void SpinBox::_begin_text_edit() {
-    if (!editable || !text_input_enabled) return;
+    if (!is_editable() || !is_text_input_enabled()) return;
 
-    editing_text = true;
+    _set_flag(FLAG_EDITING_TEXT, true);
     edit_buffer = _format_numeric_value();
     caret_column = edit_buffer.size();
-    text_all_selected = !edit_buffer.empty();
+    _set_flag(FLAG_ALL_SELECTED, !edit_buffer.empty());
     caret_blink_timer = 0.0f;
-    caret_visible = true;
+    _set_flag(FLAG_CARET_VISIBLE, true);
     Input::clear_text_input();
     queue_redraw();
 }
 
 void SpinBox::_commit_text_edit() {
-    if (!editing_text) return;
+    if (!is_editing_text()) return;
 
-    editing_text = false;
-    text_all_selected = false;
+    _set_flag(FLAG_EDITING_TEXT, false);
+    _set_flag(FLAG_ALL_SELECTED, false);
 
     if (!edit_buffer.empty() && edit_buffer != "-" && edit_buffer != ".") {
         try {
@@ -82,10 +82,10 @@ void SpinBox::_commit_text_edit() {
 }
 
 void SpinBox::_cancel_text_edit() {
-    if (!editing_text) return;
+    if (!is_editing_text()) return;
 
-    editing_text = false;
-    text_all_selected = false;
+    _set_flag(FLAG_EDITING_TEXT, false);
+    _set_flag(FLAG_ALL_SELECTED, false);
     edit_buffer.clear();
     queue_redraw();
 }
@@ -132,19 +132,19 @@ void SpinBox::set_step(double p_step) {
 }
 
 void SpinBox::set_rounded(bool p_rounded) {
-    if (rounded != p_rounded) {
-        rounded = p_rounded;
+    if (is_rounded() != p_rounded) {
+        _set_flag(FLAG_ROUNDED, p_rounded);
         set_value(value);
         queue_redraw();
     }
 }
 
 void SpinBox::set_editable(bool p_editable) {
-    if (editable != p_editable) {
-        editable = p_editable;
-        if (!editable) {
-            dragging = false;
-            mouse_pressed_in_field = false;
+    if (is_editable() != p_editable) {
+        _set_flag(FLAG_EDITABLE, p_editable);
+        if (!p_editable) {
+            _set_flag(FLAG_DRAGGING, false);
+            _set_flag(FLAG_MOUSE_PRESSED, false);
             _cancel_text_edit();
         }
         queue_redraw();
@@ -152,11 +152,9 @@ void SpinBox::set_editable(bool p_editable) {
 }
 
 void SpinBox::set_text_input_enabled(bool p_enabled) {
-    if (text_input_enabled != p_enabled) {
-        text_input_enabled = p_enabled;
-        if (!text_input_enabled) {
-            _cancel_text_edit();
-        }
+    if (is_text_input_enabled() != p_enabled) {
+        _set_flag(FLAG_TEXT_INPUT, p_enabled);
+        if (!p_enabled) _cancel_text_edit();
         queue_redraw();
     }
 }
@@ -185,8 +183,8 @@ void SpinBox::set_font(const Ref<FontResource>& p_font) {
 /*procesamiento y render*/
 
 bool SpinBox::_consumes_focus_navigation(Side p_side) const {
-    if (!editable) return false;
-    if (editing_text) {
+    if (!is_editable()) return false;
+    if (is_editing_text()) {
         return p_side == Side::Left || p_side == Side::Right || p_side == Side::Top || p_side == Side::Bottom;
     }
     return p_side == Side::Top || p_side == Side::Bottom;
@@ -195,9 +193,9 @@ bool SpinBox::_consumes_focus_navigation(Side p_side) const {
 void SpinBox::_process(float p_delta) {
     Interface::_process(p_delta);
 
-    if (!editable || !is_visible_in_tree()) {
-        dragging = false;
-        mouse_pressed_in_field = false;
+    if (!is_editable() || !is_visible_in_tree()) {
+        _set_flag(FLAG_DRAGGING, false);
+        _set_flag(FLAG_MOUSE_PRESSED, false);
         _cancel_text_edit();
         return;
     }
@@ -214,10 +212,9 @@ void SpinBox::_process(float p_delta) {
             } else if (_get_down_button_rect(rect).has_point(mouse_pos)) {
                 _commit_text_edit();
                 set_value(value - step);
-            } else if (!editing_text) {
-                // Prepara un posible arrastre horizontal o un clic limpio para escribir
-                mouse_pressed_in_field = true;
-                dragging = false;
+            } else if (!is_editing_text()) {
+                _set_flag(FLAG_MOUSE_PRESSED, true);
+                _set_flag(FLAG_DRAGGING, false);
                 drag_start_x = mouse_pos.x;
                 drag_start_value = value;
             }
@@ -227,28 +224,28 @@ void SpinBox::_process(float p_delta) {
         }
     }
 
-    // Distingue entre arrastre horizontal (> 4px) y clic simple para activar escritura
-    if (mouse_pressed_in_field) {
+    // Distingue entre arrastre horizontal y clic simple para activar escritura
+    if (sb_flags & FLAG_MOUSE_PRESSED) {
         if (Input::is_mouse_button_pressed(MouseButton::Left)) {
             float delta_px = mouse_pos.x - drag_start_x;
-            if (!dragging && std::abs(delta_px) >= 4.0f) {
-                dragging = true;
+            if (!(sb_flags & FLAG_DRAGGING) && std::abs(delta_px) >= 4.0f) {
+                _set_flag(FLAG_DRAGGING, true);
             }
-            if (dragging) {
+            if (sb_flags & FLAG_DRAGGING) {
                 double steps = std::floor(delta_px / 4.0f);
                 set_value(drag_start_value + steps * step);
             }
         } else {
-            if (!dragging && text_input_enabled) {
+            if (!(sb_flags & FLAG_DRAGGING) && is_text_input_enabled()) {
                 _begin_text_edit();
             }
-            mouse_pressed_in_field = false;
-            dragging = false;
+            _set_flag(FLAG_MOUSE_PRESSED, false);
+            _set_flag(FLAG_DRAGGING, false);
         }
     }
 
     // Procesamiento de entrada de texto cuando la edicion directa esta activa
-    if (editing_text) {
+    if (is_editing_text()) {
         if (!has_focus()) {
             _commit_text_edit();
             return;
@@ -257,23 +254,25 @@ void SpinBox::_process(float p_delta) {
         caret_blink_timer += p_delta;
         if (caret_blink_timer >= 0.5f) {
             caret_blink_timer = 0.0f;
-            caret_visible = !caret_visible;
+            _set_flag(FLAG_CARET_VISIBLE, !(sb_flags & FLAG_CARET_VISIBLE));
             queue_redraw();
         }
 
         const std::string& typed = Input::get_text_input();
         if (!typed.empty()) {
             bool modified = false;
+            bool all_sel = (sb_flags & FLAG_ALL_SELECTED) != 0;
             for (char c : typed) {
                 bool is_digit = std::isdigit(static_cast<unsigned char>(c)) != 0;
-                bool is_minus = (c == '-' && (text_all_selected || (caret_column == 0 && edit_buffer.find('-') == String::npos)));
-                bool is_dot   = (c == '.' && !rounded && (text_all_selected || edit_buffer.find('.') == String::npos));
+                bool is_minus = (c == '-' && (all_sel || (caret_column == 0 && edit_buffer.find('-') == String::npos)));
+                bool is_dot   = (c == '.' && !is_rounded() && (all_sel || edit_buffer.find('.') == String::npos));
 
                 if (is_digit || is_minus || is_dot) {
-                    if (text_all_selected) {
+                    if (all_sel) {
                         edit_buffer.clear();
                         caret_column = 0;
-                        text_all_selected = false;
+                        all_sel = false;
+                        _set_flag(FLAG_ALL_SELECTED, false);
                     }
                     edit_buffer.insert(caret_column, 1, c);
                     caret_column++;
@@ -283,50 +282,50 @@ void SpinBox::_process(float p_delta) {
             Input::clear_text_input();
             if (modified) {
                 caret_blink_timer = 0.0f;
-                caret_visible = true;
+                _set_flag(FLAG_CARET_VISIBLE, true);
                 queue_redraw();
             }
         }
 
         if (Input::is_key_just_pressed(Key::Backspace)) {
-            if (text_all_selected) {
+            if (sb_flags & FLAG_ALL_SELECTED) {
                 edit_buffer.clear();
                 caret_column = 0;
-                text_all_selected = false;
+                _set_flag(FLAG_ALL_SELECTED, false);
             } else if (caret_column > 0) {
                 edit_buffer.erase(caret_column - 1, 1);
                 caret_column--;
             }
             caret_blink_timer = 0.0f;
-            caret_visible = true;
+            _set_flag(FLAG_CARET_VISIBLE, true);
             queue_redraw();
         } else if (Input::is_key_just_pressed(Key::Delete)) {
-            if (text_all_selected) {
+            if (sb_flags & FLAG_ALL_SELECTED) {
                 edit_buffer.clear();
                 caret_column = 0;
-                text_all_selected = false;
+                _set_flag(FLAG_ALL_SELECTED, false);
             } else if (caret_column < edit_buffer.size()) {
                 edit_buffer.erase(caret_column, 1);
             }
             queue_redraw();
         } else if (Input::is_key_just_pressed(Key::Left)) {
-            text_all_selected = false;
+            _set_flag(FLAG_ALL_SELECTED, false);
             if (caret_column > 0) caret_column--;
             caret_blink_timer = 0.0f;
-            caret_visible = true;
+            _set_flag(FLAG_CARET_VISIBLE, true);
             queue_redraw();
         } else if (Input::is_key_just_pressed(Key::Right)) {
-            text_all_selected = false;
+            _set_flag(FLAG_ALL_SELECTED, false);
             if (caret_column < edit_buffer.size()) caret_column++;
             caret_blink_timer = 0.0f;
-            caret_visible = true;
+            _set_flag(FLAG_CARET_VISIBLE, true);
             queue_redraw();
         } else if (Input::is_key_just_pressed(Key::Home)) {
-            text_all_selected = false;
+            _set_flag(FLAG_ALL_SELECTED, false);
             caret_column = 0;
             queue_redraw();
         } else if (Input::is_key_just_pressed(Key::End)) {
-            text_all_selected = false;
+            _set_flag(FLAG_ALL_SELECTED, false);
             caret_column = edit_buffer.size();
             queue_redraw();
         } else if (Input::is_key_just_pressed(Key::Enter)) {
@@ -337,20 +336,15 @@ void SpinBox::_process(float p_delta) {
         return;
     }
 
-    // Ajuste con rueda del mouse sobre el control
     if (is_mouse_hovered()) {
         float scroll_y = Input::get_mouse_scroll().y;
         if (scroll_y > 0.0f) set_value(value + step);
         else if (scroll_y < 0.0f) set_value(value - step);
     }
 
-    // Ajuste por teclado con flechas arriba/abajo cuando tiene foco
     if (has_focus()) {
-        if (Input::is_action_just_pressed("ui_up")) {
-            set_value(value + step);
-        } else if (Input::is_action_just_pressed("ui_down")) {
-            set_value(value - step);
-        }
+        if (Input::is_action_just_pressed("ui_up"))        set_value(value + step);
+        else if (Input::is_action_just_pressed("ui_down")) set_value(value - step);
     }
 }
 
@@ -359,14 +353,15 @@ void SpinBox::_draw(RenderingGeometry* p_geometry) {
 
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
+    bool editable_now = is_editable();
+    bool editing_now  = is_editing_text();
 
-    Color bg_col = editable ? Color(0.11f, 0.13f, 0.17f, 1.0f) : Color(0.09f, 0.09f, 0.11f, 0.7f);
+    Color bg_col = editable_now ? Color(0.11f, 0.13f, 0.17f, 1.0f) : Color(0.09f, 0.09f, 0.11f, 0.7f);
     Color border_col = has_focus() ? Color(0.24f, 0.62f, 0.96f, 1.0f) : Color(0.30f, 0.34f, 0.42f, 1.0f);
 
     p_geometry->draw_rect(rect, bg_col * mod, true);
     p_geometry->draw_rect(rect, border_col * mod, false, has_focus() ? 2.0f : 1.0f);
 
-    // Dibuja los botones laterales de incremento y decremento
     Rect2 up_r = _get_up_button_rect(rect);
     Rect2 down_r = _get_down_button_rect(rect);
     Color btn_bg(0.18f, 0.21f, 0.27f, 1.0f);
@@ -378,34 +373,31 @@ void SpinBox::_draw(RenderingGeometry* p_geometry) {
 
     Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(15);
     if (active_font.is_valid()) {
-        String display = editing_text ? edit_buffer : _format_value();
+        String display = editing_now ? edit_buffer : _format_value();
         float line_h = active_font->get_line_height();
         Vector2 text_pos(
             std::floor(rect.position.x + 8.0f),
             std::floor(rect.position.y + (rect.size.y - line_h) * 0.5f)
         );
 
-        // Resalta toda la cadena en azul al iniciar la edicion directa
-        if (editing_text && text_all_selected && !display.empty()) {
+        if (editing_now && (sb_flags & FLAG_ALL_SELECTED) && !display.empty()) {
             float sel_w = std::min(active_font->get_string_size(display).x, std::max(0.0f, rect.size.x - 32.0f));
             p_geometry->draw_rect(Rect2(text_pos.x, text_pos.y - 1.0f, sel_w, line_h + 2.0f),
                                   Color(0.20f, 0.52f, 0.86f, 0.45f) * mod, true);
         }
 
-        Color text_col = editable ? Color(0.95f, 0.95f, 0.98f, 1.0f) : Color(0.65f, 0.65f, 0.70f, 0.7f);
+        Color text_col = editable_now ? Color(0.95f, 0.95f, 0.98f, 1.0f) : Color(0.65f, 0.65f, 0.70f, 0.7f);
         if (!display.empty()) {
             active_font->draw_text(p_geometry, text_pos, display, text_col * mod);
         }
 
-        // Cursor vertical parpadeante en modo escritura
-        if (editing_text && caret_visible) {
+        if (editing_now && (sb_flags & FLAG_CARET_VISIBLE)) {
             size_t clamped_col = std::min(caret_column, edit_buffer.size());
             float caret_x = text_pos.x + active_font->get_string_size(edit_buffer.substr(0, clamped_col)).x;
             caret_x = std::min(caret_x, up_r.position.x - 4.0f);
             p_geometry->draw_rect(Rect2(caret_x, text_pos.y, 1.5f, line_h), Color(0.95f, 0.96f, 0.98f, 1.0f) * mod, true);
         }
 
-        // Simbolos de incremento y decremento centrados en sus botones
         Vector2 plus_sz = active_font->get_string_size("+");
         active_font->draw_text(
             p_geometry,
@@ -432,16 +424,21 @@ Vector2 SpinBox::get_minimum_size() const {
 /*registro de clase*/
 
 void SpinBox::_bind_methods() {
-    ClassDB::add_property("value",              &SpinBox::set_value,              &SpinBox::get_value);
-    ClassDB::add_property("min",                &SpinBox::set_min,                &SpinBox::get_min);
-    ClassDB::add_property("max",                &SpinBox::set_max,                &SpinBox::get_max);
-    ClassDB::add_property("step",               &SpinBox::set_step,               &SpinBox::get_step);
-    ClassDB::add_property("rounded",            &SpinBox::set_rounded,            &SpinBox::is_rounded);
+    ClassDB::add_property_group<SpinBox>("Range");
+    ClassDB::add_property("value",   &SpinBox::set_value,   &SpinBox::get_value);
+    ClassDB::add_property("min",     &SpinBox::set_min,     &SpinBox::get_min);
+    ClassDB::add_property("max",     &SpinBox::set_max,     &SpinBox::get_max);
+    ClassDB::add_property("step",    &SpinBox::set_step,    &SpinBox::get_step);
+    ClassDB::add_property("rounded", &SpinBox::set_rounded, &SpinBox::is_rounded);
+
+    ClassDB::add_property_group<SpinBox>("SpinBox");
     ClassDB::add_property("editable",           &SpinBox::set_editable,           &SpinBox::is_editable);
     ClassDB::add_property("text_input_enabled", &SpinBox::set_text_input_enabled, &SpinBox::is_text_input_enabled);
     ClassDB::add_property("prefix",             &SpinBox::set_prefix,             &SpinBox::get_prefix);
     ClassDB::add_property("suffix",             &SpinBox::set_suffix,             &SpinBox::get_suffix);
-    ClassDB::add_property("font",               &SpinBox::set_font,               &SpinBox::get_font);
 
-    ClassDB::add_signal<SpinBox>("value_changed");
+    ClassDB::add_property_group<SpinBox>("Theme Overrides");
+    ClassDB::add_property("font", &SpinBox::set_font, &SpinBox::get_font);
+
+    ClassDB::add_signal<SpinBox>("value_changed", {}, "Input");
 }

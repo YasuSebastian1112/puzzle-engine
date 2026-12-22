@@ -187,22 +187,23 @@ void Scene::_pack_recursive(
     data.type = class_name;
     data.parent_index = p_parent_index;
 
-    auto groups = db.get_property_list(class_name);
+    // Serializa unicamente propiedades marcadas con PropertyUsage::Storage
+    auto groups = db.get_property_info_list(class_name);
     for (const auto& [_, props] : groups) {
-        for (const auto& prop_name : props) {
-            if (_should_skip_property(prop_name)) continue;
+        for (const auto& prop : props) {
+            if (!has_usage(prop.usage, PropertyUsage::Storage)) continue;
+            if (_should_skip_property(prop.name)) continue;
 
-            std::vector<std::string> current_args = db.get_property_args(p_node, class_name, prop_name);
+            std::vector<std::string> current_args = db.get_property_args(p_node, class_name, prop.name);
             if (current_args.empty()) continue;
 
-            // Registra la propiedad solo cuando su valor difiere del estado por defecto
             if (default_obj) {
-                std::vector<std::string> default_args = db.get_property_args(default_obj, class_name, prop_name);
+                std::vector<std::string> default_args = db.get_property_args(default_obj, class_name, prop.name);
                 if (current_args == default_args) continue;
             }
 
             ScenePropertyData prop_data;
-            prop_data.name = prop_name;
+            prop_data.name = prop.name;
             prop_data.args = std::move(current_args);
             data.properties.push_back(std::move(prop_data));
         }
@@ -401,4 +402,6 @@ void Scene::reload_from_file() {
 
 /*registro de clase*/
 
-void Scene::_bind_methods() {}
+void Scene::_bind_methods() {
+    ClassDB::bind_method("clear", &Scene::clear, "Scene");
+}

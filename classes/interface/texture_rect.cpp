@@ -11,6 +11,7 @@
 #include "core/class_db.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 /*ciclo de vida*/
 
@@ -44,15 +45,17 @@ void TextureRect::set_stretch_mode(StretchMode p_mode) {
 }
 
 void TextureRect::set_flip_h(bool p_flip) {
-    if (flip_h != p_flip) {
-        flip_h = p_flip;
+    if (is_flipped_h() != p_flip) {
+        if (p_flip) tex_flags |= FLAG_FLIP_H;
+        else        tex_flags &= static_cast<uint8_t>(~FLAG_FLIP_H);
         queue_redraw();
     }
 }
 
 void TextureRect::set_flip_v(bool p_flip) {
-    if (flip_v != p_flip) {
-        flip_v = p_flip;
+    if (is_flipped_v() != p_flip) {
+        if (p_flip) tex_flags |= FLAG_FLIP_V;
+        else        tex_flags &= static_cast<uint8_t>(~FLAG_FLIP_V);
         queue_redraw();
     }
 }
@@ -81,19 +84,16 @@ void TextureRect::_draw(RenderingGeometry* p_geometry) {
     Rect2 draw_rect = rect;
 
     switch (stretch_mode) {
-        // Conserva el tamano nativo alineado a la esquina superior izquierda
         case StretchMode::Keep: {
             draw_rect.size = Vector2(tex_w, tex_h);
             break;
         }
-        // Conserva el tamano nativo centrado en el rectangulo destino
         case StretchMode::KeepCentered: {
             draw_rect.size = Vector2(tex_w, tex_h);
             draw_rect.position.x += std::floor((rect.size.x - tex_w) * 0.5f);
             draw_rect.position.y += std::floor((rect.size.y - tex_h) * 0.5f);
             break;
         }
-        // Escala uniformemente preservando la relacion de aspecto con centrado opcional
         case StretchMode::KeepAspect:
         case StretchMode::KeepAspectCentered: {
             float scale = std::min(rect.size.x / tex_w, rect.size.y / tex_h);
@@ -104,14 +104,12 @@ void TextureRect::_draw(RenderingGeometry* p_geometry) {
             }
             break;
         }
-        // Estira la textura para cubrir el rectangulo completo
         case StretchMode::Scale:
         default:
             break;
     }
 
     float u0 = 0.0f, v0_uv = 0.0f, u1 = 1.0f, v1_uv = 1.0f;
-    // Extrae sub-region UV cuando la textura asignada es un AtlasTexture
     if (const AtlasTexture* atlas = Object::cast_to<AtlasTexture>(texture.ptr())) {
         Rect2 uv = atlas->get_uv_rect();
         u0    = uv.position.x;
@@ -120,8 +118,8 @@ void TextureRect::_draw(RenderingGeometry* p_geometry) {
         v1_uv = uv.position.y + uv.size.y;
     }
 
-    if (flip_h) std::swap(u0, u1);
-    if (flip_v) std::swap(v0_uv, v1_uv);
+    if (is_flipped_h()) std::swap(u0, u1);
+    if (is_flipped_v()) std::swap(v0_uv, v1_uv);
 
     p_geometry->push_quad(
         Vector2(draw_rect.position.x,                    draw_rect.position.y),
@@ -137,9 +135,10 @@ void TextureRect::_draw(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void TextureRect::_bind_methods() {
+    ClassDB::add_property_group<TextureRect>("TextureRect");
     ClassDB::add_property("texture",      &TextureRect::set_texture,      &TextureRect::get_texture);
-    ClassDB::add_property("expand_mode",  &TextureRect::set_expand_mode,  &TextureRect::get_expand_mode);
-    ClassDB::add_property("stretch_mode", &TextureRect::set_stretch_mode, &TextureRect::get_stretch_mode);
+    ClassDB::add_property("expand_mode",  &TextureRect::set_expand_mode,  &TextureRect::get_expand_mode,  PropertyHint::Enum, "ExpandMode");
+    ClassDB::add_property("stretch_mode", &TextureRect::set_stretch_mode, &TextureRect::get_stretch_mode, PropertyHint::Enum, "StretchMode");
     ClassDB::add_property("flip_h",       &TextureRect::set_flip_h,       &TextureRect::is_flipped_h);
     ClassDB::add_property("flip_v",       &TextureRect::set_flip_v,       &TextureRect::is_flipped_v);
 

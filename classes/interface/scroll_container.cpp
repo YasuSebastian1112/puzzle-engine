@@ -72,13 +72,12 @@ bool ScrollContainer::_has_scroll_consumer_under_mouse(const Node* p_node, const
         const Node* child = p_node->get_child(i);
         if (!child) continue;
 
-        const Interface* ui = Object::cast_to<Interface>(child);
-        if (ui) {
+        if (const Interface* ui = Object::cast_to<Interface>(child)) {
             if (!ui->is_visible()) continue;
-            if (ui->get_global_rect().has_point(p_mouse_pos)) {
+            if (ui->has_point(p_mouse_pos)) {
                 const char* cls = child->get_class_name();
                 if (cls) {
-                    String cname(cls);
+                    std::string_view cname(cls);
                     if (cname == "SpinBox" || cname == "TextEdit" || cname == "Tree" || cname == "ScrollContainer") {
                         return true;
                     }
@@ -99,11 +98,11 @@ void ScrollContainer::_sort_children() {
     Rect2 rect = get_global_rect();
     content_size = Vector2::ZERO;
 
-    // Selecciona el primer hijo visible como lienzo desplazable
+    // Selecciona el primer hijo visible no flotante como lienzo desplazable
     Interface* content = nullptr;
     for (size_t i = 0; i < get_child_count(); ++i) {
         Interface* child_ui = Object::cast_to<Interface>(get_child(i));
-        if (child_ui && child_ui->is_visible()) {
+        if (child_ui && child_ui->is_visible() && !child_ui->is_top_level()) {
             content = child_ui;
             break;
         }
@@ -120,7 +119,6 @@ void ScrollContainer::_sort_children() {
     Vector2 min_sz = content->get_minimum_size();
     float target_h = (vertical_scroll_mode == ScrollMode::Disabled) ? rect.size.y : std::max(rect.size.y, min_sz.y);
 
-    // Reserva espacio lateral para la barra vertical cuando el contenido excede la altura visible
     bool show_v = (vertical_scroll_mode == ScrollMode::ShowAlways) ||
                   (vertical_scroll_mode == ScrollMode::Auto && target_h > rect.size.y);
     float avail_w = show_v ? std::max(0.0f, rect.size.x - scrollbar_width - 2.0f) : rect.size.x;
@@ -133,7 +131,7 @@ void ScrollContainer::_sort_children() {
     scroll_horizontal = std::clamp(scroll_horizontal, 0.0f, max_scroll_x);
     scroll_vertical   = std::clamp(scroll_vertical,   0.0f, max_scroll_y);
 
-    // Ancla el contenido en la esquina superior izquierda para evitar centrados inesperados
+    content->set_rotation_locked(true);
     content->set_anchors_preset(LayoutPreset::TopLeft);
     content->set_size(content_size);
     content->set_position(Vector2(-scroll_horizontal, -scroll_vertical));
@@ -242,10 +240,11 @@ void ScrollContainer::_propagate_draw_internal(
 /*registro de clase*/
 
 void ScrollContainer::_bind_methods() {
+    ClassDB::add_property_group<ScrollContainer>("ScrollContainer");
     ClassDB::add_property("scroll_horizontal",      &ScrollContainer::set_scroll_horizontal,      &ScrollContainer::get_scroll_horizontal);
     ClassDB::add_property("scroll_vertical",        &ScrollContainer::set_scroll_vertical,        &ScrollContainer::get_scroll_vertical);
-    ClassDB::add_property("horizontal_scroll_mode", &ScrollContainer::set_horizontal_scroll_mode, &ScrollContainer::get_horizontal_scroll_mode);
-    ClassDB::add_property("vertical_scroll_mode",   &ScrollContainer::set_vertical_scroll_mode,   &ScrollContainer::get_vertical_scroll_mode);
+    ClassDB::add_property("horizontal_scroll_mode", &ScrollContainer::set_horizontal_scroll_mode, &ScrollContainer::get_horizontal_scroll_mode, PropertyHint::Enum, "ScrollMode");
+    ClassDB::add_property("vertical_scroll_mode",   &ScrollContainer::set_vertical_scroll_mode,   &ScrollContainer::get_vertical_scroll_mode,   PropertyHint::Enum, "ScrollMode");
     ClassDB::add_property("scroll_speed",           &ScrollContainer::set_scroll_speed,           &ScrollContainer::get_scroll_speed);
 
     ClassDB::bind_enum_constant<ScrollContainer>("ScrollMode", "Disabled",   ScrollMode::Disabled);

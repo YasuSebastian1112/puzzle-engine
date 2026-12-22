@@ -83,7 +83,7 @@ Vector2 Button::_get_cached_text_size() const {
     return cached_text_size;
 }
 
-void Button::_draw_rotated_quad(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint, float p_rot) const {
+void Button::_draw_textured_quad(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint) {
     if (!p_geometry || !p_tex.is_valid() || !p_tex->is_valid()) return;
 
     float u0 = 0.0f, v_top = 0.0f, u1 = 1.0f, v_bot = 1.0f;
@@ -95,21 +95,12 @@ void Button::_draw_rotated_quad(RenderingGeometry* p_geometry, const Ref<Texture
         v_bot = uv.position.y + uv.size.y;
     }
 
-    Vector2 v0(p_rect.position.x,                 p_rect.position.y);
-    Vector2 v1(p_rect.position.x + p_rect.size.x, p_rect.position.y);
-    Vector2 v2(p_rect.position.x + p_rect.size.x, p_rect.position.y + p_rect.size.y);
-    Vector2 v3(p_rect.position.x,                 p_rect.position.y + p_rect.size.y);
-
-    // Rota los 4 vertices alrededor del pivote global cuando el boton o su contenedor estan rotados
-    if (std::abs(p_rot) > 0.0001f) {
-        v0 = rotate_point_around_pivot(v0, p_rot);
-        v1 = rotate_point_around_pivot(v1, p_rot);
-        v2 = rotate_point_around_pivot(v2, p_rot);
-        v3 = rotate_point_around_pivot(v3, p_rot);
-    }
-
+    // La rotacion global es aplicada automaticamente por la pila 2D de RenderingGeometry
     p_geometry->push_quad(
-        v0, v1, v2, v3,
+        Vector2(p_rect.position.x,                 p_rect.position.y),
+        Vector2(p_rect.position.x + p_rect.size.x, p_rect.position.y),
+        Vector2(p_rect.position.x + p_rect.size.x, p_rect.position.y + p_rect.size.y),
+        Vector2(p_rect.position.x,                 p_rect.position.y + p_rect.size.y),
         Vector2(u0, v_top), Vector2(u1, v_top), Vector2(u1, v_bot), Vector2(u0, v_bot),
         p_tint,
         p_tex->get_rid()
@@ -272,9 +263,8 @@ void Button::_draw(RenderingGeometry* p_geometry) {
 
     Rect2 rect = get_global_rect();
     Color mod  = get_global_modulate();
-    float rot  = get_global_rotation();
 
-    // Renderiza textura directa rotada o StyleBox por estado
+    // Renderiza textura directa o StyleBox por estado
     if (texture.is_valid() && texture->is_valid()) {
         Color tint = Color::white();
         switch (current_draw_mode) {
@@ -283,7 +273,7 @@ void Button::_draw(RenderingGeometry* p_geometry) {
             case DrawMode::Disabled: tint = Color(0.55f, 0.55f, 0.55f, 0.6f); break;
             default: break;
         }
-        _draw_rotated_quad(p_geometry, texture, rect, tint * mod, rot);
+        _draw_textured_quad(p_geometry, texture, rect, tint * mod);
     } else {
         _ensure_default_styles();
         const Ref<StyleBox>* active_style = &style_normal;
@@ -332,7 +322,7 @@ void Button::_draw(RenderingGeometry* p_geometry) {
                 icon_size.x,
                 icon_size.y
             );
-            _draw_rotated_quad(p_geometry, icon, icon_r, active_icon_col * mod, rot);
+            _draw_textured_quad(p_geometry, icon, icon_r, active_icon_col * mod);
             return;
         }
 
@@ -346,7 +336,7 @@ void Button::_draw(RenderingGeometry* p_geometry) {
                 icon_size.x,
                 icon_size.y
             );
-            _draw_rotated_quad(p_geometry, icon, icon_r, active_icon_col * mod, rot);
+            _draw_textured_quad(p_geometry, icon, icon_r, active_icon_col * mod);
 
             if (font.is_valid()) {
                 Vector2 text_pos(
@@ -366,7 +356,7 @@ void Button::_draw(RenderingGeometry* p_geometry) {
             icon_size.x,
             icon_size.y
         );
-        _draw_rotated_quad(p_geometry, icon, icon_r, active_icon_col * mod, rot);
+        _draw_textured_quad(p_geometry, icon, icon_r, active_icon_col * mod);
 
         if (font.is_valid()) {
             Vector2 text_pos(
@@ -416,14 +406,22 @@ Vector2 Button::get_minimum_size() const {
 /*registro de clase*/
 
 void Button::_bind_methods() {
-    ClassDB::add_property("text",           &Button::set_text,           &Button::get_text);
-    ClassDB::add_property("disabled",       &Button::set_disabled,       &Button::is_disabled);
+    ClassDB::add_property_group<Button>("Button");
+    ClassDB::add_property("text",          &Button::set_text,          &Button::get_text);
+    ClassDB::add_property("disabled",      &Button::set_disabled,      &Button::is_disabled);
+    ClassDB::add_property("icon",          &Button::set_icon,          &Button::get_icon);
+    ClassDB::add_property("icon_modulate", &Button::set_icon_modulate, &Button::get_icon_modulate);
+    ClassDB::add_property("icon_size",     &Button::set_icon_size,     &Button::get_icon_size);
+    ClassDB::add_property("icon_layout",   &Button::set_icon_layout,   &Button::get_icon_layout, PropertyHint::Enum, "IconLayout");
+
+    ClassDB::add_property_group<Button>("Theme Overrides");
+    ClassDB::add_property_subgroup<Button>("Fonts");
     ClassDB::add_property("font",           &Button::set_font,           &Button::get_font);
+
+    ClassDB::add_property_subgroup<Button>("Textures");
     ClassDB::add_property("texture",        &Button::set_texture,        &Button::get_texture);
-    ClassDB::add_property("icon",           &Button::set_icon,           &Button::get_icon);
-    ClassDB::add_property("icon_modulate",  &Button::set_icon_modulate,  &Button::get_icon_modulate);
-    ClassDB::add_property("icon_size",      &Button::set_icon_size,      &Button::get_icon_size);
-    ClassDB::add_property("icon_layout",    &Button::set_icon_layout,    &Button::get_icon_layout, PropertyHint::Enum, "IconLayout");
+
+    ClassDB::add_property_subgroup<Button>("Styles");
     ClassDB::add_property("style_normal",   &Button::set_style_normal,   &Button::get_style_normal);
     ClassDB::add_property("style_hover",    &Button::set_style_hover,    &Button::get_style_hover);
     ClassDB::add_property("style_pressed",  &Button::set_style_pressed,  &Button::get_style_pressed);
@@ -434,7 +432,7 @@ void Button::_bind_methods() {
     ClassDB::bind_enum_constant<Button>("IconLayout", "Top",      IconLayout::Top);
     ClassDB::bind_enum_constant<Button>("IconLayout", "IconOnly", IconLayout::IconOnly);
 
-    ClassDB::add_signal<Button>("pressed");
-    ClassDB::add_signal<Button>("button_down");
-    ClassDB::add_signal<Button>("button_up");
+    ClassDB::add_signal<Button>("pressed",     {}, "Input");
+    ClassDB::add_signal<Button>("button_down", {}, "Input");
+    ClassDB::add_signal<Button>("button_up",   {}, "Input");
 }

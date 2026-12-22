@@ -252,34 +252,36 @@ void EditorWorkspace::_connect_docks() {
             dock_scene_tree->load_scene(p_res_path);
         }
     });
+
     // Sincroniza el nodo seleccionado con Viewport 2D e Inspector
     dock_scene_tree->set_on_node_selected([this](Node* p_node) {
-    if (workspace_2d) {
-        workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
-        workspace_2d->set_selected_node(p_node);
-    }
-    if (dock_inspector) {
-        dock_inspector->inspect_node(p_node);
-    }
+        if (workspace_2d) {
+            workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
+            workspace_2d->set_selected_node(p_node);
+        }
+        if (dock_inspector) {
+            dock_inspector->inspect_node(p_node);
+        }
     });
 
-    // Repinta el Viewport 2D al modificar cualquier propiedad desde el Inspector
-    dock_inspector->set_on_property_changed([this](Node*, const String&) {
-    if (workspace_2d) {
-        workspace_2d->refresh_canvas();
-    }
+    // Refresca Viewport e Inspector al renombrar, mover, bloquear o cambiar visibilidad desde el arbol
+    dock_scene_tree->set_on_scene_modified([this]() {
+        if (workspace_2d) {
+            workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
+            workspace_2d->refresh_canvas();
+        }
+        if (dock_inspector) {
+            dock_inspector->refresh();
+        }
     });
-
 
     // Al editar propiedades en el Inspector: repinta el Viewport y refresca el arbol si cambio el nombre
     dock_inspector->set_on_property_changed([this](Node*, const String& p_prop_name) {
         if (workspace_2d) {
             workspace_2d->refresh_canvas();
         }
-        if (dock_scene_tree) {
-            if (p_prop_name == "name") {
-                dock_scene_tree->refresh_tree(true);
-            }
+        if (dock_scene_tree && p_prop_name == "name") {
+            dock_scene_tree->refresh_tree(true);
         }
     });
 
@@ -296,7 +298,6 @@ void EditorWorkspace::_connect_docks() {
             dock_inspector->refresh();
         }
     });
-
 }
 
 /*proyecto y navegacion de workspaces*/

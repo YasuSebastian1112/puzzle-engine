@@ -36,10 +36,11 @@ bool FileAccess::_open_internal(const String& p_path, ModeFlags p_mode, bool p_a
 
     target_path = p_path;
     mode = p_mode;
-    write_failed = false;
+    file_flags = 0;
 
     // La escritura atomica aplica unicamente cuando se crea o sobrescribe un archivo completo
-    atomic_write = p_atomic_write && (p_mode == ModeFlags::Write || p_mode == ModeFlags::WriteRead);
+    bool use_atomic = p_atomic_write && (p_mode == ModeFlags::Write || p_mode == ModeFlags::WriteRead);
+    if (use_atomic) file_flags |= FLAG_ATOMIC_WRITE;
 
     // Asegura que los directorios padre existan antes de abrir en modo escritura
     if (p_mode != ModeFlags::Read) {
@@ -65,7 +66,7 @@ bool FileAccess::_open_internal(const String& p_path, ModeFlags p_mode, bool p_a
     }
 
     String open_target = target_path;
-    if (atomic_write) {
+    if (use_atomic) {
         temp_path = target_path + ".tmp";
         open_target = temp_path;
     }
@@ -73,7 +74,7 @@ bool FileAccess::_open_internal(const String& p_path, ModeFlags p_mode, bool p_a
     stream.open(open_target, flags);
     if (!stream.is_open()) {
         last_error = "No se pudo abrir el archivo: " + open_target;
-        atomic_write = false;
+        file_flags &= static_cast<uint8_t>(~FLAG_ATOMIC_WRITE);
         temp_path.clear();
         return false;
     }
@@ -139,25 +140,25 @@ bool FileAccess::close() {
     if (mode != ModeFlags::Read) {
         stream.flush();
         if (stream.fail()) {
-            write_failed = true;
+            file_flags |= FLAG_WRITE_FAILED;
         }
     }
 
     stream.close();
 
     // Si es escritura atomica, reemplaza el archivo destino solo cuando todo se escribio sin errores
-    if (atomic_write && !temp_path.empty()) {
+    if ((file_flags & FLAG_ATOMIC_WRITE) && !temp_path.empty()) {
         std::error_code ec;
-        if (write_failed) {
+        if (file_flags & FLAG_WRITE_FAILED) {
             fs::remove(fs::path(temp_path), ec);
-            atomic_write = false;
+            file_flags &= static_cast<uint8_t>(~FLAG_ATOMIC_WRITE);
             temp_path.clear();
             last_error = "Escritura abortada por error de flujo; archivo original preservado.";
             return false;
         }
 
         fs::rename(fs::path(temp_path), fs::path(target_path), ec);
-        atomic_write = false;
+        file_flags &= static_cast<uint8_t>(~FLAG_ATOMIC_WRITE);
         temp_path.clear();
 
         if (ec) {
@@ -166,11 +167,11 @@ bool FileAccess::close() {
         }
     }
 
-    return !write_failed;
+    return (file_flags & FLAG_WRITE_FAILED) == 0;
 }
 
 void FileAccess::abort() {
-    write_failed = true;
+    file_flags |= FLAG_WRITE_FAILED;
     close();
 }
 
@@ -243,7 +244,7 @@ bool FileAccess::store_string(const String& p_text) {
 
     stream.write(p_text.data(), static_cast<std::streamsize>(p_text.size()));
     if (stream.fail()) {
-        write_failed = true;
+        file_flags |= FLAG_WRITE_FAILED;
         return false;
     }
     return true;
@@ -271,7 +272,7 @@ bool FileAccess::store_buffer(const uint8_t* p_data, size_t p_size) {
 
     stream.write(reinterpret_cast<const char*>(p_data), static_cast<std::streamsize>(p_size));
     if (stream.fail()) {
-        write_failed = true;
+        file_flags |= FLAG_WRITE_FAILED;
         return false;
     }
     return true;
@@ -320,6 +321,9 @@ bool FileAccess::store_float(float p_val) {
 /*registro de clase*/
 
 void FileAccess::_bind_methods() {
+    ClassDB::bind_method("flush", &FileAccess::flush, "IO");
+    ClassDB::bind_method("abort", &FileAccess::abort, "IO");
+
     ClassDB::bind_enum_constant<FileAccess>("ModeFlags", "Read",      ModeFlags::Read);
     ClassDB::bind_enum_constant<FileAccess>("ModeFlags", "Write",     ModeFlags::Write);
     ClassDB::bind_enum_constant<FileAccess>("ModeFlags", "ReadWrite", ModeFlags::ReadWrite);

@@ -56,7 +56,7 @@ void CheckBox::_process(float p_delta) {
     if (is_disabled() || !is_visible_in_tree()) return;
 
     // Alterna el estado al soltar el clic sobre el control o confirmar por teclado
-    bool clicked = was_pressed && is_mouse_hovered() && Input::is_mouse_button_just_released(MouseButton::Left);
+    bool clicked  = was_pressed && is_mouse_hovered() && Input::is_mouse_button_just_released(MouseButton::Left);
     bool accepted = was_pressed && has_focus() && Input::is_action_just_released("ui_accept");
     if (clicked || accepted) {
         set_button_pressed(!button_pressed);
@@ -67,7 +67,7 @@ void CheckBox::_draw(RenderingGeometry* p_geometry) {
     if (!p_geometry) return;
 
     Rect2 rect = get_global_rect();
-    Color mod = get_global_modulate();
+    Color mod  = get_global_modulate();
 
     float box_y = std::floor(rect.position.y + (rect.size.y - box_size) * 0.5f);
     Rect2 box_rect(rect.position.x + 2.0f, box_y, box_size, box_size);
@@ -101,12 +101,12 @@ void CheckBox::_draw(RenderingGeometry* p_geometry) {
         p_geometry->draw_rect(inner, Color::white() * mod, true);
     }
 
-    // Dibuja la etiqueta alineada verticalmente a la derecha de la casilla
+    // Reutiliza la cache de tamano de texto de Button para evitar recalculos por frame
     const String& label = get_text();
     if (!label.empty()) {
-        Ref<FontResource> active_font = get_font().is_valid() ? get_font() : FontResource::get_default_font(16);
+        Vector2 text_sz = _get_cached_text_size();
+        const Ref<FontResource>& active_font = get_font();
         if (active_font.is_valid()) {
-            Vector2 text_sz = active_font->get_string_size(label);
             Vector2 text_pos(
                 std::floor(box_rect.position.x + box_size + separation),
                 std::floor(rect.position.y + (rect.size.y - text_sz.y) * 0.5f)
@@ -124,14 +124,10 @@ Vector2 CheckBox::get_minimum_size() const {
     float w = box_size + 4.0f;
     float h = box_size + 6.0f;
 
-    const String& label = get_text();
-    if (!label.empty()) {
-        Ref<FontResource> active_font = get_font().is_valid() ? get_font() : FontResource::get_default_font(16);
-        if (active_font.is_valid()) {
-            Vector2 text_sz = active_font->get_string_size(label);
-            w += separation + text_sz.x + 6.0f;
-            h = std::max(h, text_sz.y + 6.0f);
-        }
+    if (!get_text().empty()) {
+        Vector2 text_sz = _get_cached_text_size();
+        w += separation + text_sz.x + 6.0f;
+        h = std::max(h, text_sz.y + 6.0f);
     }
 
     return Vector2(std::max(min_sz.x, w), std::max(min_sz.y, h));
@@ -140,9 +136,10 @@ Vector2 CheckBox::get_minimum_size() const {
 /*registro de clase*/
 
 void CheckBox::_bind_methods() {
+    ClassDB::add_property_group<CheckBox>("CheckBox");
     ClassDB::add_property("button_pressed", &CheckBox::set_button_pressed, &CheckBox::is_button_pressed);
     ClassDB::add_property("box_size",       &CheckBox::set_box_size,       &CheckBox::get_box_size);
     ClassDB::add_property("separation",     &CheckBox::set_separation,     &CheckBox::get_separation);
 
-    ClassDB::add_signal<CheckBox>("toggled");
+    ClassDB::add_signal<CheckBox>("toggled", {}, "Input");
 }

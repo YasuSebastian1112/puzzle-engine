@@ -15,7 +15,7 @@
 /*ciclo de vida*/
 
 Slider::Slider(const String& p_name, bool p_vertical)
-    : Interface(p_name), vertical(p_vertical) {
+    : Interface(p_name), slider_flags(FLAG_EDITABLE | (p_vertical ? FLAG_VERTICAL : 0u)) {
     set_size(p_vertical ? Vector2(22.0f, 160.0f) : Vector2(160.0f, 22.0f));
     set_focus_mode(FocusMode::All);
 }
@@ -44,7 +44,7 @@ void Slider::set_ratio(double p_ratio) {
 
 void Slider::_update_value_from_mouse(const Vector2& p_mouse_pos) {
     Rect2 rect = get_global_rect();
-    if (vertical) {
+    if (is_vertical()) {
         float usable = std::max(1.0f, rect.size.y - grabber_radius * 2.0f);
         float rel = (rect.position.y + rect.size.y - grabber_radius - p_mouse_pos.y) / usable;
         set_ratio(static_cast<double>(rel));
@@ -55,7 +55,7 @@ void Slider::_update_value_from_mouse(const Vector2& p_mouse_pos) {
     }
 }
 
-void Slider::_draw_texture_rect(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint) const {
+void Slider::_draw_texture_rect(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint) {
     if (!p_geometry || !p_tex.is_valid() || !p_tex->is_valid()) return;
 
     p_geometry->push_quad(
@@ -99,16 +99,20 @@ void Slider::set_step(double p_step) {
 }
 
 void Slider::set_editable(bool p_editable) {
-    if (editable != p_editable) {
-        editable = p_editable;
-        if (!editable) dragging = false;
+    if (is_editable() != p_editable) {
+        if (p_editable) {
+            slider_flags |= FLAG_EDITABLE;
+        } else {
+            slider_flags &= static_cast<uint8_t>(~(FLAG_EDITABLE | FLAG_DRAGGING));
+        }
         queue_redraw();
     }
 }
 
 void Slider::set_vertical(bool p_vertical) {
-    if (vertical != p_vertical) {
-        vertical = p_vertical;
+    if (is_vertical() != p_vertical) {
+        if (p_vertical) slider_flags |= FLAG_VERTICAL;
+        else            slider_flags &= static_cast<uint8_t>(~FLAG_VERTICAL);
         _invalidate_global_rect();
         queue_redraw();
     }
@@ -141,16 +145,16 @@ void Slider::set_icon_grabber_disabled(const Ref<Texture>& p_tex)            { i
 /*procesamiento y render*/
 
 bool Slider::_consumes_focus_navigation(Side p_side) const {
-    if (!editable) return false;
-    return vertical ? (p_side == Side::Top || p_side == Side::Bottom)
-                    : (p_side == Side::Left || p_side == Side::Right);
+    if (!is_editable()) return false;
+    return is_vertical() ? (p_side == Side::Top || p_side == Side::Bottom)
+                         : (p_side == Side::Left || p_side == Side::Right);
 }
 
 void Slider::_process(float p_delta) {
     Interface::_process(p_delta);
 
-    if (!editable || !is_visible_in_tree()) {
-        dragging = false;
+    if (!is_editable() || !is_visible_in_tree()) {
+        slider_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
         return;
     }
 
@@ -159,25 +163,25 @@ void Slider::_process(float p_delta) {
     if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
         if (is_mouse_hovered()) {
             grab_focus();
-            dragging = true;
+            slider_flags |= FLAG_DRAGGING;
             _update_value_from_mouse(mouse_pos);
         } else {
             release_focus();
         }
     }
 
-    if (dragging) {
+    if (slider_flags & FLAG_DRAGGING) {
         if (Input::is_mouse_button_pressed(MouseButton::Left)) {
             _update_value_from_mouse(mouse_pos);
         } else {
-            dragging = false;
+            slider_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
         }
     }
 
     // Ajuste fino con teclado cuando el slider tiene el foco activo
     if (has_focus()) {
         double inc = (step > 0.0) ? step : (max_value - min_value) * 0.05;
-        if (vertical) {
+        if (is_vertical()) {
             if (Input::is_action_just_pressed("ui_up"))   set_value(value + inc);
             if (Input::is_action_just_pressed("ui_down")) set_value(value - inc);
         } else {
@@ -193,13 +197,15 @@ void Slider::_draw(RenderingGeometry* p_geometry) {
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
     float ratio = static_cast<float>(get_ratio());
-    bool highlighted = editable && (dragging || is_mouse_hovered() || has_focus());
+    bool editable_now = is_editable();
+    bool dragging_now = (slider_flags & FLAG_DRAGGING) != 0;
+    bool highlighted  = editable_now && (dragging_now || is_mouse_hovered() || has_focus());
 
     Rect2 track_rect;
     Rect2 fill_rect;
     Vector2 knob_center;
 
-    if (vertical) {
+    if (is_vertical()) {
         float cx = rect.position.x + rect.size.x * 0.5f;
         float top_y = rect.position.y + grabber_radius;
         float usable = std::max(1.0f, rect.size.y - grabber_radius * 2.0f);
@@ -219,7 +225,7 @@ void Slider::_draw(RenderingGeometry* p_geometry) {
         knob_center = Vector2(knob_x, cy);
     }
 
-    // 1. Fondo de la pista (textura de gradiente, StyleBox o rectangulo por defecto)
+    // Fondo de la pista usando textura de gradiente, StyleBox o rectangulo por defecto
     if (track_texture.is_valid() && track_texture->is_valid()) {
         _draw_texture_rect(p_geometry, track_texture, track_rect, Color::white() * mod);
     } else if (style_slider.is_valid()) {
@@ -228,7 +234,7 @@ void Slider::_draw(RenderingGeometry* p_geometry) {
         p_geometry->draw_rect(track_rect, Color(0.14f, 0.16f, 0.21f, 1.0f) * mod, true);
     }
 
-    // 2. Area rellena (se omite si hay textura de pista para no tapar gradientes)
+    // Area rellena cuando no hay textura de pista personalizada
     if (!track_texture.is_valid() || !track_texture->is_valid()) {
         const Ref<StyleBox>& active_area = (highlighted && style_grabber_area_highlight.is_valid())
             ? style_grabber_area_highlight
@@ -237,24 +243,24 @@ void Slider::_draw(RenderingGeometry* p_geometry) {
         if (active_area.is_valid()) {
             active_area->draw(p_geometry, fill_rect, mod);
         } else {
-            Color fill_col = editable ? Color(0.20f, 0.56f, 0.90f, 1.0f) : Color(0.32f, 0.34f, 0.38f, 0.6f);
+            Color fill_col = editable_now ? Color(0.20f, 0.56f, 0.90f, 1.0f) : Color(0.32f, 0.34f, 0.38f, 0.6f);
             p_geometry->draw_rect(fill_rect, fill_col * mod, true);
         }
     }
 
-    // 3. Selector (grabber): textura personalizada segun estado o circulo vectorial
+    // Selector con textura segun estado o circulo vectorial de respaldo
     Ref<Texture> active_icon;
-    if (!editable && icon_grabber_disabled.is_valid())      active_icon = icon_grabber_disabled;
-    else if (highlighted && icon_grabber_highlight.is_valid()) active_icon = icon_grabber_highlight;
-    else if (icon_grabber.is_valid())                       active_icon = icon_grabber;
+    if (!editable_now && icon_grabber_disabled.is_valid())      active_icon = icon_grabber_disabled;
+    else if (highlighted && icon_grabber_highlight.is_valid())  active_icon = icon_grabber_highlight;
+    else if (icon_grabber.is_valid())                           active_icon = icon_grabber;
 
     if (active_icon.is_valid() && active_icon->is_valid()) {
         float d = grabber_radius * 2.0f;
         Rect2 icon_r(std::floor(knob_center.x - grabber_radius), std::floor(knob_center.y - grabber_radius), d, d);
         _draw_texture_rect(p_geometry, active_icon, icon_r, Color::white() * mod);
     } else {
-        Color knob_col = dragging ? Color::white()
-                       : highlighted ? Color(0.88f, 0.94f, 1.0f, 1.0f)
+        Color knob_col = dragging_now ? Color::white()
+                       : highlighted  ? Color(0.88f, 0.94f, 1.0f, 1.0f)
                        : Color(0.72f, 0.76f, 0.84f, 1.0f);
         p_geometry->draw_circle(knob_center, grabber_radius, knob_col * mod, true, 18);
     }
@@ -262,7 +268,7 @@ void Slider::_draw(RenderingGeometry* p_geometry) {
 
 Vector2 Slider::get_minimum_size() const {
     Vector2 min_sz = get_custom_minimum_size();
-    if (vertical) {
+    if (is_vertical()) {
         return Vector2(std::max(min_sz.x, grabber_radius * 2.0f + 4.0f), std::max(min_sz.y, 48.0f));
     }
     return Vector2(std::max(min_sz.x, 48.0f), std::max(min_sz.y, grabber_radius * 2.0f + 4.0f));
@@ -271,23 +277,31 @@ Vector2 Slider::get_minimum_size() const {
 /*registro de clase*/
 
 void Slider::_bind_methods() {
-    ClassDB::add_property("value",                        &Slider::set_value,                        &Slider::get_value);
-    ClassDB::add_property("min",                          &Slider::set_min,                          &Slider::get_min);
-    ClassDB::add_property("max",                          &Slider::set_max,                          &Slider::get_max);
-    ClassDB::add_property("step",                         &Slider::set_step,                         &Slider::get_step);
-    ClassDB::add_property("editable",                     &Slider::set_editable,                     &Slider::is_editable);
-    ClassDB::add_property("vertical",                     &Slider::set_vertical,                     &Slider::is_vertical);
-    ClassDB::add_property("grabber_radius",               &Slider::set_grabber_radius,               &Slider::get_grabber_radius);
-    ClassDB::add_property("track_thickness",              &Slider::set_track_thickness,              &Slider::get_track_thickness);
+    ClassDB::add_property_group<Slider>("Range");
+    ClassDB::add_property("value", &Slider::set_value, &Slider::get_value);
+    ClassDB::add_property("min",   &Slider::set_min,   &Slider::get_min);
+    ClassDB::add_property("max",   &Slider::set_max,   &Slider::get_max);
+    ClassDB::add_property("step",  &Slider::set_step,  &Slider::get_step);
+
+    ClassDB::add_property_group<Slider>("Slider");
+    ClassDB::add_property("editable",        &Slider::set_editable,        &Slider::is_editable);
+    ClassDB::add_property("vertical",        &Slider::set_vertical,        &Slider::is_vertical);
+    ClassDB::add_property("grabber_radius",  &Slider::set_grabber_radius,  &Slider::get_grabber_radius);
+    ClassDB::add_property("track_thickness", &Slider::set_track_thickness, &Slider::get_track_thickness);
+
+    ClassDB::add_property_group<Slider>("Theme Overrides");
+    ClassDB::add_property_subgroup<Slider>("Styles");
     ClassDB::add_property("style_slider",                 &Slider::set_style_slider,                 &Slider::get_style_slider);
     ClassDB::add_property("style_grabber_area",           &Slider::set_style_grabber_area,           &Slider::get_style_grabber_area);
     ClassDB::add_property("style_grabber_area_highlight", &Slider::set_style_grabber_area_highlight, &Slider::get_style_grabber_area_highlight);
-    ClassDB::add_property("track_texture",                &Slider::set_track_texture,                &Slider::get_track_texture);
-    ClassDB::add_property("icon_grabber",                 &Slider::set_icon_grabber,                 &Slider::get_icon_grabber);
-    ClassDB::add_property("icon_grabber_highlight",       &Slider::set_icon_grabber_highlight,       &Slider::get_icon_grabber_highlight);
-    ClassDB::add_property("icon_grabber_disabled",        &Slider::set_icon_grabber_disabled,        &Slider::get_icon_grabber_disabled);
 
-    ClassDB::add_signal<Slider>("value_changed");
+    ClassDB::add_property_subgroup<Slider>("Textures");
+    ClassDB::add_property("track_texture",          &Slider::set_track_texture,          &Slider::get_track_texture);
+    ClassDB::add_property("icon_grabber",           &Slider::set_icon_grabber,           &Slider::get_icon_grabber);
+    ClassDB::add_property("icon_grabber_highlight", &Slider::set_icon_grabber_highlight, &Slider::get_icon_grabber_highlight);
+    ClassDB::add_property("icon_grabber_disabled",  &Slider::set_icon_grabber_disabled,  &Slider::get_icon_grabber_disabled);
+
+    ClassDB::add_signal<Slider>("value_changed", {}, "Input");
 }
 
 void HSlider::_bind_methods() {}

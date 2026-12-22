@@ -50,8 +50,8 @@ Vector2 PanelContainer::get_minimum_size() const {
     Vector2 max_sz(0.0f, 0.0f);
     const size_t count = get_child_count();
     for (size_t i = 0; i < count; ++i) {
-        Interface* child = Object::cast_to<Interface>(get_child(i));
-        if (!child || !child->is_visible()) continue;
+        const Interface* child = Object::cast_to<Interface>(get_child(i));
+        if (!child || !child->is_visible() || child->is_top_level()) continue;
 
         Vector2 min_sz = child->get_minimum_size();
         max_sz.x = std::max(max_sz.x, min_sz.x);
@@ -83,7 +83,7 @@ void PanelContainer::_sort_children() {
     const size_t count = get_child_count();
     for (size_t i = 0; i < count; ++i) {
         Interface* child = Object::cast_to<Interface>(get_child(i));
-        if (child && child->is_visible()) {
+        if (child && child->is_visible() && !child->is_top_level()) {
             fit_child_in_rect(child, inner_rect);
         }
     }
@@ -103,5 +103,6 @@ void PanelContainer::_draw(RenderingGeometry* p_geometry) {
 /*registro de clase*/
 
 void PanelContainer::_bind_methods() {
+    ClassDB::add_property_group<PanelContainer>("Theme Overrides");
     ClassDB::add_property("panel_style", &PanelContainer::set_panel_style, &PanelContainer::get_panel_style);
 }

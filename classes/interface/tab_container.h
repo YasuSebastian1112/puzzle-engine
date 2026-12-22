@@ -52,8 +52,6 @@ private:
     int current_tab = -1;
     int hovered_tab = -1;
     float tab_height = 30.0f;
-
-    std::vector<Rect2> _compute_tab_rects(const Rect2& p_rect) const;
 };
 
 /*contenedor con pestanas*/
@@ -94,7 +92,4 @@ private:
     int hovered_tab = -1;
     float tab_bar_height = 30.0f;
     bool tabs_visible = true;
-
-    std::vector<Interface*> _get_tab_children() const;
-    std::vector<Rect2> _compute_header_rects(const Rect2& p_rect, const std::vector<Interface*>& p_children) const;
 };
