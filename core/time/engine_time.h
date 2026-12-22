@@ -38,6 +38,11 @@ public:
 
     static void set_target_fps(uint32_t p_fps) { target_fps = p_fps; }
     static uint32_t get_target_fps() { return target_fps; }
+
+    // Activa o desactiva la espera activa final (desactivada por defecto para minimo consumo de CPU)
+    static void set_precise_frame_pacing(bool p_enabled) { precise_frame_pacing = p_enabled; }
+    static bool is_precise_frame_pacing() { return precise_frame_pacing; }
+
     static void delay_to_target_fps();
 
 private:
@@ -49,6 +54,7 @@ private:
     static inline Clock::time_point frame_start_time;
 
     static inline uint32_t target_fps = 60;
+    static inline bool precise_frame_pacing = false;
     static inline float delta = 0.0f;
     static inline float max_delta = 0.1f;
     static inline float time_scale = 1.0f;

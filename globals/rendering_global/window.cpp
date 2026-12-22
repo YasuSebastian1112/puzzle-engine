@@ -132,10 +132,37 @@ Window::~Window() {
     rendering_device.destroy_window();
 }
 
+
+
+/*propiedades de ventana*/
+
+void Window::set_title(const String& p_title) {
+    title = p_title;
+    rendering_device.set_window_title(p_title);
+}
+
+void Window::set_vsync(bool p_enabled) {
+    vsync = p_enabled;
+    rendering_device.set_vsync(p_enabled);
+}
+
+bool Window::set_icon(const String& p_filepath) {
+    clear_icon();
+    if (m_title_bar_icon.load_from_file(p_filepath.c_str(), false)) {
+        m_icon_loaded = true;
+        return true;
+    }
+    return false;
+}
+
 bool Window::initialize(const String& p_title, const Size2i& p_size, const Point2i& p_pos, Type p_type) {
     title = p_title;
     type = p_type;
     position = p_pos;
+
+    // Activa el modo de bajo consumo por defecto en ventanas de tipo Editor
+    m_low_processor_mode = (type == Type::Editor);
+    m_needs_redraw = true;
 
     m_game_viewport.set_base_size(p_size);
 
@@ -160,10 +187,11 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
         m_cursor_vresize = glfwCreateStandardCursor(GLFW_VRESIZE_CURSOR);
         m_cursor_nesw    = glfwCreateStandardCursor(GLFW_RESIZE_NESW_CURSOR);
         m_cursor_nwse    = glfwCreateStandardCursor(GLFW_RESIZE_NWSE_CURSOR);
+        m_current_cursor = m_cursor_arrow;
 
         glfwSetWindowUserPointer(win, this);
 
-        // Sincroniza framebuffer y viewports cuando el sistema operativo cambia el tamano
+        // Sincroniza framebuffer, viewports y solicita redibujo cuando el SO cambia el tamano
         glfwSetFramebufferSizeCallback(win, [](GLFWwindow* p_win, int width, int height) {
             Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win));
             if (!self || width <= 0 || height <= 0) return;
@@ -172,6 +200,7 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             self->rendering_device.set_screen_size(Size2i(width, height));
             self->rendering_device.set_viewport(Point2i(0, 0), Size2i(width, height));
             self->update_viewports(width, height);
+            self->request_redraw();
         });
 
         // Dispara repintado continuo durante eventos modales de ventana
@@ -179,6 +208,7 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win));
             if (!self) return;
 
+            self->request_redraw();
             self->rendering_device.trigger_frame_update();
         });
 
@@ -192,6 +222,7 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             } else {
                 int is_max = glfwGetWindowAttrib(p_win, GLFW_MAXIMIZED);
                 self->current_mode = is_max ? Mode::Maximized : Mode::Windowed;
+                self->request_redraw();
             }
         });
 
@@ -201,6 +232,7 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             if (!self) return;
 
             self->current_mode = p_maximized ? Mode::Maximized : Mode::Windowed;
+            self->request_redraw();
         });
 
         // Transforma coordenadas fisicas del cursor al espacio logico del viewport de juego
@@ -208,6 +240,7 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win));
             if (!self) return;
 
+            self->request_redraw();
             Input::on_window_hovered(p_win, true);
             Vector2 local = self->m_game_viewport.to_local(Vector2(static_cast<float>(xpos), static_cast<float>(ypos)));
             Input::on_mouse_moved_event(static_cast<double>(local.x), static_cast<double>(local.y));
@@ -215,11 +248,17 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
 
         // Registra entrada y salida del cursor para aislar el input multi-ventana
         glfwSetCursorEnterCallback(win, [](GLFWwindow* p_win, int p_entered) {
+            if (Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win))) {
+                self->request_redraw();
+            }
             Input::on_window_hovered(p_win, p_entered != 0);
         });
 
         // Registra cambios de foco de teclado por ventana
         glfwSetWindowFocusCallback(win, [](GLFWwindow* p_win, int p_focused) {
+            if (Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win))) {
+                self->request_redraw();
+            }
             Input::on_window_focused(p_win, p_focused != 0);
         });
 
@@ -227,19 +266,32 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             Input::on_window_focused(win, true);
         }
 
-        glfwSetMouseButtonCallback(win, [](GLFWwindow*, int button, int action, int) {
+        // Callbacks de botones, rueda y teclado con reactivacion inmediata de redibujo
+        glfwSetMouseButtonCallback(win, [](GLFWwindow* p_win, int button, int action, int) {
+            if (Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win))) {
+                self->request_redraw();
+            }
             Input::on_mouse_button_event(button, action);
         });
 
-        glfwSetScrollCallback(win, [](GLFWwindow*, double xoffset, double yoffset) {
+        glfwSetScrollCallback(win, [](GLFWwindow* p_win, double xoffset, double yoffset) {
+            if (Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win))) {
+                self->request_redraw();
+            }
             Input::on_mouse_scrolled_event(xoffset, yoffset);
         });
 
-        glfwSetKeyCallback(win, [](GLFWwindow*, int key, int, int action, int) {
+        glfwSetKeyCallback(win, [](GLFWwindow* p_win, int key, int, int action, int) {
+            if (Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win))) {
+                self->request_redraw();
+            }
             Input::on_key_event(key, action);
         });
 
-        glfwSetCharCallback(win, [](GLFWwindow*, unsigned int codepoint) {
+        glfwSetCharCallback(win, [](GLFWwindow* p_win, unsigned int codepoint) {
+            if (Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win))) {
+                self->request_redraw();
+            }
             Input::on_char_event(codepoint);
         });
 
@@ -259,45 +311,6 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
     return true;
 }
 
-void Window::set_frame_callback(FrameCallback p_callback) {
-    m_frame_callback = std::move(p_callback);
-
-    // Vincula el callback modal de RenderingDevice para repintar al arrastrar o redimensionar
-    if (m_frame_callback) {
-        rendering_device.set_render_callback([this]() {
-            int fb_w = 0, fb_h = 0;
-            if (!sync_framebuffer_and_viewports(fb_w, fb_h)) return;
-            if (is_minimized_native()) return;
-
-            Input::set_processing_window(rendering_device.get_native_handle());
-            render_frame_passes(m_frame_callback, Time::get_process_delta(), fb_w, fb_h);
-            Input::set_processing_window(nullptr);
-        });
-    } else {
-        rendering_device.set_render_callback(nullptr);
-    }
-}
-
-/*propiedades de ventana*/
-
-void Window::set_title(const String& p_title) {
-    title = p_title;
-    rendering_device.set_window_title(p_title);
-}
-
-void Window::set_vsync(bool p_enabled) {
-    vsync = p_enabled;
-    rendering_device.set_vsync(p_enabled);
-}
-
-bool Window::set_icon(const String& p_filepath) {
-    clear_icon();
-    if (m_title_bar_icon.load_from_file(p_filepath.c_str(), false)) {
-        m_icon_loaded = true;
-        return true;
-    }
-    return false;
-}
 
 bool Window::set_icon_from_memory(const uint8_t* p_buffer, size_t p_size) {
     clear_icon();
@@ -369,6 +382,10 @@ bool Window::should_close() const {
 
 void Window::poll_events() {
     rendering_device.poll_events();
+}
+
+void Window::wait_events_timeout(double p_timeout_seconds) {
+    rendering_device.wait_events_timeout(p_timeout_seconds);
 }
 
 void Window::swap_buffers() {
@@ -600,17 +617,20 @@ void Window::update_cursor_icon(ResizeDirection p_dir) {
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
     if (!win) return;
 
-    // Selecciona el cursor del sistema segun la orientacion del borde bajo el puntero
+    GLFWcursor* target = m_cursor_arrow;
     if (p_dir == ResizeDirection::Left || p_dir == ResizeDirection::Right) {
-        glfwSetCursor(win, m_cursor_hresize);
+        target = m_cursor_hresize;
     } else if (p_dir == ResizeDirection::Top || p_dir == ResizeDirection::Bottom) {
-        glfwSetCursor(win, m_cursor_vresize);
+        target = m_cursor_vresize;
     } else if (p_dir == ResizeDirection::TopLeft || p_dir == ResizeDirection::BottomRight) {
-        glfwSetCursor(win, m_cursor_nwse);
+        target = m_cursor_nwse;
     } else if (p_dir == ResizeDirection::TopRight || p_dir == ResizeDirection::BottomLeft) {
-        glfwSetCursor(win, m_cursor_nesw);
-    } else {
-        glfwSetCursor(win, m_cursor_arrow);
+        target = m_cursor_nesw;
+    }
+
+    if (target != m_current_cursor) {
+        m_current_cursor = target;
+        glfwSetCursor(win, target);
     }
 }
 
@@ -1013,6 +1033,7 @@ void Window::render_frame_passes(const FrameCallback& p_frame_callback, double p
 void Window::process_frame(double p_delta) {
     if (!rendering_device.get_native_handle() || should_close()) return;
 
+    m_needs_redraw = false;
     rendering_device.make_current();
 
     int fb_w = 0, fb_h = 0;
@@ -1049,11 +1070,18 @@ void Window::run(FrameCallback p_frame_callback) {
     set_frame_callback(std::move(p_frame_callback));
 
     while (!should_close()) {
-        Time::update();
-        Input::update();
-        poll_events();
+        // En modo bajo consumo duerme el hilo cuando no hay eventos ni arrastre activo
+        if (m_low_processor_mode && !m_needs_redraw && !m_is_dragging && m_resize_direction == ResizeDirection::None) {
+            wait_events_timeout(m_idle_sleep_seconds);
+        } else {
+            poll_events();
+        }
 
         if (should_close()) break;
+
+        Time::update();
+        Input::update();
+        m_needs_redraw = false;
 
         process_frame(Time::get_process_delta());
 
@@ -1067,7 +1095,9 @@ void Window::run(FrameCallback p_frame_callback) {
         }
 #endif
 
-        Time::delay_to_target_fps();
+        if (!m_low_processor_mode) {
+            Time::delay_to_target_fps();
+        }
     }
 
     set_frame_callback(nullptr);
@@ -1075,6 +1105,25 @@ void Window::run(FrameCallback p_frame_callback) {
 #if defined(_WIN32)
     OSWindows::restore_system_timer();
 #endif
+}
+
+void Window::set_frame_callback(FrameCallback p_callback) {
+    m_frame_callback = std::move(p_callback);
+
+    // Vincula el callback modal de RenderingDevice para repintar al arrastrar o redimensionar
+    if (m_frame_callback) {
+        rendering_device.set_render_callback([this]() {
+            int fb_w = 0, fb_h = 0;
+            if (!sync_framebuffer_and_viewports(fb_w, fb_h)) return;
+            if (is_minimized_native()) return;
+
+            Input::set_processing_window(rendering_device.get_native_handle());
+            render_frame_passes(m_frame_callback, Time::get_process_delta(), fb_w, fb_h);
+            Input::set_processing_window(nullptr);
+        });
+    } else {
+        rendering_device.set_render_callback(nullptr);
+    }
 }
 
 /*registro de clase*/

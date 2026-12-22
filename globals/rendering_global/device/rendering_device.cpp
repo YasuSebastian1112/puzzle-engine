@@ -397,6 +397,14 @@ void RenderingDevice::poll_events() {
     glfwPollEvents();
 }
 
+void RenderingDevice::wait_events_timeout(double p_timeout_seconds) {
+    glfwWaitEventsTimeout(p_timeout_seconds);
+}
+
+void RenderingDevice::post_empty_event() {
+    glfwPostEmptyEvent();
+}
+
 void RenderingDevice::swap_buffers() {
     if (native_window) {
         glfwSwapBuffers(static_cast<GLFWwindow*>(native_window));
@@ -433,6 +441,9 @@ void RenderingDevice::set_vsync(bool p_enabled) {
 
 void RenderingDevice::set_viewport(const Point2i& p_position, const Size2i& p_size) {
     if (p_size.width <= 0 || p_size.height <= 0) return;
+
+    m_viewport_pos  = p_position;
+    m_viewport_size = p_size;
 
     glViewport(
         static_cast<GLint>(p_position.x),

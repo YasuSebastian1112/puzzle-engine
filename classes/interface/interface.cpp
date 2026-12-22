@@ -16,6 +16,9 @@
 
 Interface* Interface::current_hovered = nullptr;
 Interface* Interface::current_focused = nullptr;
+bool Interface::s_redraw_pending = true;
+bool Interface::s_hover_dirty = true;
+Vector2 Interface::s_last_mouse_pos = Vector2(-1.0f, -1.0f);
 
 /*ciclo de vida*/
 
@@ -26,6 +29,8 @@ Interface::Interface(const String& p_name)
 Interface::~Interface() {
     if (current_hovered == this) current_hovered = nullptr;
     if (current_focused == this) current_focused = nullptr;
+    s_hover_dirty = true;
+    s_redraw_pending = true;
 }
 
 void Interface::_enter_tree() {
@@ -36,6 +41,7 @@ void Interface::_enter_tree() {
 /*geometria y layout*/
 
 void Interface::_invalidate_global_rect() {
+    s_hover_dirty = true;
     if (ui_flags & FLAG_GLOBAL_RECT_DIRTY) return;
     ui_flags |= FLAG_GLOBAL_RECT_DIRTY;
 
@@ -250,6 +256,7 @@ void Interface::set_visible(bool p_visible) {
         if (!p_visible && has_focus()) {
             release_focus();
         }
+        s_hover_dirty = true;
         queue_redraw();
         emit_signal("visibility_changed");
     }
@@ -267,6 +274,7 @@ void Interface::set_top_level(bool p_top_level) {
         else             ui_flags &= static_cast<uint8_t>(~FLAG_TOP_LEVEL);
         _invalidate_global_rect();
         _invalidate_global_rotation();
+        s_hover_dirty = true;
         queue_redraw();
     }
 }
@@ -281,6 +289,17 @@ void Interface::set_modulate(const Color& p_color) {
 Color Interface::get_global_modulate() const {
     const Interface* parent_ui = Object::cast_to<Interface>(get_parent());
     return parent_ui ? (parent_ui->get_global_modulate() * modulate) : modulate;
+}
+
+void Interface::queue_redraw() {
+    ui_flags |= FLAG_REDRAW_REQUESTED;
+    s_redraw_pending = true;
+}
+
+bool Interface::consume_redraw_pending() {
+    bool pending = s_redraw_pending;
+    s_redraw_pending = false;
+    return pending;
 }
 
 void Interface::_propagate_child_draw(
@@ -545,12 +564,17 @@ void Interface::_collect_focusable_nodes(Interface* p_node, std::vector<Interfac
 void Interface::_process(float p_delta) {
     (void)p_delta;
 
-    // El nodo Interface raiz resuelve hover priorizando overlays y luego el arbol normal
+    // El nodo Interface raiz resuelve hover solo cuando el mouse se mueve o cambia el layout
     if (!Object::cast_to<Interface>(get_parent())) {
         Vector2 mouse_pos = Input::get_mouse_position();
-        current_hovered = _pick_top_overlay(this, mouse_pos);
-        if (!current_hovered) {
-            current_hovered = _pick_top_hovered(this, mouse_pos, true);
+        if (s_hover_dirty || mouse_pos != s_last_mouse_pos) {
+            s_last_mouse_pos = mouse_pos;
+            s_hover_dirty = false;
+
+            current_hovered = _pick_top_overlay(this, mouse_pos);
+            if (!current_hovered) {
+                current_hovered = _pick_top_hovered(this, mouse_pos, true);
+            }
         }
         _handle_focus_navigation(this);
     }
@@ -559,6 +583,7 @@ void Interface::_process(float p_delta) {
     if (!is_visible_in_tree()) {
         if (was_hovered) {
             ui_flags &= static_cast<uint8_t>(~FLAG_MOUSE_HOVERED);
+            queue_redraw();
             emit_signal("mouse_exited");
         }
         return;
@@ -567,14 +592,14 @@ void Interface::_process(float p_delta) {
     bool now_hovered = (current_hovered == this);
     if (now_hovered && !was_hovered) {
         ui_flags |= FLAG_MOUSE_HOVERED;
+        queue_redraw();
         emit_signal("mouse_entered");
     } else if (!now_hovered && was_hovered) {
         ui_flags &= static_cast<uint8_t>(~FLAG_MOUSE_HOVERED);
+        queue_redraw();
         emit_signal("mouse_exited");
     }
 }
-
-/*registro de clase*/
 
 /*registro de clase*/
 

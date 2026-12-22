@@ -44,6 +44,10 @@ private:
     Size2i windowed_size = Size2i(1280, 720);
     Point2i windowed_pos = Point2i(100, 100);
 
+    // Cache del viewport fisico activo para evitar glGetIntegerv en cada cambio de scissor
+    Point2i m_viewport_pos = Point2i(0, 0);
+    Size2i m_viewport_size = Size2i(1280, 720);
+
     float m_cached_ortho_mat[16] = {0};
     bool m_proj_dirty = true;
 
@@ -63,6 +67,8 @@ public:
     bool create_window(const String& p_title, const Size2i& p_size, const Point2i& p_pos);
     void destroy_window();
     void poll_events();
+    void wait_events_timeout(double p_timeout_seconds);
+    static void post_empty_event();
     void swap_buffers();
     bool window_should_close() const;
 
@@ -94,6 +100,9 @@ public:
 
     /*estado de renderizado*/
     void set_viewport(const Point2i& p_position, const Size2i& p_size);
+    Point2i get_viewport_position() const { return m_viewport_pos; }
+    Size2i get_viewport_size() const      { return m_viewport_size; }
+
     void set_clear_color(const Color& p_color);
     void clear_buffers(bool p_color = true, bool p_depth = true, bool p_stencil = false);
     void set_scissor(const Point2i& p_position, const Size2i& p_size);

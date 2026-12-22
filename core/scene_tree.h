@@ -7,12 +7,17 @@
 
 #pragma once
 
-#include <vector>
-#include <string>
+#include <cstdint>
 #include <functional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include "core/variant.h"
+#include "classes/ref_counted.h"
 
 class Object;
 class Node;
+class Scene;
 
 class SceneTree {
 public:
@@ -27,16 +32,42 @@ public:
     /*escena y raiz*/
     void set_root(Node* p_root);
     Node* get_root() const { return root; }
-    void change_scene_to_node(Node* p_new_scene);
+    const String& get_current_scene_path() const { return current_scene_path; }
 
-    /*procesamiento*/
+    void change_scene_to_node(Node* p_new_scene);
+    bool change_scene_to_packed(const Ref<Scene>& p_scene);
+    bool change_scene_to_file(const String& p_path);
+    bool reload_current_scene();
+
+    /*control global de procesos y pausa*/
+    void set_process(bool p_enabled) { processing = p_enabled; }
+    bool is_processing() const       { return processing; }
+
+    void set_pause(bool p_pause)     { paused = p_pause; }
+    void toggle_pause()              { paused = !paused; }
+    bool is_paused() const           { return paused; }
+
+    void set_physics_ticks_per_second(int p_tps);
+    int get_physics_ticks_per_second() const { return physics_tps; }
+    float get_physics_delta() const          { return 1.0f / static_cast<float>(physics_tps); }
+
+    /*bucles y despacho de eventos*/
     void iteration(float p_delta);
+    void physics_iteration(float p_delta);
+    void dispatch_input(const Variant& p_event);
+
+    /*llamadas diferidas seguras*/
     void call_deferred(std::function<void()> p_callable);
+    void call_deferred(Object* p_target, const String& p_method, const std::vector<Variant>& p_args = {});
     void flush_deferred_calls();
 
-    void set_pause(bool p_pause) { paused = p_pause; }
-    void toggle_pause() { paused = !paused; }
-    bool is_paused() const { return paused; }
+    /*grupos de nodos*/
+    void add_node_to_group(Node* p_node, const String& p_group);
+    void remove_node_from_group(Node* p_node, const String& p_group);
+    void remove_node_from_all_groups(Node* p_node);
+    bool is_node_in_group(const Node* p_node, const String& p_group) const;
+    std::vector<Node*> get_nodes_in_group(const String& p_group) const;
+    void call_group(const String& p_group, const String& p_method, const std::vector<Variant>& p_args = {});
 
     /*eliminacion diferida*/
     void queue_delete(Object* p_object);
@@ -52,8 +83,14 @@ private:
     SceneTree& operator=(const SceneTree&) = delete;
 
     Node* root = nullptr;
+    String current_scene_path;
+
+    int physics_tps = 60;
+    float physics_accumulator = 0.0f;
+    bool processing = true;
     bool paused = false;
 
     std::vector<Object*> deletion_queue;
     std::vector<std::function<void()>> deferred_calls;
+    std::unordered_map<String, std::vector<Node*>> groups;
 };

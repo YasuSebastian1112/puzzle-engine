@@ -7,10 +7,11 @@
 
 #include "rendering_global.h"
 #include "core/time/engine_time.h"
-#include <algorithm>
-#include <iostream>
+#include "classes/interface/interface.h"
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
+#include <algorithm>
+#include <iostream>
 
 #if defined(_WIN32)
 #include "platform/windows/os_windows.h"
@@ -118,11 +119,50 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
     std::vector<std::shared_ptr<Window>> active_windows;
 
     while (m_running && !windows.empty()) {
+        // Prepara el estado de entrada antes de recibir los nuevos eventos del SO
+        Input::update();
+
+        // Verifica si todas las ventanas activas usan modo de bajo consumo y estan en reposo
+        bool all_low_processor = true;
+        bool any_needs_redraw  = Interface::has_redraw_pending();
+        double min_idle_sleep  = 0.5;
+
+        for (const auto& win : windows) {
+            if (!win) continue;
+            if (!win->is_low_processor_mode()) {
+                all_low_processor = false;
+                break;
+            }
+            if (win->needs_redraw() || win->is_dragging() || win->is_resizing()) {
+                any_needs_redraw = true;
+            }
+            min_idle_sleep = std::min(min_idle_sleep, win->get_idle_sleep_seconds());
+        }
+
+        // Duerme el hilo hasta que llegue un evento o expire el tiempo de reposo
+        if (all_low_processor && !any_needs_redraw && windows[0]) {
+            windows[0]->wait_events_timeout(min_idle_sleep);
+        } else {
+            poll_events();
+        }
+
+        // Si todas las ventanas siguen en reposo tras el timeout, omite renderizado y vuelve a dormir
+        if (all_low_processor) {
+            bool woke_with_work = Interface::consume_redraw_pending();
+            for (const auto& win : windows) {
+                if (!win) continue;
+                if (win->should_close() || win->needs_redraw() || win->is_dragging() || win->is_resizing()) {
+                    woke_with_work = true;
+                    break;
+                }
+            }
+            if (!woke_with_work) {
+                continue;
+            }
+        }
+
         Time::update();
         double delta = Time::get_process_delta();
-
-        Input::update();
-        poll_events();
 
         // Evalua la politica de cierre antes de purgar ventanas cerradas
         if (p_close_policy == ClosePolicy::WhenPrimaryClosed) {
@@ -144,10 +184,8 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
             windows.end()
         );
 
-        // Finaliza el bucle si no quedan ventanas activas
         if (windows.empty()) break;
 
-        // Ejecuta la actualizacion global antes de procesar el renderizado por ventana
         if (p_global_update) {
             p_global_update(delta);
         }
@@ -169,6 +207,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
         }
 #endif
 
+        // Limita siempre a los FPS objetivo tras procesar un frame (evita 500+ FPS al mover el mouse)
         Time::delay_to_target_fps();
     }
 

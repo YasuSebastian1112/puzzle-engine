@@ -82,18 +82,29 @@ void RenderingGeometry::_apply_scissor() {
         return;
     }
 
-    GLint vp[4] = { 0, 0, 0, 0 };
-    glGetIntegerv(GL_VIEWPORT, vp);
+    GLint vp_x = 0, vp_y = 0, vp_w = 0, vp_h = 0;
+    if (rendering_device) {
+        Point2i pos = rendering_device->get_viewport_position();
+        Size2i sz   = rendering_device->get_viewport_size();
+        vp_x = static_cast<GLint>(pos.x);
+        vp_y = static_cast<GLint>(pos.y);
+        vp_w = static_cast<GLint>(sz.width);
+        vp_h = static_cast<GLint>(sz.height);
+    } else {
+        GLint vp[4] = { 0, 0, 0, 0 };
+        glGetIntegerv(GL_VIEWPORT, vp);
+        vp_x = vp[0]; vp_y = vp[1]; vp_w = vp[2]; vp_h = vp[3];
+    }
 
     // Convierte coordenadas logicas (origen arriba-izquierda) a pixeles OpenGL (abajo-izquierda)
-    float scale_x = (logical_viewport_size.x > 0.0f) ? (static_cast<float>(vp[2]) / logical_viewport_size.x) : 1.0f;
-    float scale_y = (logical_viewport_size.y > 0.0f) ? (static_cast<float>(vp[3]) / logical_viewport_size.y) : 1.0f;
+    float scale_x = (logical_viewport_size.x > 0.0f) ? (static_cast<float>(vp_w) / logical_viewport_size.x) : 1.0f;
+    float scale_y = (logical_viewport_size.y > 0.0f) ? (static_cast<float>(vp_h) / logical_viewport_size.y) : 1.0f;
 
     const Rect2& r = clip_stack.back();
-    GLint x = vp[0] + static_cast<GLint>(std::floor(r.position.x * scale_x));
+    GLint x = vp_x + static_cast<GLint>(std::floor(r.position.x * scale_x));
     GLint w = std::max<GLint>(0, static_cast<GLint>(std::ceil(r.size.x * scale_x)));
     GLint h = std::max<GLint>(0, static_cast<GLint>(std::ceil(r.size.y * scale_y)));
-    GLint y = vp[1] + vp[3] - static_cast<GLint>(std::floor((r.position.y + r.size.y) * scale_y));
+    GLint y = vp_y + vp_h - static_cast<GLint>(std::floor((r.position.y + r.size.y) * scale_y));
 
     glEnable(GL_SCISSOR_TEST);
     glScissor(x, y, w, h);

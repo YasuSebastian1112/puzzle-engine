@@ -118,7 +118,10 @@ public:
     virtual bool has_overlay() const { return false; }
     virtual bool has_overlay_point(const Vector2& p_point) const { (void)p_point; return false; }
     virtual void propagate_draw(RenderingGeometry* p_geometry);
-    void queue_redraw() { ui_flags |= FLAG_REDRAW_REQUESTED; }
+
+    void queue_redraw();
+    static bool has_redraw_pending() { return s_redraw_pending; }
+    static bool consume_redraw_pending();
 
     /*foco e interaccion*/
     void set_focus_mode(FocusMode p_mode) { focus_mode = p_mode; }
@@ -204,6 +207,9 @@ private:
 
     static Interface* current_hovered;
     static Interface* current_focused;
+    static bool s_redraw_pending;
+    static bool s_hover_dirty;
+    static Vector2 s_last_mouse_pos;
 
     static Interface* _pick_top_overlay(Interface* p_node, const Vector2& p_point);
     static Interface* _pick_top_hovered(Interface* p_node, const Vector2& p_point, bool p_skip_top_level = true);

@@ -84,6 +84,11 @@ private:
     bool m_show_icon = true;
     bool m_is_rendering = false;
 
+    /*modo de bajo consumo*/
+    bool m_low_processor_mode = false;
+    bool m_needs_redraw = true;
+    double m_idle_sleep_seconds = 0.25;
+
     /*personalizacion de barra de titulo*/
     TitleAlignment m_title_alignment = TitleAlignment::Left;
     TitleBarBackgroundMode m_title_bar_bg_mode = TitleBarBackgroundMode::Solid;
@@ -140,6 +145,7 @@ private:
     GLFWcursor* m_cursor_vresize = nullptr;
     GLFWcursor* m_cursor_nesw = nullptr;
     GLFWcursor* m_cursor_nwse = nullptr;
+    GLFWcursor* m_current_cursor = nullptr;
 
     FrameCallback m_frame_callback = nullptr;
 
@@ -173,6 +179,14 @@ public:
     void set_frame_callback(FrameCallback p_callback);
     void process_frame(double p_delta);
     void close();
+
+    /*modo de bajo consumo*/
+    void set_low_processor_mode(bool p_enabled) { m_low_processor_mode = p_enabled; }
+    bool is_low_processor_mode() const          { return m_low_processor_mode; }
+    void set_idle_sleep_seconds(double p_sec)   { m_idle_sleep_seconds = (p_sec > 0.01) ? p_sec : 0.01; }
+    double get_idle_sleep_seconds() const       { return m_idle_sleep_seconds; }
+    void request_redraw()                       { m_needs_redraw = true; }
+    bool needs_redraw() const                   { return m_needs_redraw; }
 
     /*propiedades de ventana*/
     void set_position(const Point2i& p_pos);
@@ -254,6 +268,7 @@ public:
     void clear(const Color& p_color);
     void swap_buffers();
     void poll_events();
+    void wait_events_timeout(double p_timeout_seconds);
     bool should_close() const;
 
     /*escala y viewport*/

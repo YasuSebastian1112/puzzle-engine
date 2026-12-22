@@ -72,13 +72,18 @@ void Time::delay_to_target_fps() {
     auto now = Clock::now();
     if (now >= target_end) return;
 
-    // Cede la CPU dejando un margen de 1.5 ms para compensar la imprecision del planificador del SO
+    // Modo pasivo (Editor / bajo consumo): cede el hilo por completo sin quemar ciclos en spin-wait
+    if (!precise_frame_pacing) {
+        std::this_thread::sleep_until(target_end);
+        return;
+    }
+
+    // Modo preciso (juegos sin VSync): duerme hasta el margen y afina el tramo final
     const auto sleep_margin = std::chrono::microseconds(1500);
     if (target_end - now > sleep_margin) {
         std::this_thread::sleep_until(target_end - sleep_margin);
     }
 
-    // Espera activa breve en el tramo final para estabilizar el frame pacing
     while (Clock::now() < target_end) {
         std::this_thread::yield();
     }

@@ -15,7 +15,10 @@
 
 /*ciclo de vida*/
 
-Viewport::Viewport(const Rect2& p_screen_rect) : m_screen_rect(p_screen_rect) {
+Viewport::Viewport(const String& p_name) : Node(p_name) {}
+
+Viewport::Viewport(const Rect2& p_screen_rect, const String& p_name)
+    : Node(p_name), m_screen_rect(p_screen_rect) {
     _recalculate_layout();
 }
 
@@ -63,7 +66,6 @@ void Viewport::_recalculate_layout() {
     float avail_w = m_screen_rect.size.x;
     float avail_h = m_screen_rect.size.y;
 
-    // Descarta calculos cuando el area fisica disponible es nula
     if (avail_w <= 0.0f || avail_h <= 0.0f) {
         m_render_rect = m_screen_rect;
         m_logical_size = Vector2(0.0f, 0.0f);
@@ -72,12 +74,10 @@ void Viewport::_recalculate_layout() {
     }
 
     float user_scale = m_stretch_scale;
-    // Redondea la escala de usuario a entero cuando el modo Integer esta activo
     if (m_stretch_scale_mode == StretchScaleMode::Integer) {
         user_scale = std::max(1.0f, std::floor(user_scale));
     }
 
-    // En modo Disabled el tamano logico coincide con el fisico dividido por la escala
     if (m_stretch_mode == StretchMode::Disabled) {
         m_render_rect = m_screen_rect;
         m_logical_size = Vector2(avail_w / user_scale, avail_h / user_scale);
@@ -85,27 +85,22 @@ void Viewport::_recalculate_layout() {
         return;
     }
 
-    float base_w = (m_base_size.width > 0) ? static_cast<float>(m_base_size.width) : avail_w;
+    float base_w = (m_base_size.width > 0)  ? static_cast<float>(m_base_size.width)  : avail_w;
     float base_h = (m_base_size.height > 0) ? static_cast<float>(m_base_size.height) : avail_h;
 
     float scale_x = avail_w / base_w;
     float scale_y = avail_h / base_h;
 
     auto apply_scale_mode = [this](float s) {
-        if (m_stretch_scale_mode == StretchScaleMode::Integer) {
-            return std::max(1.0f, std::floor(s));
-        }
-        return s;
+        return (m_stretch_scale_mode == StretchScaleMode::Integer) ? std::max(1.0f, std::floor(s)) : s;
     };
 
     switch (m_stretch_aspect) {
-        // Estira el contenido al area completa sin preservar proporcion
         case StretchAspect::Ignore: {
             m_render_rect = m_screen_rect;
             m_logical_size = Vector2(base_w / user_scale, base_h / user_scale);
             break;
         }
-        // Preserva proporcion centrando el rectangulo con bandas negras
         case StretchAspect::Keep: {
             float s = apply_scale_mode(std::min(scale_x, scale_y));
             float rw = base_w * s;
@@ -117,21 +112,18 @@ void Viewport::_recalculate_layout() {
             m_logical_size = Vector2(base_w / user_scale, base_h / user_scale);
             break;
         }
-        // Mantiene el ancho base y ajusta el alto logico segun el espacio disponible
         case StretchAspect::KeepWidth: {
             float s = apply_scale_mode(scale_x);
             m_render_rect = m_screen_rect;
             m_logical_size = Vector2(base_w / user_scale, (avail_h / s) / user_scale);
             break;
         }
-        // Mantiene el alto base y ajusta el ancho logico segun el espacio disponible
         case StretchAspect::KeepHeight: {
             float s = apply_scale_mode(scale_y);
             m_render_rect = m_screen_rect;
             m_logical_size = Vector2((avail_w / s) / user_scale, base_h / user_scale);
             break;
         }
-        // Expande el area logica visible sin barras negras preservando proporcion
         case StretchAspect::Expand: {
             float s = apply_scale_mode(std::min(scale_x, scale_y));
             m_render_rect = m_screen_rect;
@@ -140,7 +132,6 @@ void Viewport::_recalculate_layout() {
         }
     }
 
-    // Notifica a los nodos suscritos si cambio la resolucion logica del viewport
     if (m_logical_size != prev_logical_size) {
         emit_signal("size_changed");
     }
@@ -156,16 +147,13 @@ void Viewport::bind(RenderingDevice* p_device, int p_total_window_height) {
     int vx = static_cast<int>(m_render_rect.position.x);
     int vw = static_cast<int>(m_render_rect.size.x);
     int vh = static_cast<int>(m_render_rect.size.y);
-
     if (vw <= 0 || vh <= 0) return;
 
-    // Convierte origen superior izquierdo a origen inferior izquierdo requerido por OpenGL
     int vy_gl = p_total_window_height - (static_cast<int>(m_render_rect.position.y) + vh);
 
     p_device->set_scissor_enabled(true);
     p_device->set_viewport(Point2i(vx, vy_gl), Size2i(vw, vh));
     p_device->set_scissor(Point2i(vx, vy_gl), Size2i(vw, vh));
-
     p_device->set_orthographic_projection(0.0f, m_logical_size.x, m_logical_size.y, 0.0f);
 }
 
@@ -184,7 +172,6 @@ Vector2 Viewport::to_local(const Vector2& p_screen_pos) const {
 
     float nx = (p_screen_pos.x - m_render_rect.position.x) / m_render_rect.size.x;
     float ny = (p_screen_pos.y - m_render_rect.position.y) / m_render_rect.size.y;
-
     return Vector2(nx * m_logical_size.x, ny * m_logical_size.y);
 }
 
@@ -205,9 +192,28 @@ Vector2 Viewport::to_local_coordinates(const Vector2& p_world_pos) const {
 /*registro de clase*/
 
 void Viewport::_bind_methods() {
+    ClassDB::add_property_group<Viewport>("Viewport");
     ClassDB::add_property("screen_rect", &Viewport::set_screen_rect, &Viewport::get_screen_rect);
-    ClassDB::add_property("base_size", &Viewport::set_base_size, &Viewport::get_base_size);
-    ClassDB::add_property("stretch_scale", &Viewport::set_stretch_scale, &Viewport::get_stretch_scale);
+    ClassDB::add_property("base_size",   &Viewport::set_base_size,   &Viewport::get_base_size);
 
-    ClassDB::add_signal<Viewport>("size_changed");
+    ClassDB::add_property_group<Viewport>("Stretch");
+    ClassDB::add_property("stretch_mode",       &Viewport::set_stretch_mode,       &Viewport::get_stretch_mode,       PropertyHint::Enum, "StretchMode");
+    ClassDB::add_property("stretch_aspect",     &Viewport::set_stretch_aspect,     &Viewport::get_stretch_aspect,     PropertyHint::Enum, "StretchAspect");
+    ClassDB::add_property("stretch_scale",      &Viewport::set_stretch_scale,      &Viewport::get_stretch_scale);
+    ClassDB::add_property("stretch_scale_mode", &Viewport::set_stretch_scale_mode, &Viewport::get_stretch_scale_mode, PropertyHint::Enum, "StretchScaleMode");
+
+    ClassDB::bind_enum_constant<Viewport>("StretchMode", "Disabled",    StretchMode::Disabled);
+    ClassDB::bind_enum_constant<Viewport>("StretchMode", "CanvasItems", StretchMode::CanvasItems);
+    ClassDB::bind_enum_constant<Viewport>("StretchMode", "Viewport",    StretchMode::Viewport);
+
+    ClassDB::bind_enum_constant<Viewport>("StretchAspect", "Ignore",     StretchAspect::Ignore);
+    ClassDB::bind_enum_constant<Viewport>("StretchAspect", "Keep",       StretchAspect::Keep);
+    ClassDB::bind_enum_constant<Viewport>("StretchAspect", "KeepWidth",  StretchAspect::KeepWidth);
+    ClassDB::bind_enum_constant<Viewport>("StretchAspect", "KeepHeight", StretchAspect::KeepHeight);
+    ClassDB::bind_enum_constant<Viewport>("StretchAspect", "Expand",     StretchAspect::Expand);
+
+    ClassDB::bind_enum_constant<Viewport>("StretchScaleMode", "Fractional", StretchScaleMode::Fractional);
+    ClassDB::bind_enum_constant<Viewport>("StretchScaleMode", "Integer",    StretchScaleMode::Integer);
+
+    ClassDB::add_signal<Viewport>("size_changed", {}, "Viewport");
 }

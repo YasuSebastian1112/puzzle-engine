@@ -7,28 +7,29 @@
 
 #pragma once
 
-#include "classes/object.h"
+#include "classes/node.h"
 #include "core/mathematics/math_2d.h"
 #include "color.h"
+#include <cstdint>
 
 class RenderingDevice;
 class Camera2D;
 
-class Viewport : public Object {
-    CLASS_TYPE(Viewport, Object);
+class Viewport : public Node {
+    CLASS_TYPE(Viewport, Node);
 
 public:
     /*tipos y enums*/
 
     // Estrategias de escalado logico sobre el area fisica
-    enum class StretchMode {
+    enum class StretchMode : uint8_t {
         Disabled,
         CanvasItems,
         Viewport
     };
 
     // Comportamiento de la relacion de aspecto al redimensionar
-    enum class StretchAspect {
+    enum class StretchAspect : uint8_t {
         Ignore,
         Keep,
         KeepWidth,
@@ -37,14 +38,14 @@ public:
     };
 
     // Modo de redondeo del factor de escala
-    enum class StretchScaleMode {
+    enum class StretchScaleMode : uint8_t {
         Fractional,
         Integer
     };
 
     /*ciclo de vida*/
-    Viewport() = default;
-    explicit Viewport(const Rect2& p_screen_rect);
+    Viewport(const String& p_name = "Viewport");
+    explicit Viewport(const Rect2& p_screen_rect, const String& p_name = "Viewport");
     virtual ~Viewport() override = default;
 
     /*configuracion de layout*/
@@ -77,7 +78,7 @@ public:
     }
 
     void set_current_camera(Camera2D* p_camera) { m_current_camera = p_camera; }
-    Camera2D* get_current_camera() const { return m_current_camera; }
+    Camera2D* get_current_camera() const        { return m_current_camera; }
 
     /*enlace y transformaciones*/
     void bind(RenderingDevice* p_device, int p_total_window_height);
@@ -95,15 +96,14 @@ private:
     /*estado interno*/
     void _recalculate_layout();
 
+    Camera2D* m_current_camera = nullptr;
     Rect2 m_screen_rect;
     Rect2 m_render_rect;
     Size2i m_base_size = Size2i(0, 0);
     Vector2 m_logical_size = Vector2(0.0f, 0.0f);
+    float m_stretch_scale = 1.0f;
 
     StretchMode m_stretch_mode = StretchMode::Disabled;
     StretchAspect m_stretch_aspect = StretchAspect::Keep;
-    float m_stretch_scale = 1.0f;
     StretchScaleMode m_stretch_scale_mode = StretchScaleMode::Fractional;
-
-    Camera2D* m_current_camera = nullptr;
 };

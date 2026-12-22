@@ -81,7 +81,9 @@ int main() {
         RenderingGeometry& geom = window->get_rendering_geometry();
         geom.set_logical_viewport_size(vp_size);
 
-        SceneTree::get().iteration(static_cast<float>(p_delta));
+        float dt = static_cast<float>(p_delta);
+        SceneTree::get().physics_iteration(dt);
+        SceneTree::get().iteration(dt);
         editor_root->propagate_draw(&geom);
     });
 
