@@ -133,7 +133,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
                 all_low_processor = false;
                 break;
             }
-            if (win->needs_redraw() || win->is_dragging() || win->is_resizing()) {
+            if (win->needs_redraw()) {
                 any_needs_work = true;
             }
             min_idle_sleep = std::min(min_idle_sleep, win->get_idle_sleep_seconds());
@@ -157,7 +157,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
             bool woke_with_work = ui_requested_redraw;
             for (const auto& win : windows) {
                 if (!win) continue;
-                if (win->should_close() || win->needs_redraw() || win->is_dragging() || win->is_resizing()) {
+                if (win->should_close() || win->needs_redraw()) {
                     woke_with_work = true;
                     break;
                 }

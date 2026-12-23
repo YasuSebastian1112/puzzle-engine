@@ -157,12 +157,12 @@ private:
 
     /*metodos internos*/
     void start_dragging();
-    void update_dragging();
+    bool update_dragging();
     void stop_dragging();
 
     ResizeDirection hit_test_resize_borders(const Point2i& p_cursor_pos, int p_border_thickness = 8) const;
     void start_resizing(ResizeDirection p_dir);
-    void update_resizing();
+    bool update_resizing();
     void stop_resizing();
     void update_cursor_icon(ResizeDirection p_dir);
     void update_viewports(int p_fb_w, int p_fb_h);

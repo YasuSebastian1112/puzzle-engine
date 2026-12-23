@@ -48,7 +48,6 @@ void Container::sort_children() {
     _sort_children();
     pending_sort = false;
     last_layout_size = get_global_rect().size;
-    last_min_size = get_minimum_size();
     last_child_count = get_child_count();
 }
 
@@ -59,14 +58,9 @@ void Container::fit_child_in_rect(Interface* p_child, const Rect2& p_rect) {
     p_child->set_rotation_locked(true);
     p_child->set_anchors_preset(LayoutPreset::TopLeft);
 
-    Vector2 min_sz = p_child->get_minimum_size();
-    Vector2 final_size(
-        std::max(p_rect.size.x, min_sz.x),
-        std::max(p_rect.size.y, min_sz.y)
-    );
-
+    // El contenedor ya calculo el rect respetando el tamano minimo; evita recalcularlo recursivamente
     p_child->set_position(p_rect.position);
-    p_child->set_size(final_size);
+    p_child->set_size(p_rect.size);
 }
 
 std::vector<Interface*> Container::get_visible_children() const {

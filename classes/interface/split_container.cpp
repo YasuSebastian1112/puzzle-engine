@@ -17,6 +17,7 @@
 SplitContainer::SplitContainer(const String& p_name, bool p_vertical)
     : Container(p_name), split_flags(p_vertical ? FLAG_VERTICAL : 0u) {
     set_size(Vector2(480.0f, 320.0f));
+    set_process_input(true);
 }
 
 /*propiedades*/
@@ -24,25 +25,20 @@ SplitContainer::SplitContainer(const String& p_name, bool p_vertical)
 void SplitContainer::set_split_offset(float p_offset) {
     if (split_offset != p_offset) {
         split_offset = p_offset;
-        _sort_children();
-        queue_redraw();
+        queue_sort();
         emit_signal("dragged");
     }
 }
 
 float SplitContainer::get_clamped_split_offset() const {
-    Interface* first = nullptr;
-    Interface* second = nullptr;
-    _get_split_children(first, second);
-    return _get_clamped_offset(get_global_rect(), first, second);
+    return cached_clamped_offset;
 }
 
 void SplitContainer::set_vertical(bool p_vertical) {
     if (is_vertical() != p_vertical) {
         if (p_vertical) split_flags |= FLAG_VERTICAL;
         else            split_flags &= static_cast<uint8_t>(~FLAG_VERTICAL);
-        _sort_children();
-        queue_redraw();
+        queue_sort();
     }
 }
 
@@ -54,16 +50,14 @@ void SplitContainer::set_collapsed(bool p_collapsed) {
         } else {
             split_flags &= static_cast<uint8_t>(~FLAG_COLLAPSED);
         }
-        _sort_children();
-        queue_redraw();
+        queue_sort();
     }
 }
 
 void SplitContainer::set_dragger_visibility(DraggerVisibility p_vis) {
     if (dragger_visibility != p_vis) {
         dragger_visibility = p_vis;
-        _sort_children();
-        queue_redraw();
+        queue_sort();
     }
 }
 
@@ -71,8 +65,7 @@ void SplitContainer::set_dragger_thickness(float p_thickness) {
     float clamped = std::max(4.0f, p_thickness);
     if (dragger_thickness != clamped) {
         dragger_thickness = clamped;
-        _sort_children();
-        queue_redraw();
+        queue_sort();
     }
 }
 
@@ -106,15 +99,11 @@ float SplitContainer::_get_clamped_offset(const Rect2& p_rect, Interface* p_firs
 }
 
 Rect2 SplitContainer::_get_dragger_rect(const Rect2& p_rect) const {
-    Interface* first = nullptr;
-    Interface* second = nullptr;
-    _get_split_children(first, second);
-    float off = _get_clamped_offset(p_rect, first, second);
-
+    // Usa el offset ya resuelto en _sort_children() en O(1) sin recalcular get_minimum_size()
     if (is_vertical()) {
-        return Rect2(p_rect.position.x, p_rect.position.y + off, p_rect.size.x, dragger_thickness);
+        return Rect2(p_rect.position.x, p_rect.position.y + cached_clamped_offset, p_rect.size.x, dragger_thickness);
     }
-    return Rect2(p_rect.position.x + off, p_rect.position.y, dragger_thickness, p_rect.size.y);
+    return Rect2(p_rect.position.x + cached_clamped_offset, p_rect.position.y, dragger_thickness, p_rect.size.y);
 }
 
 void SplitContainer::_sort_children() {
@@ -139,6 +128,7 @@ void SplitContainer::_sort_children() {
 
     float sep = (dragger_visibility == DraggerVisibility::HiddenCollapsed) ? 0.0f : dragger_thickness;
     float off = _get_clamped_offset(rect, first, second);
+    cached_clamped_offset = off;
 
     if (is_vertical()) {
         first->set_position(Vector2(0.0f, 0.0f));
@@ -175,13 +165,22 @@ Vector2 SplitContainer::get_minimum_size() const {
     return min_sz;
 }
 
-/*procesamiento y render*/
+/*entrada dirigida por eventos y render*/
 
-void SplitContainer::_process(float p_delta) {
-    Container::_process(p_delta);
+void SplitContainer::_input(const Variant& p_event) {
+    (void)p_event;
 
     if (is_collapsed() || dragger_visibility == DraggerVisibility::HiddenCollapsed || !is_visible_in_tree()) {
-        split_flags &= static_cast<uint8_t>(~(FLAG_DRAGGING | FLAG_HOVERING));
+        if (split_flags & (FLAG_DRAGGING | FLAG_HOVERING)) {
+            split_flags &= static_cast<uint8_t>(~(FLAG_DRAGGING | FLAG_HOVERING));
+            queue_redraw();
+        }
+        return;
+    }
+
+    const Input::Event& ev = Input::get_current_event();
+    if (ev.type != Input::EventType::MouseMotion &&
+        !(ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left)) {
         return;
     }
 
@@ -189,60 +188,63 @@ void SplitContainer::_process(float p_delta) {
     Vector2 mouse_pos = Input::get_mouse_position();
     bool dragging = (split_flags & FLAG_DRAGGING) != 0;
 
-    // Salida rapida si el cursor esta fuera del contenedor y no hay arrastre activo
-    if (!dragging && !rect.has_point(mouse_pos)) {
-        if (split_flags & FLAG_HOVERING) {
-            split_flags &= static_cast<uint8_t>(~FLAG_HOVERING);
-            queue_redraw();
-        }
-        return;
-    }
+    if (ev.type == Input::EventType::MouseMotion) {
+        if (dragging) {
+            Interface* first = nullptr;
+            Interface* second = nullptr;
+            _get_split_children(first, second);
+            if (!first || !second) {
+                split_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
+                return;
+            }
 
-    Interface* first = nullptr;
-    Interface* second = nullptr;
-    _get_split_children(first, second);
-    if (!first || !second) {
-        split_flags &= static_cast<uint8_t>(~(FLAG_DRAGGING | FLAG_HOVERING));
-        return;
-    }
-
-    bool vert = is_vertical();
-    Rect2 dragger_r = _get_dragger_rect(rect);
-
-    bool was_hovering = (split_flags & FLAG_HOVERING) != 0;
-    bool hovering = dragger_r.has_point(mouse_pos);
-    if (hovering != was_hovering) {
-        if (hovering) split_flags |= FLAG_HOVERING;
-        else          split_flags &= static_cast<uint8_t>(~FLAG_HOVERING);
-        queue_redraw();
-    }
-
-    if (hovering && Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-        split_flags |= FLAG_DRAGGING;
-        drag_start_coord = vert ? mouse_pos.y : mouse_pos.x;
-        drag_start_offset = _get_clamped_offset(rect, first, second);
-    }
-
-    if (split_flags & FLAG_DRAGGING) {
-        if (Input::is_mouse_button_pressed(MouseButton::Left)) {
+            bool vert = is_vertical();
             float curr_coord = vert ? mouse_pos.y : mouse_pos.x;
             float raw_offset = drag_start_offset + (curr_coord - drag_start_coord);
 
-            float sep = dragger_thickness;
             float total = vert ? rect.size.y : rect.size.x;
             float min_first = vert ? first->get_minimum_size().y : first->get_minimum_size().x;
             float min_second = vert ? second->get_minimum_size().y : second->get_minimum_size().x;
-            float max_offset = std::max(min_first, total - sep - min_second);
+            float max_offset = std::max(min_first, total - dragger_thickness - min_second);
 
             set_split_offset(std::clamp(raw_offset, min_first, max_offset));
-        } else {
-            split_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
+            return;
+        }
+
+        // Hit-test en O(1) usando cached_clamped_offset
+        bool was_hovering = (split_flags & FLAG_HOVERING) != 0;
+        bool hovering = rect.has_point(mouse_pos) && _get_dragger_rect(rect).has_point(mouse_pos);
+        if (hovering != was_hovering) {
+            if (hovering) split_flags |= FLAG_HOVERING;
+            else          split_flags &= static_cast<uint8_t>(~FLAG_HOVERING);
             queue_redraw();
         }
+        return;
+    }
+
+    // Clic izquierdo: inicia o finaliza el arrastre del divisor
+    if (ev.pressed) {
+        if (!Input::is_input_handled() && rect.has_point(mouse_pos) && _get_dragger_rect(rect).has_point(mouse_pos)) {
+            Interface* first = nullptr;
+            Interface* second = nullptr;
+            _get_split_children(first, second);
+            if (first && second) {
+                split_flags |= FLAG_DRAGGING;
+                drag_start_coord = is_vertical() ? mouse_pos.y : mouse_pos.x;
+                drag_start_offset = cached_clamped_offset;
+                queue_redraw();
+                Input::set_input_as_handled();
+            }
+        }
+    } else if (dragging) {
+        split_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
+        queue_redraw();
+        Input::set_input_as_handled();
     }
 }
 
 void SplitContainer::_draw(RenderingGeometry* p_geometry) {
+    Container::_draw(p_geometry);
     if (!p_geometry || dragger_visibility != DraggerVisibility::Visible) return;
 
     Interface* first = nullptr;

@@ -574,12 +574,12 @@ void Window::start_dragging() {
     m_drag_screen_start_y = m_drag_win_start_y + cy;
 }
 
-void Window::update_dragging() {
-    if (!m_is_dragging) return;
+bool Window::update_dragging() {
+    if (!m_is_dragging) return false;
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
     if (!win || current_mode != Mode::Windowed) {
         m_is_dragging = false;
-        return;
+        return false;
     }
 
     double cx, cy;
@@ -591,7 +591,12 @@ void Window::update_dragging() {
     int new_win_x = m_drag_win_start_x + static_cast<int>((cur_win_x + cx) - m_drag_screen_start_x);
     int new_win_y = m_drag_win_start_y + static_cast<int>((cur_win_y + cy) - m_drag_screen_start_y);
 
+    if (new_win_x == cur_win_x && new_win_y == cur_win_y) {
+        return false;
+    }
+
     glfwSetWindowPos(win, new_win_x, new_win_y);
+    return true;
 }
 
 void Window::stop_dragging() {
@@ -683,19 +688,20 @@ void Window::start_resizing(ResizeDirection p_dir) {
     m_resize_screen_start_y = m_resize_win_start_y + cy;
 }
 
-void Window::update_resizing() {
-    if (m_resize_direction == ResizeDirection::None) return;
+bool Window::update_resizing() {
+    if (m_resize_direction == ResizeDirection::None) return false;
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
     if (!win || current_mode != Mode::Windowed) {
         m_resize_direction = ResizeDirection::None;
-        return;
+        return false;
     }
 
     double cx, cy;
     glfwGetCursorPos(win, &cx, &cy);
 
-    int cur_win_x, cur_win_y;
+    int cur_win_x, cur_win_y, cur_win_w, cur_win_h;
     glfwGetWindowPos(win, &cur_win_x, &cur_win_y);
+    glfwGetWindowSize(win, &cur_win_w, &cur_win_h);
 
     int delta_x = static_cast<int>((cur_win_x + cx) - m_resize_screen_start_x);
     int delta_y = static_cast<int>((cur_win_y + cy) - m_resize_screen_start_y);
@@ -711,19 +717,12 @@ void Window::update_resizing() {
 
     int dir = static_cast<int>(m_resize_direction);
 
-    // Expande o contrae el borde derecho respetando el ancho minimo
     if (dir & static_cast<int>(ResizeDirection::Right)) {
-        new_w = m_resize_win_start_w + delta_x;
-        if (new_w < min_w) new_w = min_w;
+        new_w = std::max(min_w, m_resize_win_start_w + delta_x);
     }
-
-    // Expande o contrae el borde inferior respetando el alto minimo
     if (dir & static_cast<int>(ResizeDirection::Bottom)) {
-        new_h = m_resize_win_start_h + delta_y;
-        if (new_h < min_h) new_h = min_h;
+        new_h = std::max(min_h, m_resize_win_start_h + delta_y);
     }
-
-    // Desplaza el origen X al redimensionar desde el borde izquierdo
     if (dir & static_cast<int>(ResizeDirection::Left)) {
         int target_w = m_resize_win_start_w - delta_x;
         if (target_w >= min_w) {
@@ -734,8 +733,6 @@ void Window::update_resizing() {
             new_x = m_resize_win_start_x + (m_resize_win_start_w - min_w);
         }
     }
-
-    // Desplaza el origen Y al redimensionar desde el borde superior
     if (dir & static_cast<int>(ResizeDirection::Top)) {
         int target_h = m_resize_win_start_h - delta_y;
         if (target_h >= min_h) {
@@ -747,9 +744,27 @@ void Window::update_resizing() {
         }
     }
 
-    glfwSetWindowPos(win, new_x, new_y);
-    glfwSetWindowSize(win, new_w, new_h);
-    update_viewports(new_w, new_h);
+    const bool pos_changed  = (new_x != cur_win_x || new_y != cur_win_y);
+    const bool size_changed = (new_w != cur_win_w || new_h != cur_win_h);
+    if (!pos_changed && !size_changed) {
+        return false;
+    }
+
+#if defined(_WIN32)
+    // Aplica posicion y tamano en una sola llamada atomica Win32 para evitar doble redibujo de DWM
+    HWND hwnd = glfwGetWin32Window(win);
+    if (hwnd) {
+        UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+        if (!pos_changed)  flags |= SWP_NOMOVE;
+        if (!size_changed) flags |= SWP_NOSIZE;
+        SetWindowPos(hwnd, nullptr, new_x, new_y, new_w, new_h, flags);
+        return true;
+    }
+#endif
+
+    if (pos_changed)  glfwSetWindowPos(win, new_x, new_y);
+    if (size_changed) glfwSetWindowSize(win, new_w, new_h);
+    return true;
 }
 
 void Window::stop_resizing() {
@@ -1078,13 +1093,15 @@ void Window::process_frame(double p_delta) {
 
     process_window_interaction();
 
-    // Aplica desplazamiento o redimensionado manual cuando corresponde
+    // Aplica desplazamiento o redimensionado manual solo si hubo cambio real
     if (m_is_dragging) {
-        update_dragging();
-        visual_redraw_requested = true;
+        if (update_dragging()) {
+            visual_redraw_requested = true;
+        }
     } else if (m_resize_direction != ResizeDirection::None) {
-        update_resizing();
-        visual_redraw_requested = true;
+        if (update_resizing()) {
+            visual_redraw_requested = true;
+        }
     }
 
     if (should_close() || is_minimized_native()) return;

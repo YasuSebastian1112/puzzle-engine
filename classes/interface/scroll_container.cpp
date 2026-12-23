@@ -29,7 +29,13 @@ void ScrollContainer::set_scroll_horizontal(float p_val) {
     float clamped = std::clamp(p_val, 0.0f, max_scroll_x);
     if (scroll_horizontal != clamped) {
         scroll_horizontal = clamped;
-        _sort_children();
+        for (size_t i = 0; i < get_child_count(); ++i) {
+            Interface* child_ui = Object::cast_to<Interface>(get_child(i));
+            if (child_ui && child_ui->is_visible() && !child_ui->is_top_level()) {
+                child_ui->set_position(Vector2(-scroll_horizontal, -scroll_vertical));
+                break;
+            }
+        }
         queue_redraw();
     }
 }
@@ -38,7 +44,13 @@ void ScrollContainer::set_scroll_vertical(float p_val) {
     float clamped = std::clamp(p_val, 0.0f, max_scroll_y);
     if (scroll_vertical != clamped) {
         scroll_vertical = clamped;
-        _sort_children();
+        for (size_t i = 0; i < get_child_count(); ++i) {
+            Interface* child_ui = Object::cast_to<Interface>(get_child(i));
+            if (child_ui && child_ui->is_visible() && !child_ui->is_top_level()) {
+                child_ui->set_position(Vector2(-scroll_horizontal, -scroll_vertical));
+                break;
+            }
+        }
         queue_redraw();
     }
 }
@@ -46,16 +58,14 @@ void ScrollContainer::set_scroll_vertical(float p_val) {
 void ScrollContainer::set_horizontal_scroll_mode(ScrollMode p_mode) {
     if (horizontal_scroll_mode != p_mode) {
         horizontal_scroll_mode = p_mode;
-        _sort_children();
-        queue_redraw();
+        queue_sort();
     }
 }
 
 void ScrollContainer::set_vertical_scroll_mode(ScrollMode p_mode) {
     if (vertical_scroll_mode != p_mode) {
         vertical_scroll_mode = p_mode;
-        _sort_children();
-        queue_redraw();
+        queue_sort();
     }
 }
 
@@ -142,23 +152,22 @@ void ScrollContainer::_process(float p_delta) {
 
     if (!is_visible_in_tree()) return;
 
-    Vector2 mouse_pos = Input::get_mouse_position();
+    // Salida rapida si no hubo evento de rueda en este frame
+    Vector2 scroll = Input::get_mouse_scroll();
+    if (scroll.x == 0.0f && scroll.y == 0.0f) return;
 
-    // Responde a la rueda solo si el cursor esta dentro y ningun hijo (SpinBox, TextEdit, etc.) la consume
-    if (get_global_rect().has_point(mouse_pos)) {
-        Vector2 scroll = Input::get_mouse_scroll();
-        if ((scroll.x != 0.0f || scroll.y != 0.0f) && !_has_scroll_consumer_under_mouse(this, mouse_pos)) {
-            if (scroll.y != 0.0f) {
-                bool shift_held = Input::is_key_pressed(Key::ShiftLeft) || Input::is_key_pressed(Key::ShiftRight);
-                if (shift_held && horizontal_scroll_mode != ScrollMode::Disabled) {
-                    set_scroll_horizontal(scroll_horizontal - scroll.y * scroll_speed);
-                } else if (vertical_scroll_mode != ScrollMode::Disabled) {
-                    set_scroll_vertical(scroll_vertical - scroll.y * scroll_speed);
-                }
+    Vector2 mouse_pos = Input::get_mouse_position();
+    if (get_global_rect().has_point(mouse_pos) && !_has_scroll_consumer_under_mouse(this, mouse_pos)) {
+        if (scroll.y != 0.0f) {
+            bool shift_held = Input::is_key_pressed(Key::ShiftLeft) || Input::is_key_pressed(Key::ShiftRight);
+            if (shift_held && horizontal_scroll_mode != ScrollMode::Disabled) {
+                set_scroll_horizontal(scroll_horizontal - scroll.y * scroll_speed);
+            } else if (vertical_scroll_mode != ScrollMode::Disabled) {
+                set_scroll_vertical(scroll_vertical - scroll.y * scroll_speed);
             }
-            if (scroll.x != 0.0f && horizontal_scroll_mode != ScrollMode::Disabled) {
-                set_scroll_horizontal(scroll_horizontal - scroll.x * scroll_speed);
-            }
+        }
+        if (scroll.x != 0.0f && horizontal_scroll_mode != ScrollMode::Disabled) {
+            set_scroll_horizontal(scroll_horizontal - scroll.x * scroll_speed);
         }
     }
 }

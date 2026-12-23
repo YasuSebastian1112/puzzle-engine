@@ -727,14 +727,22 @@ void ProjectManager::_open_remove_missing_confirm_dialog() {
 void ProjectManager::_apply_button_theme(Button* p_btn, bool p_accent, bool p_positive) {
     if (!p_btn) return;
 
+    static Ref<StyleBox> pos_normal  = EditorTheme::make_flat(EditorTheme::DETAIL_GREEN_DIM, EditorTheme::DETAIL_GREEN, 1.0f, 6.0f);
+    static Ref<StyleBox> pos_hover   = EditorTheme::make_flat(EditorTheme::DETAIL_GREEN_DIM.lightened(0.12f), EditorTheme::DETAIL_GREEN, 1.0f, 6.0f);
+    static Ref<StyleBox> pos_pressed = EditorTheme::make_flat(EditorTheme::DETAIL_GREEN, EditorTheme::TEXT_MAIN, 1.0f, 6.0f);
+
+    static Ref<StyleBox> acc_normal  = EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_MID, 1.0f, 6.0f);
+    static Ref<StyleBox> acc_hover   = EditorTheme::make_flat(EditorTheme::ACCENT_MID, EditorTheme::ACCENT_LIGHT, 1.0f, 6.0f);
+    static Ref<StyleBox> acc_pressed = EditorTheme::make_flat(EditorTheme::ACCENT_LIGHT, EditorTheme::TEXT_MAIN, 1.0f, 6.0f);
+
     if (p_positive) {
-        p_btn->set_style_normal(EditorTheme::make_flat(EditorTheme::DETAIL_GREEN_DIM, EditorTheme::DETAIL_GREEN, 1.0f, 6.0f));
-        p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::DETAIL_GREEN_DIM.lightened(0.12f), EditorTheme::DETAIL_GREEN, 1.0f, 6.0f));
-        p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::DETAIL_GREEN, EditorTheme::TEXT_MAIN, 1.0f, 6.0f));
+        p_btn->set_style_normal(pos_normal);
+        p_btn->set_style_hover(pos_hover);
+        p_btn->set_style_pressed(pos_pressed);
     } else if (p_accent) {
-        p_btn->set_style_normal(EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_MID, 1.0f, 6.0f));
-        p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::ACCENT_MID, EditorTheme::ACCENT_LIGHT, 1.0f, 6.0f));
-        p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::ACCENT_LIGHT, EditorTheme::TEXT_MAIN, 1.0f, 6.0f));
+        p_btn->set_style_normal(acc_normal);
+        p_btn->set_style_hover(acc_hover);
+        p_btn->set_style_pressed(acc_pressed);
     } else {
         p_btn->set_style_normal(EditorTheme::button_normal());
         p_btn->set_style_hover(EditorTheme::button_hover());

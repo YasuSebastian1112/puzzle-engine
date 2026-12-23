@@ -28,7 +28,7 @@ public:
     virtual ~SplitContainer() override = default;
 
     virtual Vector2 get_minimum_size() const override;
-    virtual void _process(float p_delta) override;
+    virtual void _input(const Variant& p_event) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
     /*propiedades*/
@@ -60,6 +60,7 @@ private:
 
     /*estado interno*/
     float split_offset = 240.0f;
+    float cached_clamped_offset = 240.0f;
     float dragger_thickness = 10.0f;
     float drag_start_coord = 0.0f;
     float drag_start_offset = 0.0f;
