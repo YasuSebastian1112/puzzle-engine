@@ -1,10 +1,15 @@
-file(GLOB MAIN_SOURCES "*.cpp" "*.h")
+# ========================================================================= #
+# Ejecutable principal: PuzzleEngine
+# ========================================================================= #
 
+file(GLOB MAIN_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
+)
 
-if(WIN32)
+if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/platform/windows/puzzle_engine.rc")
     list(APPEND MAIN_SOURCES "${CMAKE_SOURCE_DIR}/platform/windows/puzzle_engine.rc")
 endif()
-# Generar bin
 
 add_executable(${PROJECT_NAME} ${MAIN_SOURCES})
 
@@ -15,16 +20,20 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 find_package(Threads REQUIRED)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    puzzle_options
+
+    # Modulos internos del motor
     puzzle_editor
     puzzle_globals
     puzzle_core
-    Threads::Threads
     puzzle_classes
     puzzle_script
     puzzle_modules
     puzzle_platform
+
+    # Dependencias graficas y de sistema
     glad
     glfw
     OpenGL::GL
+    Threads::Threads
 )
-

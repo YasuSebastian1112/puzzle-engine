@@ -1,19 +1,20 @@
-
-file(GLOB_RECURSE SOURCES 
+file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 )
 
-add_library(puzzle_core STATIC ${SOURCES})
+add_library(puzzle_core STATIC ${CORE_SOURCES})
 
 target_include_directories(puzzle_core PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}                
-    ${CMAKE_SOURCE_DIR}                       
-    ${CMAKE_SOURCE_DIR}/external/glad/include
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}
 )
 
-
-target_link_libraries(puzzle_core PUBLIC 
-    puzzle_classes
-    glm::glm
+target_link_libraries(puzzle_core
+    PRIVATE
+        puzzle_options
+    PUBLIC
+        puzzle_classes
+        glad
+        glm::glm
 )
