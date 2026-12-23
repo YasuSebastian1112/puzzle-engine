@@ -12,30 +12,70 @@
 #include "globals/rendering_global/window.h"
 #include "core/mathematics/math_2d.h"
 #include <array>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 class Input {
 public:
-    /*constantes*/
+    /*tipos y constantes*/
     static constexpr size_t KEY_COUNT = 512;
     static constexpr size_t MOUSE_BUTTON_COUNT = 8;
 
-    /*ciclo de actualizacion*/
+    // Tipos de evento encolados para despacho hacia SceneTree::_input()
+    enum class EventType : uint8_t {
+        None = 0,
+        Key,
+        MouseButton,
+        MouseMotion,
+        MouseScroll,
+        Char
+    };
+
+    // Paquete ligero de evento sin asignaciones dinamicas en heap
+    struct Event {
+        EventType type = EventType::None;
+        Key key = Key::Unknown;
+        MouseButton mouse_button = MouseButton::Left;
+        uint32_t codepoint = 0;
+        Vector2 position = Vector2::ZERO;
+        Vector2 delta = Vector2::ZERO;
+        Vector2 scroll = Vector2::ZERO;
+        bool pressed = false;
+        bool echo = false;
+        bool shift = false;
+        bool ctrl = false;
+        bool alt = false;
+    };
+
+    /*ciclo de actualizacion y despacho*/
     static void update();
+    static void dispatch_pending_events();
+    static const Event& get_current_event() { return current_event; }
+    static void set_input_as_handled()      { input_handled = true; }
+    static bool is_input_handled()          { return input_handled; }
 
     /*teclado*/
     static bool is_key_pressed(Key p_key);
     static bool is_key_just_pressed(Key p_key);
     static bool is_key_just_released(Key p_key);
+    static bool is_key_echo(Key p_key);
 
     static bool is_shift_pressed();
     static bool is_ctrl_pressed();
     static bool is_alt_pressed();
 
-    /*acciones*/
+    /*acciones y ejes*/
     static bool is_action_pressed(const std::string& p_action);
     static bool is_action_just_pressed(const std::string& p_action);
     static bool is_action_just_released(const std::string& p_action);
+    static float get_axis(const std::string& p_negative_action, const std::string& p_positive_action);
+    static Vector2 get_vector(
+        const std::string& p_negative_x,
+        const std::string& p_positive_x,
+        const std::string& p_negative_y,
+        const std::string& p_positive_y
+    );
 
     /*mouse*/
     static bool is_mouse_button_pressed(MouseButton p_button);
@@ -71,6 +111,7 @@ private:
     /*estado interno*/
     static std::array<bool, KEY_COUNT> current_keys;
     static std::array<bool, KEY_COUNT> previous_keys;
+    static std::array<bool, KEY_COUNT> echo_keys;
 
     static std::array<bool, MOUSE_BUTTON_COUNT> current_mouse_buttons;
     static std::array<bool, MOUSE_BUTTON_COUNT> previous_mouse_buttons;
@@ -79,6 +120,10 @@ private:
     static Vector2 mouse_position;
     static Vector2 previous_mouse_position;
     static Vector2 mouse_scroll_offset;
+
+    static std::vector<Event> pending_events;
+    static Event current_event;
+    static bool input_handled;
 
     static std::string text_input_buffer;
     static void* processing_window;

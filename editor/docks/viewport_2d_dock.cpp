@@ -54,6 +54,7 @@ public:
 
     Viewport2DCanvas(const String& p_name = "Viewport2DCanvas") : Interface(p_name) {
         set_focus_mode(FocusMode::Click);
+        set_process_input(true);
     }
 
     virtual bool clips_children() const override { return true; }
@@ -105,7 +106,6 @@ public:
         return ResizeHandle::None;
     }
 
-    // Busca el nodo visible mas arriba (ultimo dibujado) que contenga el punto en mundo
     // Busca el nodo visible mas arriba (ultimo dibujado) respetando su rotacion via Interface::has_point
     Node* _pick_node_recursive(Node* p_node, const Vector2& p_world_pt) const {
         if (!p_node) return nullptr;
@@ -223,54 +223,79 @@ public:
         if (on_node_transformed_cb) on_node_transformed_cb(selected_node);
     }
 
+    virtual void _input(const Variant& p_event) override {
+        (void)p_event;
+        if (!is_visible_in_tree()) {
+            transforming_node = false;
+            active_handle = ResizeHandle::None;
+            cursor_inside = false;
+            return;
+        }
+
+        const Input::Event& ev = Input::get_current_event();
+        Rect2 rect = get_global_rect();
+        Vector2 mouse_pos = Input::get_mouse_position();
+        cursor_inside = rect.has_point(mouse_pos);
+
+        // Actualiza coordenadas de mundo y transformacion activa al mover el cursor
+        if (ev.type == Input::EventType::MouseMotion) {
+            if (cursor_inside) {
+                cursor_world_pos = camera_ctrl.screen_to_world(mouse_pos, rect);
+            }
+            if (transforming_node) {
+                _update_transform(camera_ctrl.screen_to_world(mouse_pos, rect));
+            }
+            return;
+        }
+
+        // Seleccion, agarre de puntos de escala y fin de transformacion con clic izquierdo
+        if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left) {
+            if (ev.pressed) {
+                if (!Input::is_input_handled() && cursor_inside &&
+                    !camera_ctrl.is_panning() && !Input::is_key_pressed(Key::Space)) {
+                    cursor_world_pos = camera_ctrl.screen_to_world(mouse_pos, rect);
+                    grab_focus();
+
+                    // Prioriza los 8 puntos de agarre si hay un nodo seleccionado
+                    ResizeHandle hit_handle = _hit_test_handle(cursor_world_pos);
+                    if (hit_handle != ResizeHandle::None) {
+                        _begin_transform(cursor_world_pos, hit_handle);
+                    } else {
+                        if (tool_mode == Viewport2DDock::ToolMode::Select) {
+                            Node* hit = _pick_node_recursive(scene_root, cursor_world_pos);
+                            if (hit != selected_node) {
+                                selected_node = hit;
+                                if (on_node_selected_cb) on_node_selected_cb(selected_node);
+                                queue_redraw();
+                            }
+                        }
+                        if (selected_node) {
+                            _begin_transform(cursor_world_pos, ResizeHandle::None);
+                        }
+                    }
+
+                    Input::set_input_as_handled();
+                }
+            } else if (transforming_node) {
+                transforming_node = false;
+                active_handle = ResizeHandle::None;
+                queue_redraw();
+                Input::set_input_as_handled();
+            }
+        }
+    }
+
     virtual void _process(float p_delta) override {
         Interface::_process(p_delta);
         if (!is_visible_in_tree()) return;
 
         Rect2 rect = get_global_rect();
-        Vector2 mouse_pos = Input::get_mouse_position();
-        cursor_inside = rect.has_point(mouse_pos);
-
-        // El paneo de camara usa clic medio, derecho o Espacio + izquierdo
+        // El paneo y zoom de camara usan clic medio, derecho, rueda o Espacio + izquierdo
         if (camera_ctrl.process_input(rect, false, p_delta)) {
+            if (cursor_inside) {
+                cursor_world_pos = camera_ctrl.screen_to_world(Input::get_mouse_position(), rect);
+            }
             queue_redraw();
-        }
-
-        if (cursor_inside) {
-            cursor_world_pos = camera_ctrl.screen_to_world(mouse_pos, rect);
-        }
-
-        // Seleccion, agarre de puntos de escala y transformacion con clic izquierdo
-        if (cursor_inside && !camera_ctrl.is_panning() && !Input::is_key_pressed(Key::Space) &&
-            Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-            grab_focus();
-
-            // Prioriza los 8 puntos de agarre si hay un nodo seleccionado
-            ResizeHandle hit_handle = _hit_test_handle(cursor_world_pos);
-            if (hit_handle != ResizeHandle::None) {
-                _begin_transform(cursor_world_pos, hit_handle);
-            } else {
-                if (tool_mode == Viewport2DDock::ToolMode::Select) {
-                    Node* hit = _pick_node_recursive(scene_root, cursor_world_pos);
-                    if (hit != selected_node) {
-                        selected_node = hit;
-                        if (on_node_selected_cb) on_node_selected_cb(selected_node);
-                        queue_redraw();
-                    }
-                }
-                if (selected_node) {
-                    _begin_transform(cursor_world_pos, ResizeHandle::None);
-                }
-            }
-        }
-
-        if (transforming_node) {
-            if (Input::is_mouse_button_pressed(MouseButton::Left)) {
-                _update_transform(camera_ctrl.screen_to_world(mouse_pos, rect));
-            } else {
-                transforming_node = false;
-                active_handle = ResizeHandle::None;
-            }
         }
     }
 
@@ -705,24 +730,29 @@ void Viewport2DDock::_refresh_toolbar_styles() {
     _apply_toolbar_btn(btn_zoom_in,    false);
 }
 
-void Viewport2DDock::_update_status_labels() {
+void Viewport2DDock::_update_status_labels(float p_delta) {
     if (!canvas) return;
 
+    // Actualiza el boton de porcentaje solo cuando el zoom entero cambia
     int pct = static_cast<int>(std::round(canvas->camera_ctrl.get_zoom_scalar() * 100.0f));
-    String zoom_txt = std::to_string(pct) + "%";
-    if (btn_zoom_reset && btn_zoom_reset->get_text() != zoom_txt) {
-        btn_zoom_reset->set_text(zoom_txt);
+    if (btn_zoom_reset && pct != last_zoom_pct) {
+        last_zoom_pct = pct;
+        btn_zoom_reset->set_text(std::to_string(pct) + "%");
     }
 
-    // Actualiza el texto de coordenadas solo cuando cambia la posicion entera del cursor
+    // Limita el refresco de coordenadas a ~12 Hz para no disparar OpenGL a 60 FPS al pasear el cursor
     if (lbl_coords && canvas->cursor_inside) {
-        int wx = static_cast<int>(std::round(canvas->cursor_world_pos.x));
-        int wy = static_cast<int>(std::round(canvas->cursor_world_pos.y));
-        if (!has_cached_coords || wx != last_coord_x || wy != last_coord_y) {
-            last_coord_x = wx;
-            last_coord_y = wy;
-            has_cached_coords = true;
-            lbl_coords->set_text("X: " + std::to_string(wx) + "  Y: " + std::to_string(wy));
+        coords_update_timer += p_delta;
+        if (coords_update_timer >= 0.08f) {
+            int wx = static_cast<int>(std::round(canvas->cursor_world_pos.x));
+            int wy = static_cast<int>(std::round(canvas->cursor_world_pos.y));
+            if (!has_cached_coords || wx != last_coord_x || wy != last_coord_y) {
+                last_coord_x = wx;
+                last_coord_y = wy;
+                has_cached_coords = true;
+                coords_update_timer = 0.0f;
+                lbl_coords->set_text("X: " + std::to_string(wx) + "  Y: " + std::to_string(wy));
+            }
         }
     }
 }
@@ -768,19 +798,29 @@ void Viewport2DDock::_update_responsive_layout() {
 void Viewport2DDock::_process(float p_delta) {
     EditorDock::_process(p_delta);
     _update_responsive_layout();
-    _update_status_labels();
+    _update_status_labels(p_delta);
 }
 
 void Viewport2DDock::_apply_toolbar_btn(Button* p_btn, bool p_active) {
     if (!p_btn) return;
+
+    // Reutiliza instancias compartidas de StyleBox para evitar asignaciones al alternar herramientas
+    static Ref<StyleBox> active_normal   = EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_MID, 1.0f, 4.0f);
+    static Ref<StyleBox> active_hover    = EditorTheme::make_flat(EditorTheme::ACCENT_MID, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f);
+    static Ref<StyleBox> active_pressed  = EditorTheme::make_flat(EditorTheme::ACCENT_LIGHT, EditorTheme::TEXT_MAIN, 1.0f, 4.0f);
+
+    static Ref<StyleBox> idle_normal     = EditorTheme::make_flat(Color(0.11f, 0.13f, 0.17f, 1.0f), EditorTheme::BORDER_SUBTLE, 1.0f, 4.0f);
+    static Ref<StyleBox> idle_hover      = EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::ACCENT_MID, 1.0f, 4.0f);
+    static Ref<StyleBox> idle_pressed    = EditorTheme::make_flat(EditorTheme::SURFACE_ACTIVE, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f);
+
     if (p_active) {
-        p_btn->set_style_normal(EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_MID, 1.0f, 4.0f));
-        p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::ACCENT_MID, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f));
-        p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::ACCENT_LIGHT, EditorTheme::TEXT_MAIN, 1.0f, 4.0f));
+        p_btn->set_style_normal(active_normal);
+        p_btn->set_style_hover(active_hover);
+        p_btn->set_style_pressed(active_pressed);
     } else {
-        p_btn->set_style_normal(EditorTheme::make_flat(Color(0.11f, 0.13f, 0.17f, 1.0f), EditorTheme::BORDER_SUBTLE, 1.0f, 4.0f));
-        p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::ACCENT_MID, 1.0f, 4.0f));
-        p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::SURFACE_ACTIVE, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f));
+        p_btn->set_style_normal(idle_normal);
+        p_btn->set_style_hover(idle_hover);
+        p_btn->set_style_pressed(idle_pressed);
     }
     p_btn->set_style_focus(EditorTheme::button_focus());
 }

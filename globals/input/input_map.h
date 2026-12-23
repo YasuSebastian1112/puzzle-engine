@@ -62,6 +62,7 @@ class InputMap {
 public:
     /*gestion de acciones*/
     static void load_default_actions();
+    static void reset_to_defaults();
 
     static void add_action(const std::string& p_action);
     static void erase_action(const std::string& p_action);
@@ -69,6 +70,8 @@ public:
 
     static void action_add_key(const std::string& p_action, Key p_key, bool p_shift = false, bool p_ctrl = false, bool p_alt = false);
     static void action_add_mouse_button(const std::string& p_action, MouseButton p_button, bool p_shift = false, bool p_ctrl = false, bool p_alt = false);
+    static void action_erase_key(const std::string& p_action, Key p_key, bool p_shift = false, bool p_ctrl = false, bool p_alt = false);
+    static void action_erase_mouse_button(const std::string& p_action, MouseButton p_button, bool p_shift = false, bool p_ctrl = false, bool p_alt = false);
     static void action_erase_events(const std::string& p_action);
 
     /*consultas*/
@@ -82,4 +85,5 @@ private:
 
     static void _ensure_defaults();
     static void _add_binding(const std::string& p_action, const ActionBinding& p_binding);
+    static void _erase_binding(const std::string& p_action, const ActionBinding& p_binding);
 };

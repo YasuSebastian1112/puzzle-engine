@@ -139,7 +139,6 @@ void ScrollContainer::_sort_children() {
 
 void ScrollContainer::_process(float p_delta) {
     Container::_process(p_delta);
-    _sort_children();
 
     if (!is_visible_in_tree()) return;
 

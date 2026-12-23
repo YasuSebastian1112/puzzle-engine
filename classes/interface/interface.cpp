@@ -209,39 +209,43 @@ Vector2 Interface::rotate_point_around_pivot(const Vector2& p_point, float p_rad
 
 void Interface::set_anchor(Side p_side, float p_ratio) {
     float r = std::clamp(p_ratio, 0.0f, 1.0f);
+    float* target = nullptr;
     switch (p_side) {
-        case Side::Left:   anchor_left = r;   break;
-        case Side::Top:    anchor_top = r;    break;
-        case Side::Right:  anchor_right = r;  break;
-        case Side::Bottom: anchor_bottom = r; break;
+        case Side::Left:   target = &anchor_left;   break;
+        case Side::Top:    target = &anchor_top;    break;
+        case Side::Right:  target = &anchor_right;  break;
+        case Side::Bottom: target = &anchor_bottom; break;
     }
+    if (!target || *target == r) return;
+
+    *target = r;
     _invalidate_global_rect();
     queue_redraw();
 }
 
 void Interface::set_anchors_preset(LayoutPreset p_preset) {
+    float nl = 0.0f, nt = 0.0f, nr = 0.0f, nb = 0.0f;
     switch (p_preset) {
-        case LayoutPreset::TopLeft:
-            anchor_left = 0.0f; anchor_top = 0.0f; anchor_right = 0.0f; anchor_bottom = 0.0f; break;
-        case LayoutPreset::TopRight:
-            anchor_left = 1.0f; anchor_top = 0.0f; anchor_right = 1.0f; anchor_bottom = 0.0f; break;
-        case LayoutPreset::BottomLeft:
-            anchor_left = 0.0f; anchor_top = 1.0f; anchor_right = 0.0f; anchor_bottom = 1.0f; break;
-        case LayoutPreset::BottomRight:
-            anchor_left = 1.0f; anchor_top = 1.0f; anchor_right = 1.0f; anchor_bottom = 1.0f; break;
-        case LayoutPreset::CenterLeft:
-            anchor_left = 0.0f; anchor_top = 0.5f; anchor_right = 0.0f; anchor_bottom = 0.5f; break;
-        case LayoutPreset::CenterTop:
-            anchor_left = 0.5f; anchor_top = 0.0f; anchor_right = 0.5f; anchor_bottom = 0.0f; break;
-        case LayoutPreset::CenterRight:
-            anchor_left = 1.0f; anchor_top = 0.5f; anchor_right = 1.0f; anchor_bottom = 0.5f; break;
-        case LayoutPreset::CenterBottom:
-            anchor_left = 0.5f; anchor_top = 1.0f; anchor_right = 0.5f; anchor_bottom = 1.0f; break;
-        case LayoutPreset::Center:
-            anchor_left = 0.5f; anchor_top = 0.5f; anchor_right = 0.5f; anchor_bottom = 0.5f; break;
-        case LayoutPreset::FullRect:
-            anchor_left = 0.0f; anchor_top = 0.0f; anchor_right = 1.0f; anchor_bottom = 1.0f; break;
+        case LayoutPreset::TopLeft:      nl = 0.0f; nt = 0.0f; nr = 0.0f; nb = 0.0f; break;
+        case LayoutPreset::TopRight:     nl = 1.0f; nt = 0.0f; nr = 1.0f; nb = 0.0f; break;
+        case LayoutPreset::BottomLeft:   nl = 0.0f; nt = 1.0f; nr = 0.0f; nb = 1.0f; break;
+        case LayoutPreset::BottomRight:  nl = 1.0f; nt = 1.0f; nr = 1.0f; nb = 1.0f; break;
+        case LayoutPreset::CenterLeft:   nl = 0.0f; nt = 0.5f; nr = 0.0f; nb = 0.5f; break;
+        case LayoutPreset::CenterTop:    nl = 0.5f; nt = 0.0f; nr = 0.5f; nb = 0.0f; break;
+        case LayoutPreset::CenterRight:  nl = 1.0f; nt = 0.5f; nr = 1.0f; nb = 0.5f; break;
+        case LayoutPreset::CenterBottom: nl = 0.5f; nt = 1.0f; nr = 0.5f; nb = 1.0f; break;
+        case LayoutPreset::Center:       nl = 0.5f; nt = 0.5f; nr = 0.5f; nb = 0.5f; break;
+        case LayoutPreset::FullRect:     nl = 0.0f; nt = 0.0f; nr = 1.0f; nb = 1.0f; break;
     }
+
+    if (anchor_left == nl && anchor_top == nt && anchor_right == nr && anchor_bottom == nb) {
+        return;
+    }
+
+    anchor_left = nl;
+    anchor_top = nt;
+    anchor_right = nr;
+    anchor_bottom = nb;
     _invalidate_global_rect();
     queue_redraw();
 }

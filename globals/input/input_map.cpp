@@ -29,6 +29,15 @@ void InputMap::_add_binding(const std::string& p_action, const ActionBinding& p_
     }
 }
 
+void InputMap::_erase_binding(const std::string& p_action, const ActionBinding& p_binding) {
+    _ensure_defaults();
+    auto it = actions.find(p_action);
+    if (it == actions.end()) return;
+
+    auto& list = it->second;
+    list.erase(std::remove(list.begin(), list.end(), p_binding), list.end());
+}
+
 /*gestion de acciones*/
 
 void InputMap::load_default_actions() {
@@ -71,6 +80,12 @@ void InputMap::load_default_actions() {
     action_add_key("ui_context_menu", Key::Menu);
 }
 
+void InputMap::reset_to_defaults() {
+    actions.clear();
+    defaults_loaded = false;
+    load_default_actions();
+}
+
 void InputMap::add_action(const std::string& p_action) {
     _ensure_defaults();
     actions[p_action];
@@ -92,6 +107,14 @@ void InputMap::action_add_key(const std::string& p_action, Key p_key, bool p_shi
 
 void InputMap::action_add_mouse_button(const std::string& p_action, MouseButton p_button, bool p_shift, bool p_ctrl, bool p_alt) {
     _add_binding(p_action, ActionBinding::from_mouse(p_button, p_shift, p_ctrl, p_alt));
+}
+
+void InputMap::action_erase_key(const std::string& p_action, Key p_key, bool p_shift, bool p_ctrl, bool p_alt) {
+    _erase_binding(p_action, ActionBinding::from_key(p_key, p_shift, p_ctrl, p_alt));
+}
+
+void InputMap::action_erase_mouse_button(const std::string& p_action, MouseButton p_button, bool p_shift, bool p_ctrl, bool p_alt) {
+    _erase_binding(p_action, ActionBinding::from_mouse(p_button, p_shift, p_ctrl, p_alt));
 }
 
 void InputMap::action_erase_events(const std::string& p_action) {

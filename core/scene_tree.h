@@ -56,6 +56,10 @@ public:
     void physics_iteration(float p_delta);
     void dispatch_input(const Variant& p_event);
 
+    /*suscripcion directa de nodos que procesan entrada*/
+    void add_input_listener(Node* p_node);
+    void remove_input_listener(Node* p_node);
+
     /*llamadas diferidas seguras*/
     void call_deferred(std::function<void()> p_callable);
     void call_deferred(Object* p_target, const String& p_method, const std::vector<Variant>& p_args = {});
@@ -90,7 +94,11 @@ private:
     bool processing = true;
     bool paused = false;
 
+    std::vector<Node*> input_listeners;
+    std::vector<Node*> active_input_targets;
+    std::vector<Node*> active_group_targets;
     std::vector<Object*> deletion_queue;
+    std::vector<Object*> active_deletion_batch;
     std::vector<std::function<void()>> deferred_calls;
     std::unordered_map<String, std::vector<Node*>> groups;
 };

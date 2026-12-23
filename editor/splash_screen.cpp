@@ -59,6 +59,9 @@ SplashScreen::SplashScreen(const String& p_name) : Interface(p_name) {
     status_label->set_size(Vector2(280.0f, 26.0f));
     status_label->set_position(Vector2(-24.0f, -26.0f));
     add_child(status_label);
+
+    // Garantiza el primer redibujado para arrancar la animacion en modo de bajo consumo
+    queue_redraw();
 }
 
 /*busqueda de proyectos*/
@@ -101,7 +104,11 @@ void SplashScreen::_process(float p_delta) {
     if (elapsed >= duration) {
         finished = true;
         emit_signal("splash_finished");
+        return;
     }
+
+    // Solicita el siguiente frame mientras la barra de progreso sigue animandose
+    queue_redraw();
 }
 
 void SplashScreen::_draw(RenderingGeometry* p_geometry) {

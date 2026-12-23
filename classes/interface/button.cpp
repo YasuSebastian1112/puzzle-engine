@@ -54,6 +54,7 @@ static const Ref<StyleBox>& get_default_btn_focus() {
 Button::Button(const String& p_name) : Interface(p_name) {
     set_size(Vector2(120.0f, 36.0f));
     set_focus_mode(FocusMode::All);
+    set_process_input(true);
 }
 
 void Button::_ensure_default_font() const {
@@ -108,6 +109,13 @@ void Button::_draw_textured_quad(RenderingGeometry* p_geometry, const Ref<Textur
 }
 
 /*propiedades y estilos*/
+
+Button::DrawMode Button::get_draw_mode() const {
+    if (is_disabled()) return DrawMode::Disabled;
+    if (btn_flags & FLAG_PRESSED) return DrawMode::Pressed;
+    if (is_mouse_hovered()) return DrawMode::Hover;
+    return DrawMode::Normal;
+}
 
 void Button::set_text(const String& p_text) {
     if (text != p_text) {
@@ -170,6 +178,10 @@ void Button::set_disabled(bool p_disabled) {
     if (is_disabled() != p_disabled) {
         if (p_disabled) {
             btn_flags |= FLAG_DISABLED;
+            if (btn_flags & FLAG_PRESSED) {
+                btn_flags &= static_cast<uint8_t>(~FLAG_PRESSED);
+                emit_signal("button_up");
+            }
             release_focus();
         } else {
             btn_flags &= static_cast<uint8_t>(~FLAG_DISABLED);
@@ -184,90 +196,92 @@ void Button::set_style_pressed(const Ref<StyleBox>& p_style)  { if (style_presse
 void Button::set_style_disabled(const Ref<StyleBox>& p_style) { if (style_disabled != p_style) { style_disabled = p_style; queue_redraw(); } }
 void Button::set_style_focus(const Ref<StyleBox>& p_style)    { if (style_focus != p_style)    { style_focus = p_style;    queue_redraw(); } }
 
-/*procesamiento y render*/
+/*entrada dirigida por eventos*/
 
-void Button::_process(float p_delta) {
-    Interface::_process(p_delta);
+void Button::_on_pressed() {
+    emit_signal("pressed");
+    if (on_pressed_callback) {
+        on_pressed_callback();
+    }
+}
+
+void Button::_input(const Variant& p_event) {
+    (void)p_event;
 
     bool pressed_now = (btn_flags & FLAG_PRESSED) != 0;
 
-    // Cancela interaccion y foco si el boton esta deshabilitado u oculto
+    // Cancela estado presionado si el boton esta deshabilitado u oculto
     if (is_disabled() || !is_visible_in_tree()) {
         if (pressed_now) {
             btn_flags &= static_cast<uint8_t>(~FLAG_PRESSED);
+            queue_redraw();
             emit_signal("button_up");
         }
-        release_focus();
-        current_draw_mode = DrawMode::Disabled;
         return;
     }
 
-    bool hovered_now = is_mouse_hovered();
-    if (hovered_now) btn_flags |= FLAG_HOVERED;
-    else             btn_flags &= static_cast<uint8_t>(~FLAG_HOVERED);
+    const Input::Event& ev = Input::get_current_event();
 
-    if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-        if (hovered_now) grab_focus();
-        else             release_focus();
+    // Interaccion por clic izquierdo de mouse
+    if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left) {
+        bool hovered_now = is_mouse_hovered();
+
+        if (ev.pressed) {
+            if (!Input::is_input_handled() && hovered_now) {
+                grab_focus();
+                btn_flags |= FLAG_PRESSED;
+                queue_redraw();
+                emit_signal("button_down");
+                Input::set_input_as_handled();
+            } else if (has_focus()) {
+                release_focus();
+            }
+        } else if (pressed_now) {
+            btn_flags &= static_cast<uint8_t>(~FLAG_PRESSED);
+            queue_redraw();
+            emit_signal("button_up");
+
+            if (hovered_now && !Input::is_input_handled()) {
+                _on_pressed();
+                Input::set_input_as_handled();
+            }
+        }
+        return;
     }
 
-    // Activacion por teclado mediante ui_accept cuando el boton tiene foco
-    if (has_focus()) {
-        if (Input::is_action_just_pressed("ui_accept")) {
-            btn_flags |= FLAG_PRESSED;
-            current_draw_mode = DrawMode::Pressed;
-            emit_signal("button_down");
-            return;
-        } else if (pressed_now && Input::is_action_pressed("ui_accept")) {
-            current_draw_mode = DrawMode::Pressed;
-            return;
-        } else if (pressed_now && Input::is_action_just_released("ui_accept")) {
-            btn_flags &= static_cast<uint8_t>(~FLAG_PRESSED);
-            current_draw_mode = hovered_now ? DrawMode::Hover : DrawMode::Normal;
-            emit_signal("button_up");
-            emit_signal("pressed");
-            if (on_pressed_callback) on_pressed_callback();
-            return;
-        }
-    }
+    // Activacion por teclado (Enter / Space) cuando el boton posee foco
+    if (ev.type == Input::EventType::Key && has_focus() && !ev.echo) {
+        bool is_accept = (ev.key == Key::Enter || ev.key == Key::Space) && !ev.ctrl && !ev.alt;
+        if (!is_accept) return;
 
-    // Activacion por puntero cuando el cursor se encuentra sobre el boton
-    if (hovered_now) {
-        if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
+        if (ev.pressed && !Input::is_input_handled()) {
             btn_flags |= FLAG_PRESSED;
-            current_draw_mode = DrawMode::Pressed;
+            queue_redraw();
             emit_signal("button_down");
-        } else if (pressed_now && Input::is_mouse_button_pressed(MouseButton::Left)) {
-            current_draw_mode = DrawMode::Pressed;
-        } else if (pressed_now && Input::is_mouse_button_just_released(MouseButton::Left)) {
+            Input::set_input_as_handled();
+        } else if (!ev.pressed && pressed_now) {
             btn_flags &= static_cast<uint8_t>(~FLAG_PRESSED);
-            current_draw_mode = DrawMode::Hover;
+            queue_redraw();
             emit_signal("button_up");
-            emit_signal("pressed");
-            if (on_pressed_callback) on_pressed_callback();
-        } else {
-            btn_flags &= static_cast<uint8_t>(~FLAG_PRESSED);
-            current_draw_mode = DrawMode::Hover;
+            _on_pressed();
+            Input::set_input_as_handled();
         }
-    } else {
-        if (pressed_now && !Input::is_mouse_button_pressed(MouseButton::Left)) {
-            btn_flags &= static_cast<uint8_t>(~FLAG_PRESSED);
-            emit_signal("button_up");
-        }
-        current_draw_mode = DrawMode::Normal;
     }
 }
+
+/*renderizado*/
 
 void Button::_draw(RenderingGeometry* p_geometry) {
     if (!p_geometry) return;
 
     Rect2 rect = get_global_rect();
     Color mod  = get_global_modulate();
+    DrawMode draw_mode = get_draw_mode();
 
     // Renderiza textura directa o StyleBox por estado
     if (texture.is_valid() && texture->is_valid()) {
         Color tint = Color::white();
-        switch (current_draw_mode) {
+        switch (draw_mode) {
             case DrawMode::Hover:    tint = Color(1.10f, 1.10f, 1.10f, 1.0f); break;
             case DrawMode::Pressed:  tint = Color(0.80f, 0.85f, 0.95f, 1.0f); break;
             case DrawMode::Disabled: tint = Color(0.55f, 0.55f, 0.55f, 0.6f); break;
@@ -277,7 +291,7 @@ void Button::_draw(RenderingGeometry* p_geometry) {
     } else {
         _ensure_default_styles();
         const Ref<StyleBox>* active_style = &style_normal;
-        switch (current_draw_mode) {
+        switch (draw_mode) {
             case DrawMode::Hover:    active_style = &style_hover; break;
             case DrawMode::Pressed:  active_style = &style_pressed; break;
             case DrawMode::Disabled: active_style = &style_disabled; break;
@@ -297,15 +311,15 @@ void Button::_draw(RenderingGeometry* p_geometry) {
         }
     }
 
-    float press_offset = (current_draw_mode == DrawMode::Pressed) ? 1.0f : 0.0f;
+    float press_offset = (draw_mode == DrawMode::Pressed) ? 1.0f : 0.0f;
     bool has_icon  = icon.is_valid() && icon->is_valid();
     bool show_text = !text.empty() && (icon_layout != IconLayout::IconOnly);
 
-    Color active_text = (current_draw_mode == DrawMode::Disabled)
+    Color active_text = (draw_mode == DrawMode::Disabled)
         ? Color(color_text.r, color_text.g, color_text.b, color_text.a * 0.45f)
         : color_text;
 
-    Color active_icon_col = (current_draw_mode == DrawMode::Disabled)
+    Color active_icon_col = (draw_mode == DrawMode::Disabled)
         ? Color(icon_modulate.r, icon_modulate.g, icon_modulate.b, icon_modulate.a * 0.45f)
         : icon_modulate;
 

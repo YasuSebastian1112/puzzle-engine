@@ -10,6 +10,7 @@
 #include "classes/object.h"
 #include "classes/node.h"
 #include "classes/resources/scene.h"
+#include "globals/input/input.h"
 #include <algorithm>
 
 /*ciclo de vida*/
@@ -23,13 +24,18 @@ void SceneTree::shutdown() {
     flush_deletion_queue();
 
     if (root) {
-        delete root;
+        Node* old_root = root;
         root = nullptr;
+        delete old_root;
     }
 
+    input_listeners.clear();
+    active_input_targets.clear();
+    active_group_targets.clear();
     groups.clear();
     deferred_calls.clear();
     deletion_queue.clear();
+    active_deletion_batch.clear();
     current_scene_path.clear();
     physics_accumulator = 0.0f;
 }
@@ -40,7 +46,9 @@ void SceneTree::set_root(Node* p_root) {
     if (root == p_root) return;
 
     if (root) {
-        delete root;
+        Node* old_root = root;
+        root = nullptr;
+        delete old_root;
     }
 
     root = p_root;
@@ -94,6 +102,9 @@ void SceneTree::set_physics_ticks_per_second(int p_tps) {
 }
 
 void SceneTree::iteration(float p_delta) {
+    // Despacha eventos de entrada acumulados antes de ejecutar _process() en el arbol
+    Input::dispatch_pending_events();
+
     if (root) {
         root->propagate_process(p_delta, Node::ProcessMode::Pausable, processing, paused);
     }
@@ -108,8 +119,8 @@ void SceneTree::physics_iteration(float p_delta) {
     float fixed_dt = get_physics_delta();
     physics_accumulator += std::min(p_delta, fixed_dt * 4.0f);
 
-    while (physics_accumulator >= fixed_dt) {
-        root->propagate_physics_process(fixed_dt);
+    while (root && physics_accumulator >= fixed_dt) {
+        root->propagate_physics_process(fixed_dt, Node::ProcessMode::Pausable, processing, paused);
         physics_accumulator -= fixed_dt;
     }
 
@@ -117,10 +128,46 @@ void SceneTree::physics_iteration(float p_delta) {
     flush_deletion_queue();
 }
 
-void SceneTree::dispatch_input(const Variant& p_event) {
-    if (root) {
-        root->propagate_input(p_event, Node::ProcessMode::Pausable, processing, paused);
+void SceneTree::add_input_listener(Node* p_node) {
+    if (!p_node) return;
+    if (std::find(input_listeners.begin(), input_listeners.end(), p_node) == input_listeners.end()) {
+        input_listeners.push_back(p_node);
     }
+}
+
+void SceneTree::remove_input_listener(Node* p_node) {
+    if (!p_node) return;
+
+    if (!input_listeners.empty()) {
+        auto it = std::find(input_listeners.begin(), input_listeners.end(), p_node);
+        if (it != input_listeners.end()) {
+            input_listeners.erase(it);
+        }
+    }
+
+    // Invalida el puntero si el nodo se destruye o desuscribe mientras dispatch_input() esta iterando
+    for (Node*& target : active_input_targets) {
+        if (target == p_node) {
+            target = nullptr;
+        }
+    }
+}
+
+void SceneTree::dispatch_input(const Variant& p_event) {
+    if (input_listeners.empty()) return;
+
+    // Reutiliza el buffer miembro y tolera destrucciones sincronas de nodos durante _input()
+    active_input_targets = input_listeners;
+    for (size_t i = 0; i < active_input_targets.size(); ++i) {
+        Node* node = active_input_targets[i];
+        if (!node || is_queued_for_deletion(node)) continue;
+        if (!node->is_inside_tree() || !node->is_processing_input() || !node->can_process()) continue;
+        node->_input(p_event);
+    }
+    active_input_targets.clear();
+
+    flush_deferred_calls();
+    flush_deletion_queue();
 }
 
 /*llamadas diferidas seguras*/
@@ -177,7 +224,20 @@ void SceneTree::remove_node_from_group(Node* p_node, const String& p_group) {
 }
 
 void SceneTree::remove_node_from_all_groups(Node* p_node) {
-    if (!p_node || groups.empty()) return;
+    if (!p_node) return;
+
+    // Limpia cualquier referencia en iteraciones activas o colas de borrado para evitar use-after-free/double-free
+    for (Node*& target : active_group_targets) {
+        if (target == p_node) target = nullptr;
+    }
+    for (Object*& obj : active_deletion_batch) {
+        if (obj == p_node) obj = nullptr;
+    }
+    if (!deletion_queue.empty()) {
+        deletion_queue.erase(std::remove(deletion_queue.begin(), deletion_queue.end(), static_cast<Object*>(p_node)), deletion_queue.end());
+    }
+
+    if (groups.empty()) return;
 
     for (auto it = groups.begin(); it != groups.end(); ) {
         auto& list = it->second;
@@ -206,14 +266,16 @@ void SceneTree::call_group(const String& p_group, const String& p_method, const 
     auto it = groups.find(p_group);
     if (it == groups.end() || it->second.empty()) return;
 
-    // Copia local para tolerar inserciones o eliminaciones durante la llamada
-    std::vector<Node*> targets = it->second;
+    // Tolera inserciones o destrucciones sincronas durante la llamada al grupo
+    active_group_targets = it->second;
     const auto& db = ClassDB::get_singleton();
-    for (Node* node : targets) {
+    for (size_t i = 0; i < active_group_targets.size(); ++i) {
+        Node* node = active_group_targets[i];
         if (node && !is_queued_for_deletion(node)) {
             db.call_method(node, node->get_class_name(), p_method, p_args);
         }
     }
+    active_group_targets.clear();
 }
 
 /*eliminacion diferida*/
@@ -233,11 +295,14 @@ bool SceneTree::is_queued_for_deletion(const Object* p_object) const {
 void SceneTree::flush_deletion_queue() {
     if (deletion_queue.empty()) return;
 
-    std::vector<Object*> to_delete;
-    to_delete.swap(deletion_queue);
+    active_deletion_batch.clear();
+    active_deletion_batch.swap(deletion_queue);
 
-    for (Object* obj : to_delete) {
+    for (size_t i = 0; i < active_deletion_batch.size(); ++i) {
+        Object* obj = active_deletion_batch[i];
         if (!obj) continue;
+
+        active_deletion_batch[i] = nullptr;
 
         if (Node* node = Object::cast_to<Node>(obj)) {
             if (node == root) {
@@ -249,4 +314,6 @@ void SceneTree::flush_deletion_queue() {
 
         delete obj;
     }
+
+    active_deletion_batch.clear();
 }

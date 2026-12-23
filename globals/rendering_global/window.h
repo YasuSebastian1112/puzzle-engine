@@ -72,7 +72,10 @@ public:
         StyleBox
     };
 
-    using FrameCallback = std::function<void(double delta)>;
+    // Callbacks de ciclo de frame: unificado (legado) o separados en logica y render
+    using FrameCallback  = std::function<void(double delta)>;
+    using UpdateCallback = std::function<void(double delta)>;
+    using RenderCallback = std::function<void()>;
 
 private:
     /*estado interno*/
@@ -86,7 +89,8 @@ private:
 
     /*modo de bajo consumo*/
     bool m_low_processor_mode = false;
-    bool m_needs_redraw = true;
+    bool m_needs_redraw = true;  // Requiere pase OpenGL + swap_buffers
+    bool m_needs_update = true;  // Requiere solo pase de logica/input
     double m_idle_sleep_seconds = 0.25;
 
     /*personalizacion de barra de titulo*/
@@ -147,7 +151,9 @@ private:
     GLFWcursor* m_cursor_nwse = nullptr;
     GLFWcursor* m_current_cursor = nullptr;
 
-    FrameCallback m_frame_callback = nullptr;
+    FrameCallback  m_frame_callback  = nullptr;
+    UpdateCallback m_update_callback = nullptr;
+    RenderCallback m_render_callback = nullptr;
 
     /*metodos internos*/
     void start_dragging();
@@ -166,6 +172,7 @@ private:
     void enable_native_windows_snap(void* p_native_window_handle);
     void disable_native_windows_snap(void* p_native_window_handle);
 
+    void _refresh_modal_render_hook();
     void render_frame_passes(const FrameCallback& p_frame_callback, double p_delta, int p_fb_w, int p_fb_h);
     void draw_button_texture(RenderingGeometry& p_geometry, const Ref<Texture>& p_tex, const Rect2& p_btn_rect, const Color& p_tint);
 
@@ -177,6 +184,8 @@ public:
     bool initialize(const String& p_title, const Size2i& p_size, const Point2i& p_pos, Type p_type);
     void run(FrameCallback p_frame_callback);
     void set_frame_callback(FrameCallback p_callback);
+    void set_update_callback(UpdateCallback p_callback);
+    void set_render_callback(RenderCallback p_callback);
     void process_frame(double p_delta);
     void close();
 
@@ -185,8 +194,14 @@ public:
     bool is_low_processor_mode() const          { return m_low_processor_mode; }
     void set_idle_sleep_seconds(double p_sec)   { m_idle_sleep_seconds = (p_sec > 0.01) ? p_sec : 0.01; }
     double get_idle_sleep_seconds() const       { return m_idle_sleep_seconds; }
-    void request_redraw()                       { m_needs_redraw = true; }
-    bool needs_redraw() const                   { return m_needs_redraw; }
+
+    // Solicita pase completo de logica y render OpenGL
+    void request_redraw()                       { m_needs_redraw = true; m_needs_update = true; }
+    // Solicita solo pase de logica/input (omite OpenGL si ningun nodo llama a queue_redraw)
+    void request_update()                       { m_needs_update = true; }
+    // Indica al bucle principal si la ventana tiene trabajo pendiente (input o redibujo)
+    bool needs_redraw() const                   { return m_needs_redraw || m_needs_update; }
+    bool needs_visual_redraw() const            { return m_needs_redraw; }
 
     /*propiedades de ventana*/
     void set_position(const Point2i& p_pos);
@@ -208,17 +223,17 @@ public:
     bool set_icon(const String& p_filepath);
     bool set_icon_from_memory(const uint8_t* p_buffer, size_t p_size);
     void clear_icon();
-    void set_icon_visible(bool p_visible) { m_show_icon = p_visible; }
+    void set_icon_visible(bool p_visible) { m_show_icon = p_visible; request_redraw(); }
     bool is_icon_visible() const { return m_show_icon; }
 
     /*personalizacion de barra de titulo*/
-    void set_title_alignment(TitleAlignment p_alignment) { m_title_alignment = p_alignment; }
+    void set_title_alignment(TitleAlignment p_alignment) { m_title_alignment = p_alignment; request_redraw(); }
     TitleAlignment get_title_alignment() const { return m_title_alignment; }
 
-    void set_title_bar_font(const Ref<FontResource>& p_font) { m_title_bar_font = p_font; }
+    void set_title_bar_font(const Ref<FontResource>& p_font) { m_title_bar_font = p_font; request_redraw(); }
     const Ref<FontResource>& get_title_bar_font() const { return m_title_bar_font; }
 
-    void set_title_bar_text_color(const Color& p_color) { m_title_bar_text_color = p_color; }
+    void set_title_bar_text_color(const Color& p_color) { m_title_bar_text_color = p_color; request_redraw(); }
     Color get_title_bar_text_color() const { return m_title_bar_text_color; }
 
     void set_title_bar_color(const Color& p_color);
@@ -228,22 +243,22 @@ public:
     void set_title_bar_style(const Ref<StyleBox>& p_style);
     const Ref<StyleBox>& get_title_bar_style() const { return m_title_bar_style; }
 
-    void set_title_bar_border_color(const Color& p_color) { m_title_bar_border_color = p_color; }
+    void set_title_bar_border_color(const Color& p_color) { m_title_bar_border_color = p_color; request_redraw(); }
     Color get_title_bar_border_color() const { return m_title_bar_border_color; }
 
-    void set_title_bar_icon_color(const Color& p_color) { m_title_bar_icon_color = p_color; }
+    void set_title_bar_icon_color(const Color& p_color) { m_title_bar_icon_color = p_color; request_redraw(); }
     Color get_title_bar_icon_color() const { return m_title_bar_icon_color; }
 
-    void set_title_bar_button_hover_color(const Color& p_color) { m_title_bar_btn_hover_color = p_color; }
+    void set_title_bar_button_hover_color(const Color& p_color) { m_title_bar_btn_hover_color = p_color; request_redraw(); }
     Color get_title_bar_button_hover_color() const { return m_title_bar_btn_hover_color; }
 
-    void set_title_bar_close_hover_color(const Color& p_color) { m_title_bar_close_hover_color = p_color; }
+    void set_title_bar_close_hover_color(const Color& p_color) { m_title_bar_close_hover_color = p_color; request_redraw(); }
     Color get_title_bar_close_hover_color() const { return m_title_bar_close_hover_color; }
 
-    void set_close_icon(const Ref<Texture>& p_tex)    { m_icon_close = p_tex; }
-    void set_maximize_icon(const Ref<Texture>& p_tex) { m_icon_maximize = p_tex; }
-    void set_restore_icon(const Ref<Texture>& p_tex)  { m_icon_restore = p_tex; }
-    void set_minimize_icon(const Ref<Texture>& p_tex) { m_icon_minimize = p_tex; }
+    void set_close_icon(const Ref<Texture>& p_tex)    { m_icon_close = p_tex; request_redraw(); }
+    void set_maximize_icon(const Ref<Texture>& p_tex) { m_icon_maximize = p_tex; request_redraw(); }
+    void set_restore_icon(const Ref<Texture>& p_tex)  { m_icon_restore = p_tex; request_redraw(); }
+    void set_minimize_icon(const Ref<Texture>& p_tex) { m_icon_minimize = p_tex; request_redraw(); }
 
     void reset_title_bar_theme();
 
@@ -272,19 +287,19 @@ public:
     bool should_close() const;
 
     /*escala y viewport*/
-    void set_content_scale_size(const Size2i& p_size) { m_game_viewport.set_base_size(p_size); }
+    void set_content_scale_size(const Size2i& p_size) { m_game_viewport.set_base_size(p_size); request_redraw(); }
     Size2i get_content_scale_size() const { return m_game_viewport.get_base_size(); }
 
-    void set_content_scale_mode(Viewport::StretchMode p_mode) { m_game_viewport.set_stretch_mode(p_mode); }
+    void set_content_scale_mode(Viewport::StretchMode p_mode) { m_game_viewport.set_stretch_mode(p_mode); request_redraw(); }
     Viewport::StretchMode get_content_scale_mode() const { return m_game_viewport.get_stretch_mode(); }
 
-    void set_content_scale_aspect(Viewport::StretchAspect p_aspect) { m_game_viewport.set_stretch_aspect(p_aspect); }
+    void set_content_scale_aspect(Viewport::StretchAspect p_aspect) { m_game_viewport.set_stretch_aspect(p_aspect); request_redraw(); }
     Viewport::StretchAspect get_content_scale_aspect() const { return m_game_viewport.get_stretch_aspect(); }
 
-    void set_content_scale_factor(float p_scale) { m_game_viewport.set_stretch_scale(p_scale); }
+    void set_content_scale_factor(float p_scale) { m_game_viewport.set_stretch_scale(p_scale); request_redraw(); }
     float get_content_scale_factor() const { return m_game_viewport.get_stretch_scale(); }
 
-    void set_content_scale_stretch(Viewport::StretchScaleMode p_mode) { m_game_viewport.set_stretch_scale_mode(p_mode); }
+    void set_content_scale_stretch(Viewport::StretchScaleMode p_mode) { m_game_viewport.set_stretch_scale_mode(p_mode); request_redraw(); }
     Viewport::StretchScaleMode get_content_scale_stretch() const { return m_game_viewport.get_stretch_scale_mode(); }
 
     Vector2 get_viewport_size() const { return m_game_viewport.get_logical_size(); }

@@ -69,24 +69,7 @@ int main() {
     editor_root->set_size(window->get_viewport_size());
     SceneTree::get().set_root(editor_root);
 
-    /*bucle principal*/
-
-    window->set_frame_callback([&](double p_delta) {
-        // Sincroniza el tamano logico de la raiz UI y el renderer con el viewport actual
-        Vector2 vp_size = window->get_viewport_size();
-        if (editor_root->get_size() != vp_size) {
-            editor_root->set_size(vp_size);
-        }
-
-        RenderingGeometry& geom = window->get_rendering_geometry();
-        geom.set_logical_viewport_size(vp_size);
-
-        float dt = static_cast<float>(p_delta);
-        SceneTree::get().physics_iteration(dt);
-        SceneTree::get().iteration(dt);
-        editor_root->propagate_draw(&geom);
-    });
-
+    // Arranca el bucle principal del motor (actualizacion y renderizado bajo demanda automaticos)
     RenderingGlobal::get().run(nullptr, RenderingGlobal::ClosePolicy::WhenPrimaryClosed);
 
     Texture2D::clear_cache();

@@ -17,12 +17,13 @@ Node::Node(const String& p_node_name)
     : name(p_node_name),
       parent(nullptr),
       process_mode(ProcessMode::Inherit),
-      flags(FLAG_EDITOR_SELECTABLE | FLAG_PROCESS | FLAG_PHYSICS_PROCESS | FLAG_PROCESS_INPUT) {
+      flags(FLAG_EDITOR_SELECTABLE | FLAG_PROCESS | FLAG_PHYSICS_PROCESS) {
 }
 
 Node::~Node() {
-    // Limpia la pertenencia a grupos en SceneTree antes de destruir el nodo
+    // Limpia la pertenencia a grupos y listeners de entrada antes de destruir el nodo
     SceneTree::get().remove_node_from_all_groups(this);
+    SceneTree::get().remove_input_listener(this);
 
     if (parent) {
         parent->remove_child(this);
@@ -57,6 +58,19 @@ Viewport* Node::get_viewport() const {
 }
 
 /*control de procesos*/
+
+void Node::set_process_input(bool p_enable) {
+    if (is_processing_input() == p_enable) return;
+
+    _set_flag(FLAG_PROCESS_INPUT, p_enable);
+    if (is_inside_tree()) {
+        if (p_enable) {
+            SceneTree::get().add_input_listener(this);
+        } else {
+            SceneTree::get().remove_input_listener(this);
+        }
+    }
+}
 
 Node::ProcessMode Node::_resolve_process_mode() const {
     const Node* curr = this;
@@ -221,6 +235,10 @@ String Node::get_path() const {
 
 void Node::propagate_enter_tree() {
     flags |= FLAG_INSIDE_TREE;
+    if (is_processing_input()) {
+        SceneTree::get().add_input_listener(this);
+    }
+
     _enter_tree();
     emit_signal("tree_entered");
 
@@ -240,6 +258,10 @@ void Node::propagate_exit_tree() {
 
     emit_signal("tree_exiting");
     _exit_tree();
+
+    if (is_processing_input()) {
+        SceneTree::get().remove_input_listener(this);
+    }
     flags &= static_cast<uint8_t>(~FLAG_INSIDE_TREE);
 }
 

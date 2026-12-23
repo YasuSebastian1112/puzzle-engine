@@ -42,7 +42,7 @@ public:
     virtual ~Button() override = default;
 
     virtual Vector2 get_minimum_size() const override;
-    virtual void _process(float p_delta) override;
+    virtual void _input(const Variant& p_event) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
     /*propiedades*/
@@ -86,20 +86,22 @@ public:
     void set_style_focus(const Ref<StyleBox>& p_style);
     const Ref<StyleBox>& get_style_focus() const { return style_focus; }
 
-    DrawMode get_draw_mode() const { return current_draw_mode; }
+    DrawMode get_draw_mode() const;
     void set_on_pressed(std::function<void()> p_callback) { on_pressed_callback = std::move(p_callback); }
 
 protected:
-    // Disponible para clases derivadas (ej. CheckBox) para evitar medir el texto en cada frame
+    // Hook virtual invocado al completar una pulsacion valida (sobrescribible por CheckBox, ColorPickerButton, etc.)
+    virtual void _on_pressed();
+
+    // Disponible para clases derivadas para evitar medir el texto en cada frame
     Vector2 _get_cached_text_size() const;
     void _ensure_default_font() const;
 
 private:
     /*banderas empaquetadas (1 byte en total)*/
     static constexpr uint8_t FLAG_DISABLED        = 1u << 0;
-    static constexpr uint8_t FLAG_HOVERED         = 1u << 1;
-    static constexpr uint8_t FLAG_PRESSED         = 1u << 2;
-    static constexpr uint8_t FLAG_TEXT_SIZE_DIRTY = 1u << 3;
+    static constexpr uint8_t FLAG_PRESSED         = 1u << 1;
+    static constexpr uint8_t FLAG_TEXT_SIZE_DIRTY = 1u << 2;
 
     /*estado interno*/
     String text = "Button";
@@ -119,7 +121,6 @@ private:
     Vector2 icon_size = Vector2(20.0f, 20.0f);
     mutable Vector2 cached_text_size = Vector2::ZERO;
 
-    DrawMode current_draw_mode = DrawMode::Normal;
     IconLayout icon_layout = IconLayout::Left;
     mutable uint8_t btn_flags = FLAG_TEXT_SIZE_DIRTY;
 

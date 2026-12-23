@@ -293,155 +293,192 @@ bool ColorPickerButton::has_overlay_point(const Vector2& p_point) const {
     return _get_popup_rect(get_global_rect()).has_point(p_point);
 }
 
-/*procesamiento*/
+/*entrada dirigida por eventos*/
 
-void ColorPickerButton::_process(float p_delta) {
-    bool was_pressed = (get_draw_mode() == DrawMode::Pressed);
-    Button::_process(p_delta);
+void ColorPickerButton::_on_pressed() {
+    cp_flags |= FLAG_POPUP_OPEN;
+    _sync_hsv_from_color();
+    queue_redraw();
+    Button::_on_pressed();
+}
 
+void ColorPickerButton::_update_drag_at(const Vector2& p_mouse_pos, const Rect2& p_popup) {
+    Rect2 main_r = _get_main_area_rect(p_popup);
+    Rect2 side_r = _get_side_bar_rect(p_popup);
+
+    if (drag_target == DragTarget::MainArea) {
+        if (picker_shape == PickerShape::HSVRectangle) {
+            sat = std::clamp((p_mouse_pos.x - main_r.position.x) / main_r.size.x, 0.0f, 1.0f);
+            val = 1.0f - std::clamp((p_mouse_pos.y - main_r.position.y) / main_r.size.y, 0.0f, 1.0f);
+        } else {
+            Vector2 c = main_r.position + main_r.size * 0.5f;
+            float radius = std::min(main_r.size.x, main_r.size.y) * 0.5f;
+            Vector2 d = (p_mouse_pos - c) / std::max(1.0f, radius);
+            sat = std::clamp(d.length(), 0.0f, 1.0f);
+            float ang = std::atan2(d.y, d.x) / (2.0f * PI_CP);
+            hue = (ang < 0.0f) ? (ang + 1.0f) : ang;
+        }
+        _apply_hsv_to_color();
+    } else if (drag_target == DragTarget::SideBar) {
+        float t = std::clamp((p_mouse_pos.y - side_r.position.y) / side_r.size.y, 0.0f, 0.9999f);
+        if (picker_shape == PickerShape::HSVRectangle) hue = t;
+        else                                           val = 1.0f - t;
+        _apply_hsv_to_color();
+    } else {
+        int row = (drag_target == DragTarget::Channel0) ? 0
+                : (drag_target == DragTarget::Channel1) ? 1
+                : (drag_target == DragTarget::Channel2) ? 2 : 3;
+        Rect2 bar = _get_channel_bar_rect(p_popup, row);
+        float t = std::clamp((p_mouse_pos.x - bar.position.x) / bar.size.x, 0.0f, 1.0f);
+
+        if (row == 3) {
+            color.a = t;
+            _notify_color_changed();
+        } else if (color_mode == ColorMode::HSV) {
+            if (row == 0)      hue = t * 0.9999f;
+            else if (row == 1) sat = t;
+            else               val = t;
+            _apply_hsv_to_color();
+        } else {
+            if (row == 0)      color.r = t;
+            else if (row == 1) color.g = t;
+            else               color.b = t;
+            _sync_hsv_from_color();
+            _notify_color_changed();
+        }
+    }
+}
+
+void ColorPickerButton::_input(const Variant& p_event) {
     if (is_disabled() || !is_visible_in_tree()) {
-        cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
-        drag_target = DragTarget::None;
+        if (is_popup_open()) {
+            cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
+            drag_target = DragTarget::None;
+            queue_redraw();
+        }
+        Button::_input(p_event);
         return;
     }
 
+    // Cuando el popup esta cerrado, delega por completo al comportamiento base de Button
+    if (!is_popup_open()) {
+        Button::_input(p_event);
+        return;
+    }
+
+    const Input::Event& ev = Input::get_current_event();
     Rect2 btn_rect = get_global_rect();
-    Vector2 mouse_pos = Input::get_mouse_position();
+    Rect2 popup_r  = _get_popup_rect(btn_rect);
 
-    if (is_popup_open()) {
-        Rect2 popup_r = _get_popup_rect(btn_rect);
-        Rect2 main_r  = _get_main_area_rect(popup_r);
-        Rect2 side_r  = _get_side_bar_rect(popup_r);
+    // Cierre rapido con tecla Escape
+    if (ev.type == Input::EventType::Key && ev.pressed && ev.key == Key::Escape) {
+        push_recent(color);
+        cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
+        drag_target = DragTarget::None;
+        queue_redraw();
+        Input::set_input_as_handled();
+        return;
+    }
 
-        if (Input::is_key_just_pressed(Key::Escape)) {
-            push_recent(color);
-            cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
-            drag_target = DragTarget::None;
+    // Actualizacion continua durante arrastre de sliders o selector HSV
+    if (ev.type == Input::EventType::MouseMotion && drag_target != DragTarget::None) {
+        _update_drag_at(ev.position, popup_r);
+        Input::set_input_as_handled();
+        return;
+    }
+
+    // Clics y liberacion dentro o fuera del desplegable
+    if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left) {
+        if (!ev.pressed) {
+            if (drag_target != DragTarget::None) {
+                drag_target = DragTarget::None;
+                push_recent(color);
+                Input::set_input_as_handled();
+            }
             return;
         }
 
-        if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-            for (int m = 0; m < 3; ++m) {
-                if (_get_mode_tab_rect(popup_r, m).has_point(mouse_pos)) {
-                    set_color_mode(static_cast<ColorMode>(m));
-                    return;
-                }
-            }
-            if (_get_shape_btn_rect(popup_r).has_point(mouse_pos)) {
-                set_picker_shape(picker_shape == PickerShape::HSVRectangle ? PickerShape::HSVWheel : PickerShape::HSVRectangle);
+        const Vector2& mouse_pos = ev.position;
+        Rect2 main_r = _get_main_area_rect(popup_r);
+        Rect2 side_r = _get_side_bar_rect(popup_r);
+
+        for (int m = 0; m < 3; ++m) {
+            if (_get_mode_tab_rect(popup_r, m).has_point(mouse_pos)) {
+                set_color_mode(static_cast<ColorMode>(m));
+                Input::set_input_as_handled();
                 return;
             }
+        }
+        if (_get_shape_btn_rect(popup_r).has_point(mouse_pos)) {
+            set_picker_shape(picker_shape == PickerShape::HSVRectangle ? PickerShape::HSVWheel : PickerShape::HSVRectangle);
+            Input::set_input_as_handled();
+            return;
+        }
 
-            if (main_r.has_point(mouse_pos)) {
-                drag_target = DragTarget::MainArea;
-            } else if (side_r.has_point(mouse_pos)) {
-                drag_target = DragTarget::SideBar;
-            } else if (are_sliders_visible()) {
-                if (_get_channel_bar_rect(popup_r, 0).has_point(mouse_pos)) drag_target = DragTarget::Channel0;
-                else if (_get_channel_bar_rect(popup_r, 1).has_point(mouse_pos)) drag_target = DragTarget::Channel1;
-                else if (_get_channel_bar_rect(popup_r, 2).has_point(mouse_pos)) drag_target = DragTarget::Channel2;
-                else if (is_editing_alpha() && _get_channel_bar_rect(popup_r, 3).has_point(mouse_pos)) drag_target = DragTarget::Alpha;
-            }
-
-            if (drag_target == DragTarget::None) {
-                float cur_y = popup_r.position.y + 206.0f;
-                if (are_sliders_visible()) cur_y += (is_editing_alpha() ? 4.0f : 3.0f) * 22.0f + 6.0f;
-                if (is_hex_visible())      cur_y += 24.0f;
-
-                if (are_presets_visible()) {
-                    Rect2 add_r(popup_r.position.x + popup_r.size.x - 30.0f, cur_y, 20.0f, 16.0f);
-                    if (add_r.has_point(mouse_pos)) {
-                        add_preset(color);
-                        queue_redraw();
-                        return;
-                    }
-                    const auto& presets = get_presets();
-                    for (size_t i = 0; i < presets.size(); ++i) {
-                        float sx = popup_r.position.x + 10.0f + static_cast<float>(i % 8) * 28.0f;
-                        float sy = cur_y + 20.0f + static_cast<float>(i / 8) * 22.0f;
-                        if (Rect2(sx, sy, 22.0f, 18.0f).has_point(mouse_pos)) {
-                            set_pick_color(presets[i]);
-                            return;
-                        }
-                    }
-                    cur_y += 46.0f;
-                }
-
-                if (are_recents_visible()) {
-                    const auto& recents = get_recents();
-                    for (size_t i = 0; i < recents.size(); ++i) {
-                        float sx = popup_r.position.x + 10.0f + static_cast<float>(i) * 28.0f;
-                        float sy = cur_y + 16.0f;
-                        if (Rect2(sx, sy, 22.0f, 16.0f).has_point(mouse_pos)) {
-                            set_pick_color(recents[i]);
-                            return;
-                        }
-                    }
-                }
-            }
-
-            if (drag_target == DragTarget::None && !popup_r.has_point(mouse_pos) && !btn_rect.has_point(mouse_pos)) {
-                push_recent(color);
-                cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
-                return;
-            }
+        if (main_r.has_point(mouse_pos)) {
+            drag_target = DragTarget::MainArea;
+        } else if (side_r.has_point(mouse_pos)) {
+            drag_target = DragTarget::SideBar;
+        } else if (are_sliders_visible()) {
+            if (_get_channel_bar_rect(popup_r, 0).has_point(mouse_pos)) drag_target = DragTarget::Channel0;
+            else if (_get_channel_bar_rect(popup_r, 1).has_point(mouse_pos)) drag_target = DragTarget::Channel1;
+            else if (_get_channel_bar_rect(popup_r, 2).has_point(mouse_pos)) drag_target = DragTarget::Channel2;
+            else if (is_editing_alpha() && _get_channel_bar_rect(popup_r, 3).has_point(mouse_pos)) drag_target = DragTarget::Alpha;
         }
 
         if (drag_target != DragTarget::None) {
-            if (Input::is_mouse_button_pressed(MouseButton::Left)) {
-                if (drag_target == DragTarget::MainArea) {
-                    if (picker_shape == PickerShape::HSVRectangle) {
-                        sat = std::clamp((mouse_pos.x - main_r.position.x) / main_r.size.x, 0.0f, 1.0f);
-                        val = 1.0f - std::clamp((mouse_pos.y - main_r.position.y) / main_r.size.y, 0.0f, 1.0f);
-                    } else {
-                        Vector2 c = main_r.position + main_r.size * 0.5f;
-                        float radius = std::min(main_r.size.x, main_r.size.y) * 0.5f;
-                        Vector2 d = (mouse_pos - c) / std::max(1.0f, radius);
-                        sat = std::clamp(d.length(), 0.0f, 1.0f);
-                        float ang = std::atan2(d.y, d.x) / (2.0f * PI_CP);
-                        hue = (ang < 0.0f) ? (ang + 1.0f) : ang;
-                    }
-                    _apply_hsv_to_color();
-                } else if (drag_target == DragTarget::SideBar) {
-                    float t = std::clamp((mouse_pos.y - side_r.position.y) / side_r.size.y, 0.0f, 0.9999f);
-                    if (picker_shape == PickerShape::HSVRectangle) hue = t;
-                    else                                           val = 1.0f - t;
-                    _apply_hsv_to_color();
-                } else {
-                    int row = (drag_target == DragTarget::Channel0) ? 0
-                            : (drag_target == DragTarget::Channel1) ? 1
-                            : (drag_target == DragTarget::Channel2) ? 2 : 3;
-                    Rect2 bar = _get_channel_bar_rect(popup_r, row);
-                    float t = std::clamp((mouse_pos.x - bar.position.x) / bar.size.x, 0.0f, 1.0f);
+            _update_drag_at(mouse_pos, popup_r);
+            Input::set_input_as_handled();
+            return;
+        }
 
-                    if (row == 3) {
-                        color.a = t;
-                        _notify_color_changed();
-                    } else if (color_mode == ColorMode::HSV) {
-                        if (row == 0)      hue = t * 0.9999f;
-                        else if (row == 1) sat = t;
-                        else               val = t;
-                        _apply_hsv_to_color();
-                    } else {
-                        if (row == 0)      color.r = t;
-                        else if (row == 1) color.g = t;
-                        else               color.b = t;
-                        _sync_hsv_from_color();
-                        _notify_color_changed();
-                    }
+        float cur_y = popup_r.position.y + 206.0f;
+        if (are_sliders_visible()) cur_y += (is_editing_alpha() ? 4.0f : 3.0f) * 22.0f + 6.0f;
+        if (is_hex_visible())      cur_y += 24.0f;
+
+        if (are_presets_visible()) {
+            Rect2 add_r(popup_r.position.x + popup_r.size.x - 30.0f, cur_y, 20.0f, 16.0f);
+            if (add_r.has_point(mouse_pos)) {
+                add_preset(color);
+                queue_redraw();
+                Input::set_input_as_handled();
+                return;
+            }
+            const auto& presets = get_presets();
+            for (size_t i = 0; i < presets.size(); ++i) {
+                float sx = popup_r.position.x + 10.0f + static_cast<float>(i % 8) * 28.0f;
+                float sy = cur_y + 20.0f + static_cast<float>(i / 8) * 22.0f;
+                if (Rect2(sx, sy, 22.0f, 18.0f).has_point(mouse_pos)) {
+                    set_pick_color(presets[i]);
+                    Input::set_input_as_handled();
+                    return;
                 }
-            } else {
-                drag_target = DragTarget::None;
-                push_recent(color);
+            }
+            cur_y += 46.0f;
+        }
+
+        if (are_recents_visible()) {
+            const auto& recents = get_recents();
+            for (size_t i = 0; i < recents.size(); ++i) {
+                float sx = popup_r.position.x + 10.0f + static_cast<float>(i) * 28.0f;
+                float sy = cur_y + 16.0f;
+                if (Rect2(sx, sy, 22.0f, 16.0f).has_point(mouse_pos)) {
+                    set_pick_color(recents[i]);
+                    Input::set_input_as_handled();
+                    return;
+                }
             }
         }
-        return;
-    }
 
-    bool clicked = was_pressed && is_mouse_hovered() && Input::is_mouse_button_just_released(MouseButton::Left);
-    if (clicked) {
-        cp_flags |= FLAG_POPUP_OPEN;
-        _sync_hsv_from_color();
+        // Cierra el desplegable si el clic ocurrio fuera del popup y del boton
+        if (!popup_r.has_point(mouse_pos) && !btn_rect.has_point(mouse_pos)) {
+            push_recent(color);
+            cp_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
+            queue_redraw();
+            return;
+        }
+
+        Input::set_input_as_handled();
     }
 }
 

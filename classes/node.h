@@ -57,7 +57,8 @@ public:
     void set_physics_process(bool p_enable)   { _set_flag(FLAG_PHYSICS_PROCESS, p_enable); }
     bool is_physics_processing() const        { return (flags & FLAG_PHYSICS_PROCESS) != 0; }
 
-    void set_process_input(bool p_enable)     { _set_flag(FLAG_PROCESS_INPUT, p_enable); }
+    // Activa o desactiva _input() y registra/desregistra el nodo en SceneTree::input_listeners
+    void set_process_input(bool p_enable);
     bool is_processing_input() const          { return (flags & FLAG_PROCESS_INPUT) != 0; }
 
     /*llamadas seguras y grupos*/
@@ -116,7 +117,8 @@ private:
     Node* parent = nullptr;
     std::vector<Node*> children;
     ProcessMode process_mode = ProcessMode::Inherit;
-    uint8_t flags = FLAG_EDITOR_SELECTABLE | FLAG_PROCESS | FLAG_PHYSICS_PROCESS | FLAG_PROCESS_INPUT;
+    // FLAG_PROCESS_INPUT desactivado por defecto: solo los nodos que lo necesiten se suscriben
+    uint8_t flags = FLAG_EDITOR_SELECTABLE | FLAG_PROCESS | FLAG_PHYSICS_PROCESS;
 
     void _set_flag(uint8_t p_bit, bool p_val) {
         if (p_val) flags |= p_bit;

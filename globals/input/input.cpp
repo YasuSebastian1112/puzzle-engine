@@ -6,12 +6,14 @@
 // =============================================================================
 
 #include "input.h"
+#include "core/scene_tree.h"
 #include <GLFW/glfw3.h>
 
 /*estado interno*/
 
 std::array<bool, Input::KEY_COUNT> Input::current_keys = { false };
 std::array<bool, Input::KEY_COUNT> Input::previous_keys = { false };
+std::array<bool, Input::KEY_COUNT> Input::echo_keys = { false };
 
 std::array<bool, Input::MOUSE_BUTTON_COUNT> Input::current_mouse_buttons = { false };
 std::array<bool, Input::MOUSE_BUTTON_COUNT> Input::previous_mouse_buttons = { false };
@@ -21,6 +23,10 @@ Vector2 Input::mouse_position = Vector2(0.0f, 0.0f);
 Vector2 Input::previous_mouse_position = Vector2(0.0f, 0.0f);
 Vector2 Input::mouse_scroll_offset = Vector2(0.0f, 0.0f);
 
+std::vector<Input::Event> Input::pending_events;
+Input::Event Input::current_event = {};
+bool Input::input_handled = false;
+
 std::string Input::text_input_buffer;
 
 void* Input::processing_window = nullptr;
@@ -28,15 +34,36 @@ void* Input::hovered_window = nullptr;
 void* Input::focused_window = nullptr;
 std::string Input::empty_text_buffer;
 
-/*ciclo de actualizacion*/
+/*ciclo de actualizacion y despacho*/
 
 void Input::update() {
     // Copia el estado actual al frame previo y limpia acumuladores por frame
     previous_keys = current_keys;
+    echo_keys.fill(false);
     previous_mouse_buttons = current_mouse_buttons;
     previous_mouse_position = mouse_position;
     mouse_scroll_offset = Vector2(0.0f, 0.0f);
     text_input_buffer.clear();
+    pending_events.clear();
+}
+
+void Input::dispatch_pending_events() {
+    if (pending_events.empty()) return;
+
+    // Buffer reutilizable para evitar asignaciones en heap en cada frame con input
+    static std::vector<Event> batch;
+    batch.clear();
+    batch.swap(pending_events);
+
+    SceneTree& tree = SceneTree::get();
+    for (const Event& ev : batch) {
+        current_event = ev;
+        input_handled = false;
+        tree.dispatch_input(Variant(static_cast<int>(ev.type)));
+    }
+
+    current_event = Event{};
+    input_handled = false;
 }
 
 /*teclado*/
@@ -63,6 +90,13 @@ bool Input::is_key_just_released(Key p_key) {
     return (idx < KEY_COUNT) ? (!current_keys[idx] && previous_keys[idx]) : false;
 }
 
+bool Input::is_key_echo(Key p_key) {
+    if (processing_window && focused_window && processing_window != focused_window) return false;
+
+    uint16_t idx = static_cast<uint16_t>(p_key);
+    return (idx < KEY_COUNT) ? echo_keys[idx] : false;
+}
+
 bool Input::is_shift_pressed() {
     return is_key_pressed(Key::ShiftLeft) || is_key_pressed(Key::ShiftRight);
 }
@@ -75,7 +109,7 @@ bool Input::is_alt_pressed() {
     return is_key_pressed(Key::AltLeft) || is_key_pressed(Key::AltRight);
 }
 
-/*acciones*/
+/*acciones y ejes*/
 
 bool Input::_modifiers_match(const ActionBinding& p_binding) {
     return (is_shift_pressed() == p_binding.shift) &&
@@ -108,6 +142,25 @@ bool Input::is_action_just_pressed(const std::string& p_action) {
 
 bool Input::is_action_just_released(const std::string& p_action) {
     return _check_action(p_action, &Input::is_key_just_released, &Input::is_mouse_button_just_released);
+}
+
+float Input::get_axis(const std::string& p_negative_action, const std::string& p_positive_action) {
+    float neg = is_action_pressed(p_negative_action) ? 1.0f : 0.0f;
+    float pos = is_action_pressed(p_positive_action) ? 1.0f : 0.0f;
+    return pos - neg;
+}
+
+Vector2 Input::get_vector(
+    const std::string& p_negative_x,
+    const std::string& p_positive_x,
+    const std::string& p_negative_y,
+    const std::string& p_positive_y
+) {
+    Vector2 vec(
+        get_axis(p_negative_x, p_positive_x),
+        get_axis(p_negative_y, p_positive_y)
+    );
+    return (vec.length_squared() > 1.0f) ? vec.normalized() : vec;
 }
 
 /*mouse*/
@@ -219,34 +272,83 @@ std::string Input::get_clipboard_text() {
 void Input::on_key_event(int p_key, int p_action) {
     if (p_key < 0 || static_cast<size_t>(p_key) >= KEY_COUNT) return;
 
-    // 1 corresponde a presionado y 0 a liberado segun convencion de GLFW
-    if (p_action == 1) {
+    // 1 = GLFW_PRESS, 0 = GLFW_RELEASE, 2 = GLFW_REPEAT
+    if (p_action == GLFW_PRESS) {
         current_keys[p_key] = true;
-    } else if (p_action == 0) {
+    } else if (p_action == GLFW_RELEASE) {
         current_keys[p_key] = false;
+    } else if (p_action == GLFW_REPEAT) {
+        current_keys[p_key] = true;
+        echo_keys[p_key] = true;
+    } else {
+        return;
     }
+
+    Event ev;
+    ev.type    = EventType::Key;
+    ev.key     = static_cast<Key>(p_key);
+    ev.pressed = (p_action != GLFW_RELEASE);
+    ev.echo    = (p_action == GLFW_REPEAT);
+    ev.shift   = current_keys[static_cast<size_t>(Key::ShiftLeft)]   || current_keys[static_cast<size_t>(Key::ShiftRight)];
+    ev.ctrl    = current_keys[static_cast<size_t>(Key::ControlLeft)] || current_keys[static_cast<size_t>(Key::ControlRight)];
+    ev.alt     = current_keys[static_cast<size_t>(Key::AltLeft)]     || current_keys[static_cast<size_t>(Key::AltRight)];
+    pending_events.push_back(ev);
 }
 
 void Input::on_mouse_button_event(int p_button, int p_action) {
     if (p_button < 0 || static_cast<size_t>(p_button) >= MOUSE_BUTTON_COUNT) return;
 
     // Registra origen del clic al presionar y limpia estado al liberar
-    if (p_action == 1) {
+    if (p_action == GLFW_PRESS) {
         current_mouse_buttons[p_button] = true;
         mouse_press_positions[p_button] = mouse_position;
-    } else if (p_action == 0) {
+    } else if (p_action == GLFW_RELEASE) {
         current_mouse_buttons[p_button] = false;
+    } else {
+        return;
     }
+
+    Event ev;
+    ev.type         = EventType::MouseButton;
+    ev.mouse_button = static_cast<MouseButton>(p_button);
+    ev.position     = mouse_position;
+    ev.pressed      = (p_action == GLFW_PRESS);
+    ev.shift        = current_keys[static_cast<size_t>(Key::ShiftLeft)]   || current_keys[static_cast<size_t>(Key::ShiftRight)];
+    ev.ctrl         = current_keys[static_cast<size_t>(Key::ControlLeft)] || current_keys[static_cast<size_t>(Key::ControlRight)];
+    ev.alt          = current_keys[static_cast<size_t>(Key::AltLeft)]     || current_keys[static_cast<size_t>(Key::AltRight)];
+    pending_events.push_back(ev);
 }
 
 void Input::on_mouse_moved_event(double p_xpos, double p_ypos) {
-    mouse_position = Vector2(static_cast<float>(p_xpos), static_cast<float>(p_ypos));
+    Vector2 next_pos(static_cast<float>(p_xpos), static_cast<float>(p_ypos));
+    Vector2 delta = next_pos - mouse_position;
+    mouse_position = next_pos;
+
+    // Fusiona eventos consecutivos de movimiento en el mismo frame para no saturar _input()
+    if (!pending_events.empty() && pending_events.back().type == EventType::MouseMotion) {
+        pending_events.back().position = next_pos;
+        pending_events.back().delta += delta;
+        return;
+    }
+
+    Event ev;
+    ev.type     = EventType::MouseMotion;
+    ev.position = next_pos;
+    ev.delta    = delta;
+    pending_events.push_back(ev);
 }
 
 void Input::on_mouse_scrolled_event(double p_xoffset, double p_yoffset) {
+    Vector2 offset(static_cast<float>(p_xoffset), static_cast<float>(p_yoffset));
+
     // Acumula multiples eventos de rueda recibidos dentro del mismo frame
-    mouse_scroll_offset.x += static_cast<float>(p_xoffset);
-    mouse_scroll_offset.y += static_cast<float>(p_yoffset);
+    mouse_scroll_offset += offset;
+
+    Event ev;
+    ev.type     = EventType::MouseScroll;
+    ev.position = mouse_position;
+    ev.scroll   = offset;
+    pending_events.push_back(ev);
 }
 
 void Input::on_char_event(uint32_t p_codepoint) {
@@ -269,6 +371,11 @@ void Input::on_char_event(uint32_t p_codepoint) {
         text_input_buffer += static_cast<char>(0x80 | ((p_codepoint >> 6) & 0x3F));
         text_input_buffer += static_cast<char>(0x80 | (p_codepoint & 0x3F));
     }
+
+    Event ev;
+    ev.type      = EventType::Char;
+    ev.codepoint = p_codepoint;
+    pending_events.push_back(ev);
 }
 
 void Input::set_processing_window(void* p_window) {

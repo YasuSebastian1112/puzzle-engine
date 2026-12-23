@@ -6,7 +6,6 @@
 // ========================================================================= //
 
 #include "classes/interface/check_box.h"
-#include "globals/input/input.h"
 #include "core/class_db.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
@@ -47,20 +46,11 @@ void CheckBox::set_separation(float p_sep) {
     }
 }
 
-/*procesamiento y render*/
+/*entrada y render*/
 
-void CheckBox::_process(float p_delta) {
-    bool was_pressed = (get_draw_mode() == DrawMode::Pressed);
-    Button::_process(p_delta);
-
-    if (is_disabled() || !is_visible_in_tree()) return;
-
-    // Alterna el estado al soltar el clic sobre el control o confirmar por teclado
-    bool clicked  = was_pressed && is_mouse_hovered() && Input::is_mouse_button_just_released(MouseButton::Left);
-    bool accepted = was_pressed && has_focus() && Input::is_action_just_released("ui_accept");
-    if (clicked || accepted) {
-        set_button_pressed(!button_pressed);
-    }
+void CheckBox::_on_pressed() {
+    set_button_pressed(!button_pressed);
+    Button::_on_pressed();
 }
 
 void CheckBox::_draw(RenderingGeometry* p_geometry) {

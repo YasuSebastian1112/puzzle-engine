@@ -36,7 +36,7 @@ public:
     ColorPickerButton(const String& p_name = "ColorPickerButton");
     virtual ~ColorPickerButton() override = default;
 
-    virtual void _process(float p_delta) override;
+    virtual void _input(const Variant& p_event) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
     virtual void _draw_overlay(RenderingGeometry* p_geometry) override;
     virtual bool has_overlay() const override { return is_popup_open(); }
@@ -76,6 +76,9 @@ public:
 
     bool is_popup_open() const { return (cp_flags & FLAG_POPUP_OPEN) != 0; }
     void set_on_color_changed(std::function<void(Color)> p_cb) { on_color_changed_cb = std::move(p_cb); }
+
+protected:
+    virtual void _on_pressed() override;
 
 private:
     /*banderas empaquetadas (1 byte)*/
@@ -131,6 +134,7 @@ private:
     void _sync_hsv_from_color();
     void _apply_hsv_to_color();
     void _notify_color_changed();
+    void _update_drag_at(const Vector2& p_mouse_pos, const Rect2& p_popup);
     String _format_hex() const;
 
     Rect2 _get_popup_rect(const Rect2& p_btn_rect) const;

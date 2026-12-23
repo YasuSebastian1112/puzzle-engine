@@ -124,7 +124,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
 
         // Verifica si todas las ventanas activas usan modo de bajo consumo y estan en reposo
         bool all_low_processor = true;
-        bool any_needs_redraw  = Interface::has_redraw_pending();
+        bool any_needs_work    = Interface::has_redraw_pending();
         double min_idle_sleep  = 0.5;
 
         for (const auto& win : windows) {
@@ -134,21 +134,27 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
                 break;
             }
             if (win->needs_redraw() || win->is_dragging() || win->is_resizing()) {
-                any_needs_redraw = true;
+                any_needs_work = true;
             }
             min_idle_sleep = std::min(min_idle_sleep, win->get_idle_sleep_seconds());
         }
 
         // Duerme el hilo hasta que llegue un evento o expire el tiempo de reposo
-        if (all_low_processor && !any_needs_redraw && windows[0]) {
+        if (all_low_processor && !any_needs_work && windows[0]) {
             windows[0]->wait_events_timeout(min_idle_sleep);
         } else {
             poll_events();
         }
 
-        // Si todas las ventanas siguen en reposo tras el timeout, omite renderizado y vuelve a dormir
+        // Consume la bandera global de UI una sola vez por ciclo y la transfiere a la ventana primaria
+        bool ui_requested_redraw = Interface::consume_redraw_pending();
+        if (ui_requested_redraw && !windows.empty() && windows[0]) {
+            windows[0]->request_redraw();
+        }
+
+        // Si todas las ventanas siguen en reposo tras el timeout, omite el frame y vuelve a dormir
         if (all_low_processor) {
-            bool woke_with_work = Interface::consume_redraw_pending();
+            bool woke_with_work = ui_requested_redraw;
             for (const auto& win : windows) {
                 if (!win) continue;
                 if (win->should_close() || win->needs_redraw() || win->is_dragging() || win->is_resizing()) {

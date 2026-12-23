@@ -10,6 +10,7 @@
 #include "editor/docks/editor_dock.h"
 #include "editor/viewport/editor_camera_2d_controller.h"
 #include "editor/viewport/viewport_2d_guides.h"
+#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -23,7 +24,7 @@ class Viewport2DDock : public EditorDock {
 
 public:
     /*tipos y enums*/
-    enum class ToolMode {
+    enum class ToolMode : uint8_t {
         Select,
         Move,
         Rotate,
@@ -101,10 +102,12 @@ private:
     bool snap_enabled = false;
     Viewport2DGuides::Settings guide_settings;
 
-    // Cache de coordenadas para evitar redibujar el label de estado cuando el cursor no se mueve
+    // Cache de coordenadas y zoom para evitar formatear texto y redibujar sin cambios
+    int last_zoom_pct = -1;
     int last_coord_x = 0;
     int last_coord_y = 0;
     bool has_cached_coords = false;
+    float coords_update_timer = 0.0f;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
 
     std::function<void(const String&)> on_scene_tab_selected_cb;
@@ -114,7 +117,7 @@ private:
     void _rebuild_scene_tabs();
     void _refresh_toolbar_styles();
     void _update_responsive_layout();
-    void _update_status_labels();
+    void _update_status_labels(float p_delta);
 
     static void _apply_toolbar_btn(Button* p_btn, bool p_active);
 };

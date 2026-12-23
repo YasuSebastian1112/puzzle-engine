@@ -179,10 +179,22 @@ Vector2 SplitContainer::get_minimum_size() const {
 
 void SplitContainer::_process(float p_delta) {
     Container::_process(p_delta);
-    _sort_children();
 
     if (is_collapsed() || dragger_visibility == DraggerVisibility::HiddenCollapsed || !is_visible_in_tree()) {
         split_flags &= static_cast<uint8_t>(~(FLAG_DRAGGING | FLAG_HOVERING));
+        return;
+    }
+
+    Rect2 rect = get_global_rect();
+    Vector2 mouse_pos = Input::get_mouse_position();
+    bool dragging = (split_flags & FLAG_DRAGGING) != 0;
+
+    // Salida rapida si el cursor esta fuera del contenedor y no hay arrastre activo
+    if (!dragging && !rect.has_point(mouse_pos)) {
+        if (split_flags & FLAG_HOVERING) {
+            split_flags &= static_cast<uint8_t>(~FLAG_HOVERING);
+            queue_redraw();
+        }
         return;
     }
 
@@ -195,13 +207,15 @@ void SplitContainer::_process(float p_delta) {
     }
 
     bool vert = is_vertical();
-    Rect2 rect = get_global_rect();
     Rect2 dragger_r = _get_dragger_rect(rect);
-    Vector2 mouse_pos = Input::get_mouse_position();
 
+    bool was_hovering = (split_flags & FLAG_HOVERING) != 0;
     bool hovering = dragger_r.has_point(mouse_pos);
-    if (hovering) split_flags |= FLAG_HOVERING;
-    else          split_flags &= static_cast<uint8_t>(~FLAG_HOVERING);
+    if (hovering != was_hovering) {
+        if (hovering) split_flags |= FLAG_HOVERING;
+        else          split_flags &= static_cast<uint8_t>(~FLAG_HOVERING);
+        queue_redraw();
+    }
 
     if (hovering && Input::is_mouse_button_just_pressed(MouseButton::Left)) {
         split_flags |= FLAG_DRAGGING;
@@ -223,6 +237,7 @@ void SplitContainer::_process(float p_delta) {
             set_split_offset(std::clamp(raw_offset, min_first, max_offset));
         } else {
             split_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
+            queue_redraw();
         }
     }
 }

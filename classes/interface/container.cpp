@@ -89,19 +89,16 @@ void Container::_sort_children() {
 
 void Container::_check_and_sort() {
     Vector2 current_size = get_global_rect().size;
-    Vector2 current_min_size = get_minimum_size();
     size_t current_children = get_child_count();
-
-    bool min_changed = (current_min_size != last_min_size);
     bool count_changed = (current_children != last_child_count);
 
-    // Propaga invalidacion hacia contenedores ancestros si cambio el tamano minimo o el numero de hijos
-    if (min_changed || count_changed) {
+    // Propaga invalidacion hacia contenedores ancestros solo si cambio la estructura de hijos
+    if (count_changed) {
         _notify_parent_container();
     }
 
-    // Reordena los hijos solo cuando el layout fue marcado o cambio alguna metrica estructural
-    if (pending_sort || current_size != last_layout_size || min_changed || count_changed) {
+    // Reordena unicamente cuando se solicito explicitamente o cambio el tamano/hijos
+    if (pending_sort || current_size != last_layout_size || count_changed) {
         sort_children();
     }
 }

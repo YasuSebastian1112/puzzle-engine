@@ -19,7 +19,6 @@ public:
     virtual ~CheckBox() override = default;
 
     virtual Vector2 get_minimum_size() const override;
-    virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
     /*propiedades*/
@@ -33,6 +32,10 @@ public:
     float get_separation() const { return separation; }
 
     void set_on_toggled(std::function<void(bool)> p_callback) { on_toggled_callback = std::move(p_callback); }
+
+protected:
+    // Alterna el estado al recibir una pulsacion valida desde Button::_input()
+    virtual void _on_pressed() override;
 
 private:
     /*estado interno*/
