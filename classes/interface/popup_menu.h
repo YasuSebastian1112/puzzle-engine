@@ -42,7 +42,7 @@ public:
     PopupMenu(const String& p_name = "PopupMenu");
     virtual ~PopupMenu() override = default;
 
-    virtual void _process(float p_delta) override;
+    virtual void _input(const Variant& p_event) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
     /*gestion de elementos*/
@@ -75,7 +75,6 @@ private:
     int hovered_index = -1;
     float item_height = 26.0f;
     float separator_height = 9.0f;
-    bool opened_this_frame = false;
 
     void _recalculate_size();
     int _get_item_at_y(float p_local_y) const;
@@ -93,7 +92,7 @@ public:
     virtual ~MenuBar() override = default;
 
     virtual Vector2 get_minimum_size() const override;
-    virtual void _process(float p_delta) override;
+    virtual void _input(const Variant& p_event) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
     /*gestion de menus*/

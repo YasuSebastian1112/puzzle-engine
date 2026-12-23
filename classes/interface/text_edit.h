@@ -24,6 +24,7 @@ public:
     virtual ~TextEdit() override = default;
 
     virtual Vector2 get_minimum_size() const override;
+    virtual void _input(const Variant& p_event) override;
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
@@ -158,21 +159,16 @@ private:
 
     int tab_size = 4;
     float caret_blink_timer = 0.0f;
-    float key_repeat_timer = 0.0f;
     float click_timer = 0.0f;
     int click_count = 0;
-    Key held_key = Key::Unknown;
 
     bool editable = true;
     bool draw_line_numbers = true;
     bool highlight_current_line = true;
     bool caret_visible = true;
-    bool key_repeating = false;
     bool selection_active = false;
     bool mouse_selecting = false;
 
-    static constexpr float KEY_REPEAT_DELAY = 0.4f;
-    static constexpr float KEY_REPEAT_RATE  = 0.04f;
     static constexpr float PADDING_X = 8.0f;
     static constexpr float PADDING_Y = 6.0f;
     static constexpr size_t MAX_UNDO_STEPS = 128;

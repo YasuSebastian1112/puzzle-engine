@@ -18,6 +18,7 @@ PopupMenu::PopupMenu(const String& p_name) : Interface(p_name) {
     set_visible(false);
     set_top_level(true);
     set_focus_mode(FocusMode::All);
+    set_process_input(true);
 }
 
 void PopupMenu::_recalculate_size() {
@@ -98,7 +99,6 @@ void PopupMenu::popup(const Vector2& p_position) {
     set_position(p_position);
     set_visible(true);
     hovered_index = -1;
-    opened_this_frame = true;
     queue_redraw();
 }
 
@@ -146,34 +146,39 @@ void PopupMenu::_activate_item(int p_idx) {
     if (on_id_pressed_cb) on_id_pressed_cb(pressed_id);
 }
 
-void PopupMenu::_process(float p_delta) {
-    Interface::_process(p_delta);
-
+void PopupMenu::_input(const Variant& p_event) {
+    (void)p_event;
     if (!is_visible()) return;
 
-    // Evita cerrar el menu en el mismo frame en que se abrio por clic
-    if (opened_this_frame) {
-        opened_this_frame = false;
-        return;
-    }
-
-    if (Input::is_key_just_pressed(Key::Escape)) {
-        hide_popup();
-        return;
-    }
-
+    const Input::Event& ev = Input::get_current_event();
     Rect2 rect = get_global_rect();
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    if (rect.has_point(mouse_pos)) {
-        hovered_index = _get_item_at_y(mouse_pos.y - rect.position.y);
-        if (Input::is_mouse_button_just_pressed(MouseButton::Left) && hovered_index >= 0) {
-            _activate_item(hovered_index);
+    if (ev.type == Input::EventType::Key && ev.pressed && ev.key == Key::Escape) {
+        hide_popup();
+        Input::set_input_as_handled();
+        return;
+    }
+
+    if (ev.type == Input::EventType::MouseMotion) {
+        int next_hover = rect.has_point(mouse_pos)
+            ? _get_item_at_y(mouse_pos.y - rect.position.y)
+            : -1;
+        if (next_hover != hovered_index) {
+            hovered_index = next_hover;
+            queue_redraw();
         }
-    } else {
-        hovered_index = -1;
-        if (Input::is_mouse_button_just_pressed(MouseButton::Left) ||
-            Input::is_mouse_button_just_pressed(MouseButton::Right)) {
+        return;
+    }
+
+    if (ev.type == Input::EventType::MouseButton && ev.pressed && !Input::is_input_handled()) {
+        if (rect.has_point(mouse_pos)) {
+            hovered_index = _get_item_at_y(mouse_pos.y - rect.position.y);
+            if (ev.mouse_button == MouseButton::Left && hovered_index >= 0) {
+                _activate_item(hovered_index);
+            }
+            Input::set_input_as_handled();
+        } else if (ev.mouse_button == MouseButton::Left || ev.mouse_button == MouseButton::Right) {
             hide_popup();
         }
     }
@@ -253,6 +258,7 @@ void PopupMenu::_bind_methods() {
 
 MenuBar::MenuBar(const String& p_name) : Interface(p_name) {
     set_size(Vector2(640.0f, bar_height));
+    set_process_input(true);
 }
 
 PopupMenu* MenuBar::add_menu(const String& p_title) {
@@ -268,7 +274,10 @@ void MenuBar::close_all_menus() {
             menu->hide_popup();
         }
     }
-    active_menu = -1;
+    if (active_menu != -1) {
+        active_menu = -1;
+        queue_redraw();
+    }
 }
 
 void MenuBar::set_font(const Ref<FontResource>& p_font) {
@@ -283,19 +292,24 @@ Vector2 MenuBar::get_minimum_size() const {
     return Vector2(std::max(120.0f, custom.x), std::max(bar_height, custom.y));
 }
 
-void MenuBar::_process(float p_delta) {
-    Interface::_process(p_delta);
+void MenuBar::_input(const Variant& p_event) {
+    (void)p_event;
     if (!is_visible_in_tree()) return;
+
+    const Input::Event& ev = Input::get_current_event();
+    if (ev.type != Input::EventType::MouseMotion &&
+        !(ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left && ev.pressed)) {
+        return;
+    }
 
     Rect2 rect = get_global_rect();
     Vector2 mouse_pos = Input::get_mouse_position();
     Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(14);
 
-    // Sincroniza el estado activo y resuelve interaccion sin reservar vectores temporales
     bool active_still_open = false;
     int menu_idx = 0;
     float x = rect.position.x + 4.0f;
-    hovered_menu = -1;
+    int next_hover = -1;
 
     for (size_t i = 0; i < get_child_count(); ++i) {
         PopupMenu* menu = Object::cast_to<PopupMenu>(get_child(i));
@@ -309,20 +323,26 @@ void MenuBar::_process(float p_delta) {
         Rect2 item_r(x, rect.position.y, w, rect.size.y);
 
         if (item_r.has_point(mouse_pos)) {
-            hovered_menu = menu_idx;
-            if (active_menu >= 0 && active_menu != hovered_menu) {
+            next_hover = menu_idx;
+            if (ev.type == Input::EventType::MouseMotion && active_menu >= 0 && active_menu != next_hover) {
                 close_all_menus();
-                active_menu = hovered_menu;
+                active_menu = next_hover;
+                hovered_menu = next_hover;
                 menu->popup(Vector2(item_r.position.x - rect.position.x, rect.size.y));
+                queue_redraw();
                 return;
-            } else if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-                if (active_menu == hovered_menu) {
+            }
+            if (ev.type == Input::EventType::MouseButton && ev.pressed && !Input::is_input_handled()) {
+                if (active_menu == next_hover) {
                     close_all_menus();
                 } else {
                     close_all_menus();
-                    active_menu = hovered_menu;
+                    active_menu = next_hover;
                     menu->popup(Vector2(item_r.position.x - rect.position.x, rect.size.y));
                 }
+                hovered_menu = next_hover;
+                queue_redraw();
+                Input::set_input_as_handled();
                 return;
             }
         }
@@ -331,8 +351,16 @@ void MenuBar::_process(float p_delta) {
         menu_idx++;
     }
 
+    bool changed = (next_hover != hovered_menu);
+    hovered_menu = next_hover;
+
     if (active_menu >= 0 && !active_still_open) {
         active_menu = -1;
+        changed = true;
+    }
+
+    if (changed) {
+        queue_redraw();
     }
 }
 
@@ -362,7 +390,7 @@ void MenuBar::_draw(RenderingGeometry* p_geometry) {
         float w = active_font.is_valid() ? std::ceil(text_sz.x + 20.0f) : 64.0f;
         Rect2 item_r(x, rect.position.y, w, rect.size.y);
 
-        if (menu_idx == active_menu) {
+        if (menu_idx == active_menu && menu->is_open()) {
             p_geometry->draw_rect(item_r, Color(0.20f, 0.45f, 0.78f, 1.0f) * mod, true);
         } else if (menu_idx == hovered_menu) {
             p_geometry->draw_rect(item_r, Color(0.16f, 0.19f, 0.25f, 1.0f) * mod, true);

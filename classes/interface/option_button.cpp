@@ -90,67 +90,97 @@ bool OptionButton::has_overlay_point(const Vector2& p_point) const {
     return _get_popup_rect(get_global_rect()).has_point(p_point);
 }
 
-/*procesamiento y render*/
+/*entrada dirigida por eventos y render*/
 
 bool OptionButton::_consumes_focus_navigation(Side p_side) const {
     return popup_open && (p_side == Side::Top || p_side == Side::Bottom);
 }
 
-void OptionButton::_process(float p_delta) {
-    bool was_pressed = (get_draw_mode() == DrawMode::Pressed);
-    Button::_process(p_delta);
+void OptionButton::_on_pressed() {
+    Button::_on_pressed();
+    if (!items.empty()) {
+        popup_open = !popup_open;
+        hovered_item = popup_open ? selected_index : -1;
+        queue_redraw();
+    }
+}
 
+void OptionButton::_input(const Variant& p_event) {
     if (is_disabled() || !is_visible_in_tree() || items.empty()) {
-        popup_open = false;
+        if (popup_open) {
+            popup_open = false;
+            hovered_item = -1;
+            queue_redraw();
+        }
+        Button::_input(p_event);
         return;
     }
 
-    Rect2 btn_rect = get_global_rect();
+    if (!popup_open) {
+        Button::_input(p_event);
+        return;
+    }
+
+    const Input::Event& ev = Input::get_current_event();
+    Rect2 popup_r = _get_popup_rect(get_global_rect());
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    if (popup_open) {
-        Rect2 popup_r = _get_popup_rect(btn_rect);
+    // Actualiza el elemento resaltado solo cuando cambia de fila
+    if (ev.type == Input::EventType::MouseMotion) {
+        int next_hover = -1;
+        if (popup_r.has_point(mouse_pos)) {
+            int idx = static_cast<int>((mouse_pos.y - popup_r.position.y) / item_height);
+            next_hover = std::clamp(idx, 0, std::max(0, get_item_count() - 1));
+        }
+        if (next_hover != hovered_item) {
+            hovered_item = next_hover;
+            queue_redraw();
+        }
+        return;
+    }
 
+    // Selecciona o cierra la lista desplegada al hacer clic
+    if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left && ev.pressed) {
         if (popup_r.has_point(mouse_pos)) {
             int idx = static_cast<int>((mouse_pos.y - popup_r.position.y) / item_height);
             hovered_item = std::clamp(idx, 0, std::max(0, get_item_count() - 1));
-        } else {
-            hovered_item = -1;
-        }
-
-        if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
             if (hovered_item >= 0) {
                 select(hovered_item);
             }
-            popup_open = false;
-            return;
+            Input::set_input_as_handled();
         }
-
-        if (Input::is_key_just_pressed(Key::Escape)) {
-            popup_open = false;
-            return;
-        }
-
-        // Navegacion por teclado dentro de la lista desplegada
-        if (has_focus()) {
-            if (Input::is_action_just_pressed("ui_down")) {
-                hovered_item = (hovered_item + 1) % get_item_count();
-            } else if (Input::is_action_just_pressed("ui_up")) {
-                hovered_item = (hovered_item - 1 + get_item_count()) % get_item_count();
-            } else if (Input::is_action_just_released("ui_accept")) {
-                if (hovered_item >= 0) select(hovered_item);
-                popup_open = false;
-            }
-        }
+        popup_open = false;
+        hovered_item = -1;
+        queue_redraw();
         return;
     }
 
-    // Abre la lista desplegable al completar el clic o confirmar por teclado
-    bool clicked  = was_pressed && is_mouse_hovered() && Input::is_mouse_button_just_released(MouseButton::Left);
-    bool accepted = was_pressed && has_focus() && Input::is_action_just_released("ui_accept");
-    if (clicked || accepted) {
-        popup_open = true;
-        hovered_item = selected_index;
+    // Navegacion por teclado dentro de la lista desplegada
+    if (ev.type == Input::EventType::Key && ev.pressed) {
+        if (ev.key == Key::Escape) {
+            popup_open = false;
+            hovered_item = -1;
+            queue_redraw();
+            Input::set_input_as_handled();
+            return;
+        }
+        if (has_focus()) {
+            if (ev.key == Key::Down) {
+                hovered_item = (hovered_item + 1) % get_item_count();
+                queue_redraw();
+                Input::set_input_as_handled();
+            } else if (ev.key == Key::Up) {
+                hovered_item = (hovered_item - 1 + get_item_count()) % get_item_count();
+                queue_redraw();
+                Input::set_input_as_handled();
+            } else if ((ev.key == Key::Enter || ev.key == Key::Space) && !ev.echo) {
+                if (hovered_item >= 0) select(hovered_item);
+                popup_open = false;
+                hovered_item = -1;
+                queue_redraw();
+                Input::set_input_as_handled();
+            }
+        }
     }
 }
 

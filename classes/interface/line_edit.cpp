@@ -52,6 +52,7 @@ static const Ref<StyleBox>& get_default_le_read_only() {
 LineEdit::LineEdit(const String& p_name) : Interface(p_name) {
     set_size(Vector2(180.0f, 32.0f));
     set_focus_mode(FocusMode::All);
+    set_process_input(true);
 }
 
 void LineEdit::_ensure_default_font() const {
@@ -265,7 +266,7 @@ void LineEdit::clear() {
     deselect();
 }
 
-/*layout, procesamiento y render*/
+/*layout, entrada por eventos, procesamiento y render*/
 
 Vector2 LineEdit::get_minimum_size() const {
     _ensure_default_font();
@@ -274,136 +275,238 @@ Vector2 LineEdit::get_minimum_size() const {
     return Vector2(std::max(60.0f, custom.x), std::max(h, custom.y));
 }
 
-void LineEdit::_process(float p_delta) {
-    Interface::_process(p_delta);
+void LineEdit::_input(const Variant& p_event) {
+    (void)p_event;
 
     if (!is_visible_in_tree()) {
-        release_focus();
-        held_key = Key::Unknown;
-        _set_flag(FLAG_KEY_REPEATING, false);
+        if (has_focus()) release_focus();
         _set_flag(FLAG_MOUSE_SELECTING, false);
         return;
     }
 
-    if (click_timer > 0.0f) {
-        click_timer = std::max(0.0f, click_timer - p_delta);
-        if (click_timer == 0.0f) click_count = 0;
-    }
-
+    const Input::Event& ev = Input::get_current_event();
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    // Gestiona foco y seleccion por clic
-    if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-        if (is_mouse_hovered() && is_editable()) {
-            grab_focus();
-            size_t col = _get_column_from_mouse(mouse_pos);
-
-            click_count = (click_timer > 0.0f) ? (click_count + 1) : 1;
-            click_timer = 0.35f;
-
-            if (click_count >= 3) {
-                select_all();
-                _set_flag(FLAG_MOUSE_SELECTING, false);
-            } else if (click_count == 2 && !is_secret()) {
-                size_t ws = col;
-                while (ws > 0 && is_word_char_le(text[ws - 1])) ws--;
-                size_t we = col;
-                while (we < text.size() && is_word_char_le(text[we])) we++;
-                selection_anchor = ws;
-                caret_column = we;
-                _set_flag(FLAG_SELECTION_ACTIVE, ws != we);
-                _set_flag(FLAG_MOUSE_SELECTING, false);
-            } else {
-                if (Input::is_shift_pressed()) {
-                    if (!(le_flags & FLAG_SELECTION_ACTIVE)) selection_anchor = caret_column;
-                    caret_column = col;
-                    _set_flag(FLAG_SELECTION_ACTIVE, selection_anchor != caret_column);
-                } else {
-                    caret_column = col;
-                    selection_anchor = col;
-                    _set_flag(FLAG_SELECTION_ACTIVE, false);
-                }
-                _set_flag(FLAG_MOUSE_SELECTING, true);
-            }
-            caret_blink_timer = 0.0f;
-            _set_flag(FLAG_CARET_VISIBLE, true);
-            queue_redraw();
-        } else {
-            release_focus();
-            deselect();
-            held_key = Key::Unknown;
-            _set_flag(FLAG_KEY_REPEATING, false);
-            _set_flag(FLAG_MOUSE_SELECTING, false);
-        }
-    }
-
-    if (le_flags & FLAG_MOUSE_SELECTING) {
-        if (Input::is_mouse_button_pressed(MouseButton::Left)) {
+    // Arrastre de seleccion con el mouse
+    if (ev.type == Input::EventType::MouseMotion) {
+        if (le_flags & FLAG_MOUSE_SELECTING) {
             size_t col = _get_column_from_mouse(mouse_pos);
             if (col != caret_column) {
                 caret_column = col;
                 _set_flag(FLAG_SELECTION_ACTIVE, selection_anchor != caret_column);
                 queue_redraw();
             }
-        } else {
+        }
+        return;
+    }
+
+    // Foco y seleccion por clic izquierdo
+    if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left) {
+        if (ev.pressed) {
+            if (!Input::is_input_handled() && is_mouse_hovered() && is_editable()) {
+                grab_focus();
+                size_t col = _get_column_from_mouse(mouse_pos);
+
+                click_count = (click_timer > 0.0f) ? (click_count + 1) : 1;
+                click_timer = 0.35f;
+
+                if (click_count >= 3) {
+                    select_all();
+                    _set_flag(FLAG_MOUSE_SELECTING, false);
+                } else if (click_count == 2 && !is_secret()) {
+                    size_t ws = col;
+                    while (ws > 0 && is_word_char_le(text[ws - 1])) ws--;
+                    size_t we = col;
+                    while (we < text.size() && is_word_char_le(text[we])) we++;
+                    selection_anchor = ws;
+                    caret_column = we;
+                    _set_flag(FLAG_SELECTION_ACTIVE, ws != we);
+                    _set_flag(FLAG_MOUSE_SELECTING, false);
+                } else {
+                    if (Input::is_shift_pressed()) {
+                        if (!(le_flags & FLAG_SELECTION_ACTIVE)) selection_anchor = caret_column;
+                        caret_column = col;
+                        _set_flag(FLAG_SELECTION_ACTIVE, selection_anchor != caret_column);
+                    } else {
+                        caret_column = col;
+                        selection_anchor = col;
+                        _set_flag(FLAG_SELECTION_ACTIVE, false);
+                    }
+                    _set_flag(FLAG_MOUSE_SELECTING, true);
+                }
+
+                caret_blink_timer = 0.0f;
+                _set_flag(FLAG_CARET_VISIBLE, true);
+                queue_redraw();
+                Input::set_input_as_handled();
+            } else if (has_focus()) {
+                release_focus();
+                deselect();
+                _set_flag(FLAG_MOUSE_SELECTING, false);
+            }
+        } else if (le_flags & FLAG_MOUSE_SELECTING) {
             _set_flag(FLAG_MOUSE_SELECTING, false);
         }
+        return;
     }
 
-    if (!has_focus() || !is_editable()) return;
+    // Navegacion, atajos y borrado por teclado (aprovecha repeticion nativa de GLFW via ev.pressed)
+    if (ev.type == Input::EventType::Key && ev.pressed && has_focus() && is_editable() && !Input::is_input_handled()) {
+        bool ctrl  = ev.ctrl || Input::is_ctrl_pressed();
+        bool shift = Input::is_shift_pressed();
+        bool alt   = ev.alt || Input::is_alt_pressed();
+        bool modified = false;
+        bool handled  = false;
 
-    // Controla el parpadeo periodico del cursor
-    caret_blink_timer += p_delta;
-    if (caret_blink_timer >= 0.5f) {
-        caret_blink_timer = 0.0f;
-        _set_flag(FLAG_CARET_VISIBLE, !(le_flags & FLAG_CARET_VISIBLE));
-        queue_redraw();
-    }
-
-    bool ctrl  = Input::is_ctrl_pressed();
-    bool shift = Input::is_shift_pressed();
-    bool modified = false;
-
-    // Atajos estandar de edicion
-    if (Input::is_action_just_pressed("ui_select_all")) {
-        select_all();
-    } else if (Input::is_action_just_pressed("ui_copy")) {
-        if (!is_secret() && has_selection()) {
-            Input::set_clipboard_text(get_selected_text());
-        }
-    } else if (Input::is_action_just_pressed("ui_cut")) {
-        if (!is_secret() && has_selection()) {
-            Input::set_clipboard_text(get_selected_text());
-            _push_undo_state();
-            delete_selection();
-            modified = true;
-        }
-    } else if (Input::is_action_just_pressed("ui_paste")) {
-        std::string clip = Input::get_clipboard_text();
-        if (!clip.empty()) {
-            _push_undo_state();
-            if (has_selection()) delete_selection();
-            for (char c : clip) {
-                if (c == '\r' || c == '\n') continue;
-                if (max_length > 0 && static_cast<int>(text.size()) >= max_length) break;
-                text.insert(caret_column, 1, c);
-                caret_column++;
-                modified = true;
+        // Atajos de edicion estandar
+        if (ctrl && !alt) {
+            if (ev.key == Key::A && !ev.echo) {
+                select_all();
+                Input::set_input_as_handled();
+                return;
+            } else if (ev.key == Key::C && !ev.echo) {
+                if (!is_secret() && has_selection()) Input::set_clipboard_text(get_selected_text());
+                Input::set_input_as_handled();
+                return;
+            } else if (ev.key == Key::X && !ev.echo) {
+                if (!is_secret() && has_selection()) {
+                    Input::set_clipboard_text(get_selected_text());
+                    _push_undo_state();
+                    delete_selection();
+                    modified = true;
+                }
+                handled = true;
+            } else if (ev.key == Key::V) {
+                std::string clip = Input::get_clipboard_text();
+                if (!clip.empty()) {
+                    _push_undo_state();
+                    if (has_selection()) delete_selection();
+                    for (char c : clip) {
+                        if (c == '\r' || c == '\n') continue;
+                        if (max_length > 0 && static_cast<int>(text.size()) >= max_length) break;
+                        text.insert(caret_column, 1, c);
+                        caret_column++;
+                        modified = true;
+                    }
+                }
+                handled = true;
+            } else if (ev.key == Key::Z) {
+                if (shift) redo();
+                else       undo();
+                Input::set_input_as_handled();
+                return;
+            } else if (ev.key == Key::Y) {
+                redo();
+                Input::set_input_as_handled();
+                return;
             }
         }
-    } else if (Input::is_action_just_pressed("ui_undo")) {
-        undo();
-        return;
-    } else if (Input::is_action_just_pressed("ui_redo")) {
-        redo();
-        return;
+
+        auto move_caret = [&](size_t p_new_col) {
+            if (shift) {
+                if (!(le_flags & FLAG_SELECTION_ACTIVE)) selection_anchor = caret_column;
+                caret_column = p_new_col;
+                _set_flag(FLAG_SELECTION_ACTIVE, selection_anchor != caret_column);
+            } else {
+                caret_column = p_new_col;
+                deselect();
+            }
+            caret_blink_timer = 0.0f;
+            _set_flag(FLAG_CARET_VISIBLE, true);
+            queue_redraw();
+        };
+
+        if (!handled) {
+            if (ev.key == Key::Backspace) {
+                if (has_selection()) {
+                    _push_undo_state();
+                    delete_selection();
+                    modified = true;
+                } else if (caret_column > 0) {
+                    _push_undo_state();
+                    size_t target = ctrl ? _find_word_start(caret_column) : (caret_column - 1);
+                    text.erase(target, caret_column - target);
+                    caret_column = target;
+                    modified = true;
+                }
+                handled = true;
+            } else if (ev.key == Key::Delete) {
+                if (has_selection()) {
+                    _push_undo_state();
+                    delete_selection();
+                    modified = true;
+                } else if (caret_column < text.size()) {
+                    _push_undo_state();
+                    size_t target = ctrl ? _find_word_end(caret_column) : (caret_column + 1);
+                    text.erase(caret_column, target - caret_column);
+                    modified = true;
+                }
+                handled = true;
+            } else if (ev.key == Key::Left) {
+                if (!shift && has_selection()) {
+                    size_t s = 0, e = 0;
+                    _get_selection_bounds(s, e);
+                    move_caret(s);
+                } else if (caret_column > 0) {
+                    move_caret(ctrl ? _find_word_start(caret_column) : (caret_column - 1));
+                }
+                handled = true;
+            } else if (ev.key == Key::Right) {
+                if (!shift && has_selection()) {
+                    size_t s = 0, e = 0;
+                    _get_selection_bounds(s, e);
+                    move_caret(e);
+                } else if (caret_column < text.size()) {
+                    move_caret(ctrl ? _find_word_end(caret_column) : (caret_column + 1));
+                }
+                handled = true;
+            } else if (ev.key == Key::Home) {
+                move_caret(0);
+                handled = true;
+            } else if (ev.key == Key::End) {
+                move_caret(text.size());
+                handled = true;
+            } else if (ev.key == Key::Enter && !ev.echo) {
+                emit_signal("text_submitted");
+                release_focus();
+                Input::set_input_as_handled();
+                return;
+            } else if (ev.key == Key::Escape && !ev.echo) {
+                release_focus();
+                Input::set_input_as_handled();
+                return;
+            }
+        }
+
+        if (modified) {
+            caret_blink_timer = 0.0f;
+            _set_flag(FLAG_CARET_VISIBLE, true);
+            queue_redraw();
+            emit_signal("text_changed");
+        }
+
+        if (handled) {
+            Input::set_input_as_handled();
+        }
+    }
+}
+
+void LineEdit::_process(float p_delta) {
+    Interface::_process(p_delta);
+
+    if (click_timer > 0.0f) {
+        click_timer = std::max(0.0f, click_timer - p_delta);
+        if (click_timer == 0.0f) click_count = 0;
     }
 
-    // Inserta caracteres tecleados reemplazando la seleccion activa si existe
+    if (!has_focus() || !is_editable() || !is_visible_in_tree()) return;
+
+    // Inserta caracteres Unicode/ASCII tecleados
     const std::string& typed = Input::get_text_input();
     if (!typed.empty()) {
-        if (!ctrl) {
+        if (!Input::is_ctrl_pressed()) {
             _push_undo_state();
+            bool modified = false;
             if (has_selection()) {
                 delete_selection();
                 modified = true;
@@ -414,115 +517,22 @@ void LineEdit::_process(float p_delta) {
                 caret_column++;
                 modified = true;
             }
+            if (modified) {
+                caret_blink_timer = 0.0f;
+                _set_flag(FLAG_CARET_VISIBLE, true);
+                queue_redraw();
+                emit_signal("text_changed");
+            }
         }
         Input::clear_text_input();
     }
 
-    auto check_repeat_key = [&](Key p_key) -> bool {
-        if (Input::is_key_just_pressed(p_key)) {
-            held_key = p_key;
-            key_repeat_timer = 0.0f;
-            _set_flag(FLAG_KEY_REPEATING, false);
-            return true;
-        }
-        if (held_key == p_key) {
-            if (Input::is_key_pressed(p_key)) {
-                key_repeat_timer += p_delta;
-                float threshold = (le_flags & FLAG_KEY_REPEATING) ? KEY_REPEAT_RATE : KEY_REPEAT_DELAY;
-                if (key_repeat_timer >= threshold) {
-                    key_repeat_timer = 0.0f;
-                    _set_flag(FLAG_KEY_REPEATING, true);
-                    return true;
-                }
-            } else {
-                held_key = Key::Unknown;
-                _set_flag(FLAG_KEY_REPEATING, false);
-            }
-        }
-        return false;
-    };
-
-    auto move_caret = [&](size_t p_new_col) {
-        if (shift) {
-            if (!(le_flags & FLAG_SELECTION_ACTIVE)) selection_anchor = caret_column;
-            caret_column = p_new_col;
-            _set_flag(FLAG_SELECTION_ACTIVE, selection_anchor != caret_column);
-        } else {
-            caret_column = p_new_col;
-            deselect();
-        }
+    // Parpadeo periodico del cursor mientras posee foco
+    caret_blink_timer += p_delta;
+    if (caret_blink_timer >= 0.5f) {
         caret_blink_timer = 0.0f;
-        _set_flag(FLAG_CARET_VISIBLE, true);
+        _set_flag(FLAG_CARET_VISIBLE, !(le_flags & FLAG_CARET_VISIBLE));
         queue_redraw();
-    };
-
-    if (check_repeat_key(Key::Backspace)) {
-        if (has_selection()) {
-            _push_undo_state();
-            delete_selection();
-            modified = true;
-        } else if (caret_column > 0) {
-            _push_undo_state();
-            size_t target = ctrl ? _find_word_start(caret_column) : (caret_column - 1);
-            text.erase(target, caret_column - target);
-            caret_column = target;
-            modified = true;
-        }
-    }
-
-    if (check_repeat_key(Key::Delete)) {
-        if (has_selection()) {
-            _push_undo_state();
-            delete_selection();
-            modified = true;
-        } else if (caret_column < text.size()) {
-            _push_undo_state();
-            size_t target = ctrl ? _find_word_end(caret_column) : (caret_column + 1);
-            text.erase(caret_column, target - caret_column);
-            modified = true;
-        }
-    }
-
-    if (check_repeat_key(Key::Left)) {
-        if (!shift && has_selection()) {
-            size_t s = 0, e = 0;
-            _get_selection_bounds(s, e);
-            move_caret(s);
-        } else if (caret_column > 0) {
-            move_caret(ctrl ? _find_word_start(caret_column) : (caret_column - 1));
-        }
-    }
-
-    if (check_repeat_key(Key::Right)) {
-        if (!shift && has_selection()) {
-            size_t s = 0, e = 0;
-            _get_selection_bounds(s, e);
-            move_caret(e);
-        } else if (caret_column < text.size()) {
-            move_caret(ctrl ? _find_word_end(caret_column) : (caret_column + 1));
-        }
-    }
-
-    if (Input::is_key_just_pressed(Key::Home)) {
-        move_caret(0);
-    }
-
-    if (Input::is_key_just_pressed(Key::End)) {
-        move_caret(text.size());
-    }
-
-    if (modified) {
-        caret_blink_timer = 0.0f;
-        _set_flag(FLAG_CARET_VISIBLE, true);
-        queue_redraw();
-        emit_signal("text_changed");
-    }
-
-    if (Input::is_key_just_pressed(Key::Enter)) {
-        emit_signal("text_submitted");
-        release_focus();
-    } else if (Input::is_key_just_pressed(Key::Escape)) {
-        release_focus();
     }
 }
 

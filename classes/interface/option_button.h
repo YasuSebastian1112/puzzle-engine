@@ -26,7 +26,7 @@ public:
     OptionButton(const String& p_name = "OptionButton");
     virtual ~OptionButton() override = default;
 
-    virtual void _process(float p_delta) override;
+    virtual void _input(const Variant& p_event) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
     virtual void _draw_overlay(RenderingGeometry* p_geometry) override;
     virtual bool has_overlay() const override { return popup_open && !items.empty(); }
@@ -49,6 +49,9 @@ public:
 
     bool is_popup_open() const { return popup_open; }
     void set_on_item_selected(std::function<void(int)> p_callback) { on_item_selected_callback = std::move(p_callback); }
+
+protected:
+    virtual void _on_pressed() override;
 
 private:
     /*estado interno*/
