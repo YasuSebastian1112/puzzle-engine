@@ -37,6 +37,7 @@ void ResourcePicker::end_file_drag() {
 ResourcePicker::ResourcePicker(const String& p_name) : Interface(p_name) {
     set_size(Vector2(180.0f, 26.0f));
     set_focus_mode(FocusMode::All);
+    set_process_input(true);
 }
 
 Vector2 ResourcePicker::get_minimum_size() const {
@@ -79,7 +80,8 @@ void ResourcePicker::set_editable(bool p_editable) {
         if (p_editable) {
             picker_flags |= FLAG_EDITABLE;
         } else {
-            picker_flags &= static_cast<uint8_t>(~(FLAG_EDITABLE | FLAG_POPUP_OPEN));
+            picker_flags &= static_cast<uint8_t>(~(FLAG_EDITABLE | FLAG_POPUP_OPEN | FLAG_DROP_HOVER | FLAG_DROP_INVALID));
+            hovered_entry = -1;
         }
         queue_redraw();
     }
@@ -108,12 +110,27 @@ void ResourcePicker::set_font(const Ref<FontResource>& p_font) {
     }
 }
 
-/*validacion de archivos compatibles para drag & drop*/
+/*validacion de archivos compatibles y drag & drop*/
 
 String ResourcePicker::_extract_extension_lower(const String& p_path) {
     String ext = fs::path(p_path).extension().generic_string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return ext;
+}
+
+std::vector<String> ResourcePicker::get_extensions_for_type(const String& p_base_type) {
+    const auto& db = ClassDB::get_singleton();
+
+    if (p_base_type == "Texture" || p_base_type == "Texture2D" || db.is_parent_class(p_base_type, "Texture")) {
+        return { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".svg" };
+    }
+    if (p_base_type == "FontResource" || db.is_parent_class(p_base_type, "FontResource")) {
+        return { ".ttf", ".otf" };
+    }
+    if (p_base_type == "Scene" || db.is_parent_class(p_base_type, "Scene")) {
+        return { ".pzs" };
+    }
+    return {};
 }
 
 bool ResourcePicker::can_accept_file(const String& p_res_path) const {
@@ -122,18 +139,27 @@ bool ResourcePicker::can_accept_file(const String& p_res_path) const {
     String ext = _extract_extension_lower(p_res_path);
     if (ext.empty()) return false;
 
-    const auto& db = ClassDB::get_singleton();
-
-    if (base_type == "Texture" || base_type == "Texture2D" || db.is_parent_class(base_type, "Texture")) {
-        return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".svg";
-    }
-    if (base_type == "FontResource" || db.is_parent_class(base_type, "FontResource")) {
-        return ext == ".ttf" || ext == ".otf";
-    }
-    if (base_type == "Scene" || db.is_parent_class(base_type, "Scene")) {
-        return ext == ".pzs";
+    std::vector<String> allowed = get_extensions_for_type(base_type);
+    if (!allowed.empty()) {
+        return std::find(allowed.begin(), allowed.end(), ext) != allowed.end();
     }
     return base_type == "Resource";
+}
+
+bool ResourcePicker::try_drop_file(const String& p_res_path) {
+    if (!can_accept_file(p_res_path)) return false;
+
+    // Copia la ruta antes de end_file_drag(), ya que p_res_path puede referenciar a s_dragged_res_path
+    String dropped_path = p_res_path;
+
+    picker_flags &= static_cast<uint8_t>(~(FLAG_DROP_HOVER | FLAG_DROP_INVALID | FLAG_POPUP_OPEN));
+    hovered_entry = -1;
+    end_file_drag();
+
+    emit_signal("file_dropped");
+    if (on_file_dropped_cb) on_file_dropped_cb(dropped_path);
+    set_resource_path(dropped_path);
+    return true;
 }
 
 /*construccion del menu desplegable desde ClassDB*/
@@ -155,7 +181,7 @@ void ResourcePicker::_rebuild_menu_entries() {
         }
     }
 
-    // Opcion de carga desde disco manejada por el editor
+    // Opcion de carga desde disco manejada mediante FileDialog
     if (is_load_allowed()) {
         menu_entries.push_back({ EntryKind::LoadFile, "Cargar...", "" });
     }
@@ -172,11 +198,11 @@ void ResourcePicker::_activate_entry(int p_index) {
     const MenuEntry entry = menu_entries[static_cast<size_t>(p_index)];
     picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
     hovered_entry = -1;
+    queue_redraw();
 
     switch (entry.kind) {
         case EntryKind::CreateClass:
             resource_path = "<" + entry.class_name + ">";
-            queue_redraw();
             emit_signal("resource_created");
             if (on_resource_created_cb) on_resource_created_cb(entry.class_name);
             break;
@@ -216,64 +242,135 @@ bool ResourcePicker::has_overlay_point(const Vector2& p_point) const {
     return _get_popup_rect(get_global_rect()).has_point(p_point);
 }
 
-/*procesamiento*/
+/*entrada dirigida por eventos*/
 
 void ResourcePicker::_process(float p_delta) {
     Interface::_process(p_delta);
 
+    // Solo actua durante un arrastre activo (costo cero en reposo)
+    if (!s_drag_active || !is_editable() || !is_visible_in_tree()) return;
+
+    if (Input::is_mouse_button_just_released(MouseButton::Left)) {
+        Rect2 rect = get_global_rect();
+        Vector2 mouse_pos = Input::get_mouse_position();
+        if (rect.has_point(mouse_pos) && can_accept_file(s_dragged_res_path)) {
+            try_drop_file(s_dragged_res_path);
+            return;
+        }
+    }
+}
+
+void ResourcePicker::_input(const Variant& p_event) {
+    (void)p_event;
+
     if (!is_editable() || !is_visible_in_tree()) {
-        picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
+        if (picker_flags & (FLAG_POPUP_OPEN | FLAG_DROP_HOVER | FLAG_DROP_INVALID)) {
+            picker_flags &= static_cast<uint8_t>(~(FLAG_POPUP_OPEN | FLAG_DROP_HOVER | FLAG_DROP_INVALID));
+            hovered_entry = -1;
+            queue_redraw();
+        }
         return;
     }
 
+    const Input::Event& ev = Input::get_current_event();
     Rect2 rect = get_global_rect();
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    // Acepta soltar un archivo arrastrado desde el explorador si su tipo es compatible
-    if (s_drag_active && rect.has_point(mouse_pos) && can_accept_file(s_dragged_res_path)) {
-        if (Input::is_mouse_button_just_released(MouseButton::Left)) {
-            String dropped = s_dragged_res_path;
-            end_file_drag();
-            set_resource_path(dropped);
+    // Drag & drop de archivos arrastrados desde FileSystemDock u otro origen
+    if (s_drag_active) {
+        bool inside      = rect.has_point(mouse_pos);
+        bool valid_now   = inside && can_accept_file(s_dragged_res_path);
+        bool invalid_now = inside && !valid_now;
+
+        bool was_valid   = (picker_flags & FLAG_DROP_HOVER) != 0;
+        bool was_invalid = (picker_flags & FLAG_DROP_INVALID) != 0;
+
+        if (valid_now != was_valid || invalid_now != was_invalid) {
+            if (valid_now)   picker_flags |= FLAG_DROP_HOVER;
+            else             picker_flags &= static_cast<uint8_t>(~FLAG_DROP_HOVER);
+
+            if (invalid_now) picker_flags |= FLAG_DROP_INVALID;
+            else             picker_flags &= static_cast<uint8_t>(~FLAG_DROP_INVALID);
+
+            queue_redraw();
+        }
+
+        if (valid_now && ev.type == Input::EventType::MouseButton &&
+            ev.mouse_button == MouseButton::Left && !ev.pressed) {
+            if (try_drop_file(s_dragged_res_path)) {
+                Input::set_input_as_handled();
+            }
             return;
         }
+    } else if (picker_flags & (FLAG_DROP_HOVER | FLAG_DROP_INVALID)) {
+        picker_flags &= static_cast<uint8_t>(~(FLAG_DROP_HOVER | FLAG_DROP_INVALID));
+        queue_redraw();
     }
 
     if (is_popup_open()) {
         Rect2 popup_r = _get_popup_rect(rect);
 
-        if (popup_r.has_point(mouse_pos)) {
-            int idx = static_cast<int>((mouse_pos.y - (popup_r.position.y + 2.0f)) / item_height);
-            hovered_entry = std::clamp(idx, 0, std::max(0, static_cast<int>(menu_entries.size()) - 1));
-        } else {
-            hovered_entry = -1;
-        }
-
-        if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-            if (hovered_entry >= 0) {
-                _activate_entry(hovered_entry);
-            } else {
-                picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
-                hovered_entry = -1;
+        // Actualiza la opcion resaltada y redibuja solo cuando cambia de fila
+        if (ev.type == Input::EventType::MouseMotion) {
+            int next_hover = -1;
+            if (popup_r.has_point(mouse_pos)) {
+                int idx = static_cast<int>((mouse_pos.y - (popup_r.position.y + 2.0f)) / item_height);
+                next_hover = std::clamp(idx, 0, std::max(0, static_cast<int>(menu_entries.size()) - 1));
+            }
+            if (next_hover != hovered_entry) {
+                hovered_entry = next_hover;
+                queue_redraw();
             }
             return;
         }
 
-        if (Input::is_key_just_pressed(Key::Escape)) {
+        // Clic izquierdo: activa la opcion o cierra el menu desplegado
+        if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left && ev.pressed) {
+            if (popup_r.has_point(mouse_pos)) {
+                int idx = static_cast<int>((mouse_pos.y - (popup_r.position.y + 2.0f)) / item_height);
+                int target = std::clamp(idx, 0, std::max(0, static_cast<int>(menu_entries.size()) - 1));
+                _activate_entry(target);
+                Input::set_input_as_handled();
+            } else {
+                picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
+                hovered_entry = -1;
+                queue_redraw();
+                if (rect.has_point(mouse_pos)) {
+                    Input::set_input_as_handled();
+                }
+            }
+            return;
+        }
+
+        // Escape cierra el menu
+        if (ev.type == Input::EventType::Key && ev.pressed && ev.key == Key::Escape) {
             picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
             hovered_entry = -1;
+            queue_redraw();
+            Input::set_input_as_handled();
         }
         return;
     }
 
-    // Abre el menu desplegable al hacer clic sobre el control
-    if (is_mouse_hovered() && Input::is_mouse_button_just_pressed(MouseButton::Left)) {
+    // Clic izquierdo: el cuerpo alterna el sub-inspector si hay recurso; la flecha derecha abre el menu
+    if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left &&
+        ev.pressed && !Input::is_input_handled() && is_mouse_hovered()) {
         grab_focus();
+        float sep_x = rect.position.x + rect.size.x - 22.0f;
+        bool clicked_arrow = (mouse_pos.x >= sep_x);
+
+        if (has_resource() && !clicked_arrow && on_inspect_requested_cb) {
+            on_inspect_requested_cb();
+            Input::set_input_as_handled();
+            return;
+        }
+
         _rebuild_menu_entries();
         if (!menu_entries.empty()) {
             picker_flags |= FLAG_POPUP_OPEN;
             hovered_entry = -1;
             queue_redraw();
+            Input::set_input_as_handled();
         }
     }
 }
@@ -285,18 +382,18 @@ void ResourcePicker::_draw(RenderingGeometry* p_geometry) {
 
     Rect2 rect = get_global_rect();
     Color mod  = get_global_modulate();
-    Vector2 mouse_pos = Input::get_mouse_position();
-
-    bool drop_valid = s_drag_active && rect.has_point(mouse_pos) && can_accept_file(s_dragged_res_path);
+    bool drop_valid   = (picker_flags & FLAG_DROP_HOVER) != 0;
+    bool drop_invalid = (picker_flags & FLAG_DROP_INVALID) != 0;
 
     Color bg_col     = is_editable() ? Color(0.11f, 0.13f, 0.17f, 1.0f) : Color(0.09f, 0.09f, 0.11f, 0.7f);
     Color border_col = drop_valid    ? Color(0.24f, 0.82f, 0.48f, 1.0f)
+                     : drop_invalid  ? Color(0.88f, 0.28f, 0.28f, 1.0f)
                      : has_focus()   ? Color(0.24f, 0.62f, 0.96f, 1.0f)
                      : is_mouse_hovered() ? Color(0.42f, 0.48f, 0.58f, 1.0f)
                      : Color(0.28f, 0.32f, 0.40f, 1.0f);
 
     p_geometry->draw_rect(rect, bg_col * mod, true);
-    p_geometry->draw_rect(rect, border_col * mod, false, (drop_valid || has_focus()) ? 1.5f : 1.0f);
+    p_geometry->draw_rect(rect, border_col * mod, false, (drop_valid || drop_invalid || has_focus()) ? 1.5f : 1.0f);
 
     // Separador vertical y flecha desplegable a la derecha
     float arrow_w = 22.0f;
@@ -306,11 +403,14 @@ void ResourcePicker::_draw(RenderingGeometry* p_geometry) {
 
     Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(12);
     if (active_font.is_valid()) {
-        String label = drop_valid ? ("Soltar: " + fs::path(s_dragged_res_path).filename().generic_string()) : _get_display_label();
+        String label = drop_valid   ? ("Soltar: " + fs::path(s_dragged_res_path).filename().generic_string())
+                     : drop_invalid ? "Tipo incompatible"
+                     : _get_display_label();
         Vector2 txt_sz = active_font->get_string_size(label);
         float text_y = std::floor(rect.position.y + (rect.size.y - txt_sz.y) * 0.5f);
 
         Color text_col = drop_valid     ? Color(0.40f, 0.95f, 0.62f, 1.0f)
+                       : drop_invalid   ? Color(0.95f, 0.45f, 0.45f, 1.0f)
                        : has_resource() ? Color(0.92f, 0.94f, 0.98f, 1.0f)
                        : Color(0.55f, 0.60f, 0.68f, 1.0f);
 
@@ -384,5 +484,6 @@ void ResourcePicker::_bind_methods() {
     ClassDB::add_signal<ResourcePicker>("resource_changed", {}, "Resource");
     ClassDB::add_signal<ResourcePicker>("resource_created", {}, "Resource");
     ClassDB::add_signal<ResourcePicker>("resource_cleared", {}, "Resource");
+    ClassDB::add_signal<ResourcePicker>("file_dropped",     {}, "Input");
     ClassDB::add_signal<ResourcePicker>("load_requested",   {}, "Input");
 }

@@ -22,6 +22,7 @@ public:
     virtual ~ResourcePicker() override = default;
 
     virtual Vector2 get_minimum_size() const override;
+    virtual void _input(const Variant& p_event) override;
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
     virtual void _draw_overlay(RenderingGeometry* p_geometry) override;
@@ -51,18 +52,25 @@ public:
 
     bool is_popup_open() const { return (picker_flags & FLAG_POPUP_OPEN) != 0; }
 
-    /*soporte de drag & drop desde FileSystemDock / EditorWorkspace*/
+    /*soporte de drag & drop y filtros de archivos*/
     static void begin_file_drag(const String& p_res_path);
     static void end_file_drag();
     static bool is_file_dragging() { return s_drag_active; }
     static const String& get_dragged_file_path() { return s_dragged_res_path; }
 
+    // Devuelve las extensiones soportadas para un tipo de recurso (ej. ".png", ".ttf")
+    static std::vector<String> get_extensions_for_type(const String& p_base_type);
+    std::vector<String> get_accepted_extensions() const { return get_extensions_for_type(base_type); }
+
     bool can_accept_file(const String& p_res_path) const;
+    bool try_drop_file(const String& p_res_path);
 
     /*callbacks*/
     void set_on_resource_changed(std::function<void(const String&)> p_cb) { on_resource_changed_cb = std::move(p_cb); }
     void set_on_resource_created(std::function<void(const String&)> p_cb) { on_resource_created_cb = std::move(p_cb); }
+    void set_on_file_dropped(std::function<void(const String&)> p_cb)     { on_file_dropped_cb = std::move(p_cb); }
     void set_on_load_requested(std::function<void()> p_cb)                { on_load_requested_cb = std::move(p_cb); }
+    void set_on_inspect_requested(std::function<void()> p_cb)             { on_inspect_requested_cb = std::move(p_cb); }
 
 private:
     /*entradas del menu desplegable*/
@@ -83,6 +91,8 @@ private:
     static constexpr uint8_t FLAG_ALLOW_CREATE = 1u << 1;
     static constexpr uint8_t FLAG_ALLOW_LOAD   = 1u << 2;
     static constexpr uint8_t FLAG_POPUP_OPEN   = 1u << 3;
+    static constexpr uint8_t FLAG_DROP_HOVER   = 1u << 4;
+    static constexpr uint8_t FLAG_DROP_INVALID = 1u << 5;
 
     /*estado interno*/
     String base_type = "Resource";
@@ -92,7 +102,9 @@ private:
     std::vector<MenuEntry> menu_entries;
     std::function<void(const String&)> on_resource_changed_cb;
     std::function<void(const String&)> on_resource_created_cb;
+    std::function<void(const String&)> on_file_dropped_cb;
     std::function<void()> on_load_requested_cb;
+    std::function<void()> on_inspect_requested_cb;
 
     int hovered_entry = -1;
     float item_height = 24.0f;

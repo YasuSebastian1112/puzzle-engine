@@ -43,6 +43,8 @@ public:
 
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
+    virtual void _draw_overlay(RenderingGeometry* p_geometry) override;
+    virtual bool has_overlay() const override;
 
     /*proyecto y navegacion de workspaces*/
     void open_active_project();

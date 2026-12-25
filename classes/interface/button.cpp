@@ -58,7 +58,7 @@ Button::Button(const String& p_name) : Interface(p_name) {
 }
 
 void Button::_ensure_default_font() const {
-    if (!font.is_valid()) {
+    if (!font.is_valid() || !font->is_loaded()) {
         const_cast<Button*>(this)->font = FontResource::get_default_font(16);
         btn_flags |= FLAG_TEXT_SIZE_DIRTY;
     }

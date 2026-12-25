@@ -724,12 +724,26 @@ bool FileDialog::_matches_active_filter(const DirEntry& p_entry) const {
     const String& pat = filters[static_cast<size_t>(active_filter_idx)].pattern;
     if (pat == "*.*" || pat == "*" || pat.empty()) return true;
 
-    // Compara extension con patrones simples tipo "*.pzs" o ".pzs"
-    size_t dot = pat.rfind('.');
-    if (dot != String::npos) {
-        return to_lower_ascii(p_entry.extension) == pat.substr(dot);
+    String entry_ext = to_lower_ascii(p_entry.extension);
+
+    // Evalua uno o varios patrones separados por ';' o ',' (ej. "*.png;*.jpg;*.svg")
+    size_t start = 0;
+    while (start < pat.size()) {
+        size_t sep = pat.find_first_of(";,", start);
+        String token = (sep == String::npos) ? pat.substr(start) : pat.substr(start, sep - start);
+
+        size_t dot = token.rfind('.');
+        if (dot != String::npos) {
+            String ext = token.substr(dot);
+            while (!ext.empty() && std::isspace(static_cast<unsigned char>(ext.back()))) ext.pop_back();
+            if (ext == ".*" || entry_ext == ext) return true;
+        }
+
+        if (sep == String::npos) break;
+        start = sep + 1;
     }
-    return true;
+
+    return false;
 }
 
 /*exploracion y render de entradas*/

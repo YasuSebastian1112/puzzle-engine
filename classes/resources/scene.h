@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "classes/resources/font_resource.h"
 #include "classes/resource.h"
 #include <vector>
 #include <unordered_map>
@@ -19,6 +20,12 @@ class Node;
 struct ScenePropertyData {
     String name;
     std::vector<String> args;
+};
+
+struct SceneSubResourceData {
+    String id;
+    String type;
+    std::vector<ScenePropertyData> properties;
 };
 
 struct SceneNodeData {
@@ -40,7 +47,7 @@ public:
     bool pack(const Node* p_root);
     Node* instantiate() const;
     bool can_instantiate() const { return !nodes.empty(); }
-    void clear() { nodes.clear(); }
+    void clear() { nodes.clear(); sub_resources.clear(); }
 
     /*persistencia pzs*/
     bool save_to_file(const String& p_path);
@@ -52,19 +59,39 @@ public:
     size_t get_node_count() const { return nodes.size(); }
     const std::vector<SceneNodeData>& get_nodes() const { return nodes; }
     void set_nodes(std::vector<SceneNodeData> p_nodes) { nodes = std::move(p_nodes); }
+    const std::vector<SceneSubResourceData>& get_sub_resources() const { return sub_resources; }
     const String& get_last_error() const { return last_error; }
 
 private:
     /*estado interno*/
     static constexpr int FORMAT_VERSION = 1;
 
+    std::vector<SceneSubResourceData> sub_resources;
     std::vector<SceneNodeData> nodes;
     String last_error;
+
+    // Empaqueta un sub-recurso inline (sin ruta en disco) y devuelve su id unico
+    String _pack_sub_resource(
+        const Object* p_res_obj,
+        std::unordered_map<std::string, Object*>& r_defaults,
+        std::unordered_map<const Object*, String>& r_packed_subresources
+    );
+
+    // Extrae las propiedades modificadas (delta) de un nodo o sub-recurso
+    void _pack_object_properties(
+        const Object* p_obj,
+        const std::string& p_class_name,
+        Object* p_default_obj,
+        std::vector<ScenePropertyData>& r_out_props,
+        std::unordered_map<std::string, Object*>& r_defaults,
+        std::unordered_map<const Object*, String>& r_packed_subresources
+    );
 
     void _pack_recursive(
         const Node* p_node,
         int32_t p_parent_index,
-        std::unordered_map<std::string, Object*>& r_defaults
+        std::unordered_map<std::string, Object*>& r_defaults,
+        std::unordered_map<const Object*, String>& r_packed_subresources
     );
 
     String _serialize_to_string() const;
@@ -74,4 +101,6 @@ private:
     static String _escape_token(const String& p_token);
     static std::vector<String> _tokenize_args(const String& p_raw);
     static bool _parse_node_header(const String& p_line, SceneNodeData& r_out);
+    static bool _parse_sub_resource_header(const String& p_line, SceneSubResourceData& r_out);
+    static bool _extract_sub_resource_id(const std::vector<String>& p_args, String& r_out_id);
 };

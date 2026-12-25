@@ -56,6 +56,8 @@ struct PropertyInfo {
     std::function<void(Object*, const std::vector<std::string>&)> setter;
     std::function<std::string(const Object*)> getter;
     std::function<std::vector<std::string>(const Object*)> getter_args;
+    std::function<Object*(const Object*)> getter_object;
+    std::function<bool(Object*, Object*)> setter_object;
 };
 
 struct ClassInfo {
@@ -243,6 +245,8 @@ public:
     bool set_property(Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name, const std::vector<std::string>& p_args);
     std::string get_property(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const;
     std::vector<std::string> get_property_args(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const;
+    Object* get_property_object(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const;
+    bool set_property_object(Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name, Object* p_value);
     std::vector<std::pair<std::string, std::vector<std::string>>> get_property_list(const std::string& p_class_name) const;
     std::vector<std::pair<std::string, std::vector<PropertyInfo>>> get_property_info_list(const std::string& p_class_name) const;
     const PropertyInfo* get_property_info(const std::string& p_class_name, const std::string& p_prop_name) const;
@@ -272,6 +276,15 @@ private:
 
     template <typename C>
     struct HasResourceClassName<C, std::void_t<decltype(C::get_resource_class_name())>> : std::true_type {};
+
+    // Detector SFINAE para propiedades de tipo Ref<Resource> (exponen .ptr())
+    template <typename C, typename = void>
+    struct IsResourceRef : std::false_type {};
+
+    template <typename C>
+    struct IsResourceRef<C, std::void_t<decltype(std::declval<const C&>().ptr())>> : std::true_type {
+        using ValueType = std::remove_pointer_t<decltype(std::declval<const C&>().ptr())>;
+    };
 
     template <typename T, typename CleanType, typename SetterFn, typename RetType>
     static void _register_property_impl(
@@ -322,6 +335,30 @@ private:
             }
             return {};
         };
+
+        // Acceso directo al puntero vivo de propiedades Ref<Resource> para sub-inspector y serializacion
+        if constexpr (IsResourceRef<CleanType>::value) {
+            using ResType = typename IsResourceRef<CleanType>::ValueType;
+            prop.getter_object = [p_getter](const Object* p_obj) -> Object* {
+                if (const T* instance = static_cast<const T*>(p_obj)) {
+                    CleanType ref_val = (instance->*p_getter)();
+                    return static_cast<Object*>(ref_val.ptr());
+                }
+                return nullptr;
+            };
+            prop.setter_object = [p_setter_fn](Object* p_obj, Object* p_val) -> bool {
+                T* instance = static_cast<T*>(p_obj);
+                if (!instance) return false;
+                if (!p_val) {
+                    p_setter_fn(instance, CleanType());
+                    return true;
+                }
+                ResType* typed = Object::cast_to<ResType>(p_val);
+                if (!typed) return false;
+                p_setter_fn(instance, CleanType(typed));
+                return true;
+            };
+        }
 
         get_singleton().add_property_internal(T::get_class_static(), std::move(prop));
     }

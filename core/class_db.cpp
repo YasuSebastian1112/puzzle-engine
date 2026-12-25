@@ -194,6 +194,38 @@ std::vector<std::string> ClassDB::get_property_args(const Object* p_obj, const s
     return {};
 }
 
+Object* ClassDB::get_property_object(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const {
+    std::string current_class = p_class_name;
+
+    while (!current_class.empty()) {
+        auto it = classes.find(current_class);
+        if (it == classes.end()) break;
+
+        auto prop_it = it->second.properties.find(p_prop_name);
+        if (prop_it != it->second.properties.end() && prop_it->second.getter_object) {
+            return prop_it->second.getter_object(p_obj);
+        }
+        current_class = it->second.parent_class;
+    }
+    return nullptr;
+}
+
+bool ClassDB::set_property_object(Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name, Object* p_value) {
+    std::string current_class = p_class_name;
+
+    while (!current_class.empty()) {
+        auto it = classes.find(current_class);
+        if (it == classes.end()) break;
+
+        auto prop_it = it->second.properties.find(p_prop_name);
+        if (prop_it != it->second.properties.end() && prop_it->second.setter_object) {
+            return prop_it->second.setter_object(p_obj, p_value);
+        }
+        current_class = it->second.parent_class;
+    }
+    return false;
+}
+
 std::vector<std::pair<std::string, std::vector<std::string>>> ClassDB::get_property_list(const std::string& p_class_name) const {
     std::vector<std::pair<std::string, std::vector<std::string>>> result;
     std::string current_class = p_class_name;

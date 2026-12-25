@@ -20,9 +20,13 @@
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
+#include "classes/interface/resource_picker.h"
+#include "classes/resources/font_resource.h"
+#include "globals/input/input.h"
 #include "core/class_db.h"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 /*ciclo de vida*/
 
@@ -469,6 +473,44 @@ void EditorWorkspace::_process(float p_delta) {
 void EditorWorkspace::_draw(RenderingGeometry* p_geometry) {
     if (!p_geometry) return;
     p_geometry->draw_rect(get_global_rect(), EditorTheme::BG_DARKEST * get_global_modulate(), true);
+}
+
+bool EditorWorkspace::has_overlay() const {
+    return ResourcePicker::is_file_dragging();
+}
+
+void EditorWorkspace::_draw_overlay(RenderingGeometry* p_geometry) {
+    if (!p_geometry || !ResourcePicker::is_file_dragging()) return;
+
+    const String& dragged = ResourcePicker::get_dragged_file_path();
+    if (dragged.empty()) return;
+
+    String filename = std::filesystem::path(dragged).filename().generic_string();
+    Ref<FontResource> font = FontResource::get_default_font(12);
+    Vector2 txt_sz = font.is_valid() ? font->get_string_size(filename) : Vector2(80.0f, 14.0f);
+
+    Vector2 mouse_pos = Input::get_mouse_position();
+    float pad_x = 10.0f;
+    float pad_y = 5.0f;
+    Rect2 chip_rect(
+        std::floor(mouse_pos.x + 14.0f),
+        std::floor(mouse_pos.y + 14.0f),
+        std::floor(txt_sz.x + pad_x * 2.0f),
+        std::floor(txt_sz.y + pad_y * 2.0f)
+    );
+
+    Color mod = get_global_modulate();
+    p_geometry->draw_rect(chip_rect, Color(0.11f, 0.14f, 0.20f, 0.94f) * mod, true);
+    p_geometry->draw_rect(chip_rect, EditorTheme::ACCENT_LIGHT * mod, false, 1.0f);
+
+    if (font.is_valid()) {
+        font->draw_text(
+            p_geometry,
+            Vector2(std::floor(chip_rect.position.x + pad_x), std::floor(chip_rect.position.y + pad_y)),
+            filename,
+            EditorTheme::TEXT_MAIN * mod
+        );
+    }
 }
 
 /*registro de clase*/

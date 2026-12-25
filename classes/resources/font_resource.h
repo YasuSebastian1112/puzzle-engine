@@ -45,6 +45,7 @@ public:
 
     /*metricas y renderizado*/
     bool is_loaded() const { return (m_flags & FLAG_LOADED) != 0; }
+    bool is_from_memory() const { return (m_flags & FLAG_FROM_MEMORY) != 0; }
     uint32_t get_font_size() const { return m_font_size; }
     float get_line_height() const { return m_rendering_text.get_line_height(); }
     float get_ascender() const { return m_rendering_text.get_ascender(); }

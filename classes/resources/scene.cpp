@@ -127,9 +127,7 @@ bool Scene::_parse_node_header(const String& p_line, SceneNodeData& r_out) {
         if (i < len && body[i] == '"') {
             i++;
             while (i < len && body[i] != '"') {
-                if (body[i] == '\\' && i + 1 < len) {
-                    i++;
-                }
+                if (body[i] == '\\' && i + 1 < len) i++;
                 val.push_back(body[i]);
                 i++;
             }
@@ -153,6 +151,65 @@ bool Scene::_parse_node_header(const String& p_line, SceneNodeData& r_out) {
     return !r_out.type.empty();
 }
 
+bool Scene::_parse_sub_resource_header(const String& p_line, SceneSubResourceData& r_out) {
+    // Extrae atributos id y type de [sub_resource id=... type=...]
+    size_t inner_start = p_line.find(' ');
+    size_t inner_end = p_line.rfind(']');
+    if (inner_start == String::npos || inner_end == String::npos || inner_end <= inner_start) {
+        return false;
+    }
+
+    String body = p_line.substr(inner_start + 1, inner_end - inner_start - 1);
+    size_t i = 0;
+    const size_t len = body.size();
+
+    while (i < len) {
+        while (i < len && std::isspace(static_cast<unsigned char>(body[i]))) i++;
+        if (i >= len) break;
+
+        size_t eq = body.find('=', i);
+        if (eq == String::npos) break;
+
+        String key = trim_whitespace(body.substr(i, eq - i));
+        i = eq + 1;
+        while (i < len && std::isspace(static_cast<unsigned char>(body[i]))) i++;
+
+        String val;
+        if (i < len && body[i] == '"') {
+            i++;
+            while (i < len && body[i] != '"') {
+                if (body[i] == '\\' && i + 1 < len) i++;
+                val.push_back(body[i]);
+                i++;
+            }
+            if (i < len && body[i] == '"') i++;
+        } else {
+            while (i < len && !std::isspace(static_cast<unsigned char>(body[i]))) {
+                val.push_back(body[i]);
+                i++;
+            }
+        }
+
+        if (key == "id")        r_out.id = val;
+        else if (key == "type") r_out.type = val;
+    }
+
+    return !r_out.id.empty() && !r_out.type.empty();
+}
+
+bool Scene::_extract_sub_resource_id(const std::vector<String>& p_args, String& r_out_id) {
+    if (p_args.size() != 1) return false;
+    const String& tok = p_args[0];
+    constexpr const char* PREFIX = "SubResource(";
+    constexpr size_t PREFIX_LEN = 12;
+
+    if (tok.size() > PREFIX_LEN + 1 && tok.rfind(PREFIX, 0) == 0 && tok.back() == ')') {
+        r_out_id = tok.substr(PREFIX_LEN, tok.size() - PREFIX_LEN - 1);
+        return !r_out_id.empty();
+    }
+    return false;
+}
+
 /*empaquetado e instanciacion*/
 
 bool Scene::_should_skip_property(const std::string& p_prop_name) {
@@ -162,10 +219,110 @@ bool Scene::_should_skip_property(const std::string& p_prop_name) {
         || p_prop_name == "global_rotation";
 }
 
+String Scene::_pack_sub_resource(
+    const Object* p_res_obj,
+    std::unordered_map<std::string, Object*>& r_defaults,
+    std::unordered_map<const Object*, String>& r_packed_subresources
+) {
+    if (!p_res_obj) return "";
+
+    auto existing = r_packed_subresources.find(p_res_obj);
+    if (existing != r_packed_subresources.end()) {
+        return existing->second;
+    }
+
+    const auto& db = ClassDB::get_singleton();
+    std::string res_class = p_res_obj->get_class_name();
+
+    // Registra el id antes de empaquetar propiedades para evitar ciclos infinitos
+    String sub_id = "SubRes_" + std::to_string(sub_resources.size() + 1);
+    r_packed_subresources[p_res_obj] = sub_id;
+
+    Object* default_res = nullptr;
+    auto def_it = r_defaults.find(res_class);
+    if (def_it != r_defaults.end()) {
+        default_res = def_it->second;
+    } else {
+        default_res = db.instantiate(res_class);
+        r_defaults[res_class] = default_res;
+    }
+
+    SceneSubResourceData sub_data;
+    sub_data.id = sub_id;
+    sub_data.type = res_class;
+    _pack_object_properties(p_res_obj, res_class, default_res, sub_data.properties, r_defaults, r_packed_subresources);
+
+    sub_resources.push_back(std::move(sub_data));
+    return sub_id;
+}
+
+void Scene::_pack_object_properties(
+    const Object* p_obj,
+    const std::string& p_class_name,
+    Object* p_default_obj,
+    std::vector<ScenePropertyData>& r_out_props,
+    std::unordered_map<std::string, Object*>& r_defaults,
+    std::unordered_map<const Object*, String>& r_packed_subresources
+) {
+    const auto& db = ClassDB::get_singleton();
+    auto groups = db.get_property_info_list(p_class_name);
+
+    for (const auto& [_, props] : groups) {
+        for (const auto& prop : props) {
+            // Omite propiedades que no se persisten en disco o que se derivan del arbol
+            if (!has_usage(prop.usage, PropertyUsage::Storage)) continue;
+            if (_should_skip_property(prop.name)) continue;
+
+            // Manejo especial para propiedades de tipo Resource
+            if (prop.type == PropertyType::Resource) {
+                Object* res_obj = db.get_property_object(p_obj, p_class_name, prop.name);
+                if (res_obj) {
+                    // Ignora fuentes embebidas en memoria (default) o sin cargar para no guardar SubResources vacios
+                    if (const FontResource* fnt = Object::cast_to<FontResource>(res_obj)) {
+                        if (fnt->is_from_memory() || !fnt->is_loaded()) {
+                            continue;
+                        }
+                    }
+
+                    // Si el recurso vive solo en memoria (sin ruta en disco), se empaqueta como SubResource(id)
+                    const Resource* res = Object::cast_to<Resource>(res_obj);
+                    if (res && res->get_path().empty()) {
+                        String sub_id = _pack_sub_resource(res_obj, r_defaults, r_packed_subresources);
+                        if (!sub_id.empty()) {
+                            ScenePropertyData prop_data;
+                            prop_data.name = prop.name;
+                            prop_data.args = { "SubResource(" + sub_id + ")" };
+                            r_out_props.push_back(std::move(prop_data));
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            // Obtiene el valor serializado actual de la propiedad
+            std::vector<std::string> current_args = db.get_property_args(p_obj, p_class_name, prop.name);
+            if (current_args.empty()) continue;
+
+            // Serializacion delta: omite la propiedad si coincide con el valor por defecto de la clase
+            if (p_default_obj) {
+                std::vector<std::string> default_args = db.get_property_args(p_default_obj, p_class_name, prop.name);
+                if (current_args == default_args) continue;
+            }
+
+            // Registra la propiedad modificada en la lista de salida
+            ScenePropertyData prop_data;
+            prop_data.name = prop.name;
+            prop_data.args = std::move(current_args);
+            r_out_props.push_back(std::move(prop_data));
+        }
+    }
+}
+
 void Scene::_pack_recursive(
     const Node* p_node,
     int32_t p_parent_index,
-    std::unordered_map<std::string, Object*>& r_defaults
+    std::unordered_map<std::string, Object*>& r_defaults,
+    std::unordered_map<const Object*, String>& r_packed_subresources
 ) {
     if (!p_node) return;
 
@@ -187,33 +344,13 @@ void Scene::_pack_recursive(
     data.type = class_name;
     data.parent_index = p_parent_index;
 
-    // Serializa unicamente propiedades marcadas con PropertyUsage::Storage
-    auto groups = db.get_property_info_list(class_name);
-    for (const auto& [_, props] : groups) {
-        for (const auto& prop : props) {
-            if (!has_usage(prop.usage, PropertyUsage::Storage)) continue;
-            if (_should_skip_property(prop.name)) continue;
-
-            std::vector<std::string> current_args = db.get_property_args(p_node, class_name, prop.name);
-            if (current_args.empty()) continue;
-
-            if (default_obj) {
-                std::vector<std::string> default_args = db.get_property_args(default_obj, class_name, prop.name);
-                if (current_args == default_args) continue;
-            }
-
-            ScenePropertyData prop_data;
-            prop_data.name = prop.name;
-            prop_data.args = std::move(current_args);
-            data.properties.push_back(std::move(prop_data));
-        }
-    }
+    _pack_object_properties(p_node, class_name, default_obj, data.properties, r_defaults, r_packed_subresources);
 
     int32_t my_index = static_cast<int32_t>(nodes.size());
     nodes.push_back(std::move(data));
 
     for (size_t i = 0; i < p_node->get_child_count(); ++i) {
-        _pack_recursive(p_node->get_child(i), my_index, r_defaults);
+        _pack_recursive(p_node->get_child(i), my_index, r_defaults, r_packed_subresources);
     }
 }
 
@@ -221,8 +358,11 @@ bool Scene::pack(const Node* p_root) {
     if (!p_root) return false;
 
     nodes.clear();
+    sub_resources.clear();
+
     std::unordered_map<std::string, Object*> defaults;
-    _pack_recursive(p_root, -1, defaults);
+    std::unordered_map<const Object*, String> packed_subresources;
+    _pack_recursive(p_root, -1, defaults, packed_subresources);
 
     for (auto& [_, obj] : defaults) {
         delete obj;
@@ -234,9 +374,43 @@ bool Scene::pack(const Node* p_root) {
 Node* Scene::instantiate() const {
     if (nodes.empty()) return nullptr;
 
-    const auto& db = ClassDB::get_singleton();
-    std::vector<Node*> created(nodes.size(), nullptr);
+    auto& db = ClassDB::get_singleton();
 
+    // 1. Instancia todos los sub-recursos embebidos y los mantiene vivos con Ref<Resource>
+    std::unordered_map<String, Ref<Resource>> created_subresources;
+    for (const auto& sub : sub_resources) {
+        Object* raw_res = db.instantiate(sub.type);
+        if (!raw_res) continue;
+
+        Resource* res = Object::cast_to<Resource>(raw_res);
+        if (!res) {
+            delete raw_res;
+            continue;
+        }
+        created_subresources[sub.id] = Ref<Resource>(res);
+    }
+
+    // 2. Aplica propiedades a cada sub-recurso (incluyendo referencias anidadas SubResource)
+    for (const auto& sub : sub_resources) {
+        auto it = created_subresources.find(sub.id);
+        if (it == created_subresources.end() || !it->second.is_valid()) continue;
+
+        Resource* res = it->second.ptr();
+        for (const auto& prop : sub.properties) {
+            String ref_id;
+            if (_extract_sub_resource_id(prop.args, ref_id)) {
+                auto ref_it = created_subresources.find(ref_id);
+                if (ref_it != created_subresources.end() && ref_it->second.is_valid()) {
+                    db.set_property_object(res, sub.type, prop.name, ref_it->second.ptr());
+                }
+            } else {
+                db.set_property(res, sub.type, prop.name, prop.args);
+            }
+        }
+    }
+
+    // 3. Instancia nodos y asigna tanto propiedades escalares como sub-recursos vivos
+    std::vector<Node*> created(nodes.size(), nullptr);
     for (size_t i = 0; i < nodes.size(); ++i) {
         const SceneNodeData& data = nodes[i];
 
@@ -251,9 +425,16 @@ Node* Scene::instantiate() const {
 
         node->set_name(data.name);
 
-        // Aplica las propiedades antes de vincular el nodo a su padre
         for (const auto& prop : data.properties) {
-            node->set(prop.name, prop.args);
+            String ref_id;
+            if (_extract_sub_resource_id(prop.args, ref_id)) {
+                auto ref_it = created_subresources.find(ref_id);
+                if (ref_it != created_subresources.end() && ref_it->second.is_valid()) {
+                    db.set_property_object(node, data.type, prop.name, ref_it->second.ptr());
+                }
+            } else {
+                node->set(prop.name, prop.args);
+            }
         }
 
         if (data.parent_index >= 0 && static_cast<size_t>(data.parent_index) < i) {
@@ -275,6 +456,21 @@ String Scene::_serialize_to_string() const {
     std::ostringstream out;
     out << "[pzs_scene format=" << FORMAT_VERSION << "]\n";
 
+    // Escribe primero los sub-recursos inline para mantener referencias claras
+    for (const auto& sub : sub_resources) {
+        out << "\n[sub_resource id=" << _escape_token(sub.id)
+            << " type=" << _escape_token(sub.type) << "]\n";
+
+        for (const auto& prop : sub.properties) {
+            out << prop.name << " =";
+            for (const auto& arg : prop.args) {
+                out << ' ' << _escape_token(arg);
+            }
+            out << '\n';
+        }
+    }
+
+    // Escribe el arbol de nodos
     for (const auto& node : nodes) {
         out << "\n[node name=" << _escape_token(node.name)
             << " type=" << _escape_token(node.type);
@@ -298,12 +494,13 @@ String Scene::_serialize_to_string() const {
 
 bool Scene::_deserialize_from_string(const String& p_content) {
     nodes.clear();
+    sub_resources.clear();
     last_error.clear();
 
     std::istringstream in(p_content);
     String raw_line;
     bool header_found = false;
-    SceneNodeData* current_node = nullptr;
+    std::vector<ScenePropertyData>* current_props = nullptr;
 
     while (std::getline(in, raw_line)) {
         if (!raw_line.empty() && raw_line.back() == '\r') {
@@ -318,20 +515,32 @@ bool Scene::_deserialize_from_string(const String& p_content) {
             continue;
         }
 
+        if (line.rfind("[sub_resource", 0) == 0) {
+            SceneSubResourceData sub_data;
+            if (!_parse_sub_resource_header(line, sub_data)) {
+                last_error = "Cabecera de sub_resource invalida: " + line;
+                clear();
+                return false;
+            }
+            sub_resources.push_back(std::move(sub_data));
+            current_props = &sub_resources.back().properties;
+            continue;
+        }
+
         if (line.rfind("[node", 0) == 0) {
             SceneNodeData node_data;
             if (!_parse_node_header(line, node_data)) {
                 last_error = "Cabecera de nodo invalida: " + line;
-                nodes.clear();
+                clear();
                 return false;
             }
             nodes.push_back(std::move(node_data));
-            current_node = &nodes.back();
+            current_props = &nodes.back().properties;
             continue;
         }
 
         // Parsea lineas de propiedad con formato "clave = arg1 arg2 ..."
-        if (current_node) {
+        if (current_props) {
             size_t eq = line.find('=');
             if (eq == String::npos) continue;
 
@@ -342,13 +551,13 @@ bool Scene::_deserialize_from_string(const String& p_content) {
             ScenePropertyData prop;
             prop.name = std::move(prop_name);
             prop.args = _tokenize_args(prop_val);
-            current_node->properties.push_back(std::move(prop));
+            current_props->push_back(std::move(prop));
         }
     }
 
     if (!header_found) {
         last_error = "Archivo sin cabecera [pzs_scene] valida.";
-        nodes.clear();
+        clear();
         return false;
     }
 

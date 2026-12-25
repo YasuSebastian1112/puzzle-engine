@@ -218,6 +218,7 @@ void FileSystemDock::_rebuild_list() {
 
         Entry copy = entry;
         btn->set_on_pressed([this, copy]() {
+            if (drag_started_this_press) return;
             _on_entry_clicked(copy);
         });
 
@@ -269,20 +270,34 @@ void FileSystemDock::_update_file_drag() {
 
     // Detecta el inicio de pulsacion sobre un archivo visible para preparar drag & drop
     if (Input::is_mouse_button_just_pressed(MouseButton::Left) && list_scroll && list_scroll->get_global_rect().has_point(mouse_pos)) {
+        drag_started_this_press = false;
         for (const auto& row : visible_rows) {
             if (!row.is_dir && row.button && row.button->get_global_rect().has_point(mouse_pos)) {
                 tracking_drag = true;
                 pending_drag_path = row.res_path;
                 drag_start_pos = mouse_pos;
+                last_drag_mouse_pos = mouse_pos;
                 break;
             }
         }
+    }
+
+    // Cancelacion inmediata con Escape durante el arrastre
+    if (ResourcePicker::is_file_dragging() && Input::is_key_just_pressed(Key::Escape)) {
+        ResourcePicker::end_file_drag();
+        tracking_drag = false;
+        pending_drag_path.clear();
+        queue_redraw();
+        return;
     }
 
     if (tracking_drag) {
         if (Input::is_mouse_button_pressed(MouseButton::Left)) {
             if (!ResourcePicker::is_file_dragging() && (mouse_pos - drag_start_pos).length_squared() >= 25.0f) {
                 ResourcePicker::begin_file_drag(pending_drag_path);
+                drag_started_this_press = true;
+                last_drag_mouse_pos = mouse_pos;
+                queue_redraw();
             }
         } else {
             tracking_drag = false;
@@ -290,11 +305,22 @@ void FileSystemDock::_update_file_drag() {
         }
     }
 
-    // Finaliza el arrastre global un frame despues de soltar para que ResourcePicker procese el drop
-    if (ResourcePicker::is_file_dragging() &&
-        !Input::is_mouse_button_pressed(MouseButton::Left) &&
-        !Input::is_mouse_button_just_released(MouseButton::Left)) {
-        ResourcePicker::end_file_drag();
+    // Redibuja el overlay flotante solo cuando el cursor se mueve durante el arrastre
+    if (ResourcePicker::is_file_dragging()) {
+        if (mouse_pos != last_drag_mouse_pos) {
+            last_drag_mouse_pos = mouse_pos;
+            queue_redraw();
+        }
+
+        // Finaliza el arrastre global un frame despues de soltar para que ResourcePicker procese el drop
+        if (!Input::is_mouse_button_pressed(MouseButton::Left) &&
+            !Input::is_mouse_button_just_released(MouseButton::Left)) {
+            ResourcePicker::end_file_drag();
+            drag_started_this_press = false;
+            queue_redraw();
+        }
+    } else if (!Input::is_mouse_button_pressed(MouseButton::Left)) {
+        drag_started_this_press = false;
     }
 }
 

@@ -39,6 +39,9 @@ public:
     void set_on_property_changed(std::function<void(Node*, const String&)> p_cb) {
         on_property_changed_cb = std::move(p_cb);
     }
+    void set_on_load_resource_requested(std::function<void(Object*, const String&, const String&)> p_cb) {
+        on_load_resource_requested_cb = std::move(p_cb);
+    }
 
 private:
     /*nodos de interfaz*/
@@ -52,25 +55,30 @@ private:
     bool syncing_ui = false;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
 
-    // Claves de clases, grupos ("Clase::Grupo") y subgrupos colapsados
+    // Claves de grupos ("Clase::Grupo") y subgrupos colapsados
     std::unordered_set<String> collapsed_sections;
+    // Claves de propiedades de recurso cuyo sub-inspector esta desplegado
+    std::unordered_set<String> expanded_resources;
 
     std::function<void(Node*, const String&)> on_property_changed_cb;
+    std::function<void(Object*, const String&, const String&)> on_load_resource_requested_cb;
 
     /*metodos internos*/
     void _build_ui();
     void _rebuild_inspector();
     void _update_responsive_layout();
 
-    void _add_class_header(const String& p_class_name, float p_row_w);
-    void _add_group_header(const String& p_key, const String& p_label, float p_row_w, bool p_is_subgroup);
-    void _add_property_row(const PropertyInfo& p_prop, float p_row_w, float p_indent);
-    Interface* _create_editor_widget(const PropertyInfo& p_prop, float p_editor_w);
+    void _build_object_sections(Object* p_obj, VBoxContainer* p_target_vbox, float p_row_w, const String& p_key_prefix, const String& p_query);
+    void _add_class_header(VBoxContainer* p_target_vbox, const String& p_class_name, float p_row_w);
+    void _add_group_header(VBoxContainer* p_target_vbox, const String& p_key, const String& p_label, float p_row_w, bool p_is_subgroup);
+    void _add_property_row(Object* p_obj, const PropertyInfo& p_prop, VBoxContainer* p_target_vbox, float p_row_w, float p_indent, const String& p_key_prefix);
+    void _add_resource_sub_inspector(Object* p_res_obj, VBoxContainer* p_target_vbox, float p_row_w, const String& p_key_prefix);
+    Interface* _create_editor_widget(Object* p_obj, const PropertyInfo& p_prop, float p_editor_w, const String& p_key_prefix);
 
-    void _apply_property(const String& p_prop_name, const std::vector<String>& p_args);
+    void _open_resource_file_dialog(Object* p_obj, const String& p_prop_name, const String& p_base_type);
+    void _apply_property(Object* p_obj, const String& p_prop_name, const std::vector<String>& p_args);
 
     static String _prettify_name(const String& p_snake);
     static double _parse_double(const std::vector<String>& p_args, size_t p_idx, double p_default = 0.0);
-    static void _style_class_button(Button* p_btn);
     static void _style_group_button(Button* p_btn, bool p_is_subgroup);
 };

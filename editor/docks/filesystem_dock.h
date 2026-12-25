@@ -82,7 +82,9 @@ private:
     // Estado de arrastre de archivos hacia ResourcePicker
     String pending_drag_path;
     Vector2 drag_start_pos = Vector2::ZERO;
+    Vector2 last_drag_mouse_pos = Vector2::ZERO;
     bool tracking_drag = false;
+    bool drag_started_this_press = false;
 
     std::function<void(const String&)> on_file_selected_cb;
     std::function<void(const String&)> on_file_activated_cb;
