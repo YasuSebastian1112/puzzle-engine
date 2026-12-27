@@ -41,14 +41,14 @@ void RenderingGlobal::poll_events() {
 void RenderingGlobal::shutdown() {
     m_running = false;
 
-    // Solicita el cierre de todas las ventanas activas antes de liberar recursos compartidos
+    // solicita el cierre de todas las ventanas activas antes de liberar recursos compartidos
     for (auto& win : windows) {
         if (win) {
             win->close();
         }
     }
 
-    // Libera la cache de fuentes mientras el contexto OpenGL sigue vigente
+    // libera la cache de fuentes mientras el contexto opengl sigue vigente
     FontResource::clear_cache();
     windows.clear();
 }
@@ -75,7 +75,7 @@ std::shared_ptr<Window> RenderingGlobal::create_window(
 void RenderingGlobal::register_window(const std::shared_ptr<Window>& p_window) {
     if (!p_window) return;
 
-    // Registra la ventana en el bucle multi-ventana evitando duplicados
+    // registra la ventana en el bucle multi-ventana evitando duplicados
     if (std::find(windows.begin(), windows.end(), p_window) == windows.end()) {
         windows.push_back(p_window);
     }
@@ -107,7 +107,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
     if (windows.empty()) return;
 
 #if defined(_WIN32)
-    // Eleva la resolucion del temporizador del sistema para estabilizar el frame pacing
+    // eleva la resolucion del temporizador del sistema para estabilizar el frame pacing
     OSWindows::initialize_system_timer();
     uint32_t startup_warmup_frames = 0;
 #endif
@@ -115,14 +115,14 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
     Time::init();
     m_running = true;
 
-    // Buffer reutilizable para iterar ventanas sin realocar memoria en cada frame
+    // buffer reutilizable para iterar ventanas sin realocar memoria en cada frame
     std::vector<std::shared_ptr<Window>> active_windows;
 
     while (m_running && !windows.empty()) {
-        // Prepara el estado de entrada antes de recibir los nuevos eventos del SO
+        // prepara el estado de entrada antes de recibir los nuevos eventos del sistema operativo
         Input::update();
 
-        // Verifica si todas las ventanas activas usan modo de bajo consumo y estan en reposo
+        // verifica si todas las ventanas activas usan modo de bajo consumo y estan en reposo
         bool all_low_processor = true;
         bool any_needs_work    = Interface::has_redraw_pending();
         double min_idle_sleep  = 0.5;
@@ -139,20 +139,20 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
             min_idle_sleep = std::min(min_idle_sleep, win->get_idle_sleep_seconds());
         }
 
-        // Duerme el hilo hasta que llegue un evento o expire el tiempo de reposo
+        // duerme el hilo hasta que llegue un evento o expire el tiempo de reposo
         if (all_low_processor && !any_needs_work && windows[0]) {
             windows[0]->wait_events_timeout(min_idle_sleep);
         } else {
             poll_events();
         }
 
-        // Consume la bandera global de UI una sola vez por ciclo y la transfiere a la ventana primaria
+        // consume la bandera global de ui una sola vez por ciclo y la transfiere a la ventana primaria
         bool ui_requested_redraw = Interface::consume_redraw_pending();
         if (ui_requested_redraw && !windows.empty() && windows[0]) {
             windows[0]->request_redraw();
         }
 
-        // Si todas las ventanas siguen en reposo tras el timeout, omite el frame y vuelve a dormir
+        // si todas las ventanas siguen en reposo tras el timeout, omite el frame y vuelve a dormir
         if (all_low_processor) {
             bool woke_with_work = ui_requested_redraw;
             for (const auto& win : windows) {
@@ -170,7 +170,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
         Time::update();
         double delta = Time::get_process_delta();
 
-        // Evalua la politica de cierre antes de purgar ventanas cerradas
+        // evalua la politica de cierre antes de purgar ventanas cerradas
         if (p_close_policy == ClosePolicy::WhenPrimaryClosed) {
             if (!windows[0] || windows[0]->should_close()) {
                 break;
@@ -183,7 +183,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
             }
         }
 
-        // Remueve ventanas secundarias que hayan sido cerradas durante el frame
+        // remueve ventanas secundarias que hayan sido cerradas durante el frame
         windows.erase(
             std::remove_if(windows.begin(), windows.end(),
                 [](const std::shared_ptr<Window>& w) { return !w || w->should_close(); }),
@@ -204,7 +204,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
         }
 
 #if defined(_WIN32)
-        // Purga el working set tras los primeros frames de inicializacion del driver grafico
+        // purga el working set tras los primeros frames de inicializacion del driver grafico
         if (startup_warmup_frames < 3) {
             startup_warmup_frames++;
             if (startup_warmup_frames == 3) {
@@ -213,7 +213,7 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
         }
 #endif
 
-        // Limita siempre a los FPS objetivo tras procesar un frame (evita 500+ FPS al mover el mouse)
+        // limita siempre a los fps objetivo tras procesar un frame (evita picos al mover el mouse)
         Time::delay_to_target_fps();
     }
 

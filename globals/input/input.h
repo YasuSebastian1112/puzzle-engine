@@ -1,15 +1,14 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #pragma once
 
 #include "key_codes.h"
 #include "input_map.h"
-#include "globals/rendering_global/window.h"
 #include "core/mathematics/math_2d.h"
 #include <array>
 #include <cstdint>
@@ -22,7 +21,7 @@ public:
     static constexpr size_t KEY_COUNT = 512;
     static constexpr size_t MOUSE_BUTTON_COUNT = 8;
 
-    // Tipos de evento encolados para despacho hacia SceneTree::_input()
+    // tipos de evento encolados para despacho hacia scenetree::_input()
     enum class EventType : uint8_t {
         None = 0,
         Key,
@@ -32,7 +31,7 @@ public:
         Char
     };
 
-    // Paquete ligero de evento sin asignaciones dinamicas en heap
+    // paquete ligero de evento sin asignaciones dinamicas en heap
     struct Event {
         EventType type = EventType::None;
         Key key = Key::Unknown;

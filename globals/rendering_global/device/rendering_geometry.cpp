@@ -14,17 +14,17 @@
 
 RenderingGeometry::RenderingGeometry(RenderingDevice* p_device)
     : rendering_device(p_device) {
-    // Reserva memoria contigua inicial para evitar reasignaciones durante el renderizado
+    // reserva memoria contigua inicial para evitar reasignaciones durante el renderizado
     batched_vertices.reserve(MAX_BATCH_VERTICES);
     batched_indices.reserve(MAX_BATCH_INDICES);
     clip_stack.reserve(16);
     transform_stack.reserve(16);
 }
 
-/*pila de transformacion 2D*/
+/*pila de transformacion 2d*/
 
 void RenderingGeometry::push_transform(const Transform2DMatrix& p_matrix) {
-    // Compone sobre la matriz activa para soportar rotaciones anidadas de padre -> hijo
+    // compone sobre la matriz activa para soportar rotaciones anidadas de padre a hijo
     Transform2DMatrix composed = has_active_transform ? current_transform.multiply(p_matrix) : p_matrix;
     transform_stack.push_back(composed);
     current_transform = composed;
@@ -35,7 +35,7 @@ void RenderingGeometry::push_rotation_around(const Vector2& p_pivot, float p_rad
     float c = std::cos(p_radians);
     float s = std::sin(p_radians);
 
-    // Matriz T(pivot) * R(radians) * T(-pivot)
+    // matriz afin t(pivot) * r(radians) * t(-pivot)
     Transform2DMatrix rot_mat;
     rot_mat.m00 =  c;
     rot_mat.m01 = -s;
@@ -82,6 +82,7 @@ void RenderingGeometry::_apply_scissor() {
         return;
     }
 
+    // usa el viewport cacheado en cpu si existe dispositivo para evitar glgetintegerv
     GLint vp_x = 0, vp_y = 0, vp_w = 0, vp_h = 0;
     if (rendering_device) {
         Point2i pos = rendering_device->get_viewport_position();
@@ -96,7 +97,7 @@ void RenderingGeometry::_apply_scissor() {
         vp_x = vp[0]; vp_y = vp[1]; vp_w = vp[2]; vp_h = vp[3];
     }
 
-    // Convierte coordenadas logicas (origen arriba-izquierda) a pixeles OpenGL (abajo-izquierda)
+    // convierte coordenadas logicas (origen arriba-izquierda) a pixeles opengl (abajo-izquierda)
     float scale_x = (logical_viewport_size.x > 0.0f) ? (static_cast<float>(vp_w) / logical_viewport_size.x) : 1.0f;
     float scale_y = (logical_viewport_size.y > 0.0f) ? (static_cast<float>(vp_h) / logical_viewport_size.y) : 1.0f;
 
@@ -111,12 +112,12 @@ void RenderingGeometry::_apply_scissor() {
 }
 
 void RenderingGeometry::push_clip_rect(const Rect2& p_rect) {
-    // Envia la geometria acumulada antes de cambiar la region de recorte activa
+    // envia la geometria acumulada antes de cambiar la region de recorte activa
     flush();
 
     Rect2 next = p_rect.abs();
     if (!clip_stack.empty()) {
-        // Intersecta con el recorte padre para soportar contenedores anidados
+        // intersecta con el recorte padre para soportar contenedores anidados
         const Rect2& prev = clip_stack.back();
         float x1 = std::max(prev.position.x, next.position.x);
         float y1 = std::max(prev.position.y, next.position.y);
@@ -160,7 +161,7 @@ void RenderingGeometry::flush() {
         return;
     }
 
-    // Mantiene el slot 0 apuntando a la textura blanca base y enlaza las texturas activas del lote
+    // mantiene el slot 0 apuntando a la textura blanca base y enlaza las texturas activas del lote
     texture_slots[0] = rendering_device->get_default_white_texture();
     for (uint32_t i = 0; i < texture_slot_index; ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
@@ -185,19 +186,19 @@ void RenderingGeometry::clear() {
 }
 
 float RenderingGeometry::get_or_add_texture_slot(uint32_t p_texture_id) {
-    // Usa el slot 0 para geometria sin textura o con la textura blanca por defecto
+    // usa el slot 0 para geometria sin textura o con la textura blanca por defecto
     if (p_texture_id == 0 || (rendering_device && p_texture_id == rendering_device->get_default_white_texture())) {
         return 0.0f;
     }
 
-    // Reutiliza el indice si la textura ya fue registrada en el lote actual
+    // reutiliza el indice si la textura ya fue registrada en el lote actual
     for (uint32_t i = 1; i < texture_slot_index; ++i) {
         if (texture_slots[i] == p_texture_id) {
             return static_cast<float>(i);
         }
     }
 
-    // Envia el lote actual a GPU si se alcanzo el limite de unidades de textura
+    // envia el lote actual a gpu si se alcanzo el limite de unidades de textura
     if (texture_slot_index >= MAX_TEXTURE_SLOTS) {
         flush();
     }
@@ -220,7 +221,7 @@ void RenderingGeometry::push_quad(
 
     uint32_t base_index = static_cast<uint32_t>(batched_vertices.size());
 
-    // Transforma los 4 vertices en lote si hay una rotacion o traslacion activa en la pila
+    // transforma los 4 vertices en lote si hay una rotacion o traslacion activa en la pila
     batched_vertices.emplace_back(Vertex2D{ _xform(v0), p_color, uv0, tex_idx });
     batched_vertices.emplace_back(Vertex2D{ _xform(v1), p_color, uv1, tex_idx });
     batched_vertices.emplace_back(Vertex2D{ _xform(v2), p_color, uv2, tex_idx });
@@ -239,7 +240,7 @@ void RenderingGeometry::draw_line(const Vector2& p_from, const Vector2& p_to, co
     float len_sq = delta.length_squared();
     if (len_sq <= 0.00000001f) return;
 
-    // Extrusion perpendicular al vector director para generar el grosor de la linea como quad
+    // extrusion perpendicular al vector director para generar el grosor de la linea como quad
     float inv_len = 1.0f / std::sqrt(len_sq);
     Vector2 normal(-delta.y * inv_len * (p_width * 0.5f), delta.x * inv_len * (p_width * 0.5f));
 
@@ -262,7 +263,7 @@ void RenderingGeometry::draw_rect(const Rect2& p_rect, const Color& p_color, boo
     Rect2 r = p_rect.abs();
     if (r.size.x <= 0.0f || r.size.y <= 0.0f) return;
 
-    // Emite un quad solido o cuatro tiras interiores para evitar cortes subpixel en bordes de 1px
+    // emite un quad solido o cuatro tiras interiores para evitar cortes subpixel en bordes de 1px
     if (p_filled) {
         Vector2 top_left     = r.position;
         Vector2 top_right    = r.position + Vector2(r.size.x, 0.0f);
@@ -279,11 +280,11 @@ void RenderingGeometry::draw_rect(const Rect2& p_rect, const Color& p_color, boo
         float h_edge = std::min(w, r.size.y * 0.5f);
         float v_edge = std::min(w, r.size.x * 0.5f);
 
-        // Borde superior e inferior (ancho completo)
+        // borde superior e inferior de ancho completo
         draw_rect(Rect2(r.position.x, r.position.y, r.size.x, h_edge), p_color, true);
         draw_rect(Rect2(r.position.x, r.position.y + r.size.y - h_edge, r.size.x, h_edge), p_color, true);
 
-        // Borde izquierdo y derecho (entre superior e inferior para no duplicar esquinas con alpha)
+        // borde izquierdo y derecho entre superior e inferior para no duplicar esquinas con alpha
         float mid_h = r.size.y - (h_edge * 2.0f);
         if (mid_h > 0.0f) {
             draw_rect(Rect2(r.position.x, r.position.y + h_edge, v_edge, mid_h), p_color, true);
@@ -293,10 +294,10 @@ void RenderingGeometry::draw_rect(const Rect2& p_rect, const Color& p_color, boo
 }
 
 void RenderingGeometry::draw_circle(const Vector2& p_center, float p_radius, const Color& p_color, bool p_filled, int p_segments) {
-    // Garantiza al menos tres lados para formar una figura cerrada valida
+    // garantiza al menos tres lados para formar una figura cerrada valida
     if (p_segments < 3) p_segments = 3;
 
-    // Precalcula cos/sin del paso angular para rotar el vector incrementalmente sin trigonometria en el bucle
+    // precalcula cos/sin del paso angular para rotar el vector incrementalmente sin trigonometria en el bucle
     float step = MathDefs::TAU / static_cast<float>(p_segments);
     float c = std::cos(step);
     float s = std::sin(step);
@@ -319,7 +320,7 @@ void RenderingGeometry::draw_circle(const Vector2& p_center, float p_radius, con
             ry = next_ry;
         }
 
-        // Conecta cada par consecutivo del perimetro cerrando el ultimo triangulo con el primer vertice
+        // conecta cada par consecutivo del perimetro cerrando el ultimo triangulo con el primer vertice
         for (int i = 0; i < p_segments; ++i) {
             uint32_t curr = center_idx + 1 + static_cast<uint32_t>(i);
             uint32_t next = center_idx + 1 + static_cast<uint32_t>((i + 1) % p_segments);
@@ -354,7 +355,7 @@ void RenderingGeometry::draw_polygon(const std::vector<Vector2>& p_points, const
         batched_vertices.emplace_back(Vertex2D{ _xform(pt), p_color, Vector2(0.0f, 0.0f), 0.0f });
     }
 
-    // Triangulacion en abanico tomando el primer vertice como pivote
+    // triangulacion en abanico tomando el primer vertice como pivote
     for (size_t i = 1; i < vert_count - 1; ++i) {
         batched_indices.emplace_back(base_index);
         batched_indices.emplace_back(base_index + static_cast<uint32_t>(i));
@@ -384,6 +385,7 @@ void RenderingGeometry::draw_text(const Vector2& p_pos, const String& p_text, co
         int glyph_idx = c - DefaultFont::FIRST_CHAR;
         const uint8_t* glyph = DefaultFont::FONT_8X8[glyph_idx];
 
+        // agrupa pixeles horizontales contiguos en un solo rectangulo para reducir quads
         for (int row = 0; row < DefaultFont::GLYPH_HEIGHT; ++row) {
             uint8_t row_bits = glyph[row];
             if (!row_bits) continue;

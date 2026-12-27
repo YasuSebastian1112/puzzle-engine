@@ -1,9 +1,9 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #include "rendering_texture.h"
 #include "rendering_geometry.h"
@@ -13,9 +13,6 @@
 #include <stb_image.h>
 
 /*ciclo de vida*/
-
-RenderingTexture::RenderingTexture() {
-}
 
 RenderingTexture::~RenderingTexture() {
     release();
@@ -29,7 +26,7 @@ RenderingTexture::RenderingTexture(RenderingTexture&& p_other) noexcept
 }
 
 RenderingTexture& RenderingTexture::operator=(RenderingTexture&& p_other) noexcept {
-    // Evita autoasignacion antes de transferir la propiedad del handle de OpenGL
+    // evita autoasignacion antes de transferir la propiedad del handle de opengl
     if (this != &p_other) {
         release();
         m_texture_id = p_other.m_texture_id;
@@ -55,7 +52,7 @@ void RenderingTexture::release() {
 /*carga y creacion*/
 
 bool RenderingTexture::load_from_file(const std::string& p_filepath, bool p_filter_linear) {
-    // Desactiva inversion vertical para coincidir con la proyeccion ortografica superior izquierda
+    // desactiva inversion vertical para coincidir con la proyeccion ortografica superior izquierda
     stbi_set_flip_vertically_on_load(false);
 
     int width = 0, height = 0, channels = 0;
@@ -72,7 +69,7 @@ bool RenderingTexture::load_from_file(const std::string& p_filepath, bool p_filt
 }
 
 bool RenderingTexture::load_from_memory(const uint8_t* p_buffer, size_t p_size, bool p_filter_linear) {
-    // Descarta buffers vacios o punteros nulos antes de invocar al decodificador
+    // descarta buffers vacios o punteros nulos antes de invocar al decodificador
     if (!p_buffer || p_size == 0) {
         return false;
     }
@@ -89,7 +86,7 @@ bool RenderingTexture::load_from_memory(const uint8_t* p_buffer, size_t p_size, 
         4
     );
 
-    // Aborta si el stream en memoria no corresponde a un formato de imagen soportado
+    // aborta si el stream en memoria no corresponde a un formato de imagen soportado
     if (!data) {
         return false;
     }
@@ -105,21 +102,21 @@ bool RenderingTexture::create_from_memory(uint32_t p_width, uint32_t p_height, c
 }
 
 bool RenderingTexture::create_from_rgba8(int p_width, int p_height, const uint8_t* p_pixels, bool p_filter_linear, bool p_generate_mipmaps) {
-    // Valida dimensiones y puntero de pixeles antes de operar sobre el contexto grafico
+    // valida dimensiones y puntero de pixeles antes de operar sobre el contexto grafico
     if (p_width <= 0 || p_height <= 0 || !p_pixels) return false;
 
-    // Genera un nuevo identificador solo si la textura no estaba creada previamente
+    // genera un nuevo identificador solo si la textura no estaba creada previamente
     if (m_texture_id == 0) {
         glGenTextures(1, &m_texture_id);
     }
 
     glBindTexture(GL_TEXTURE_2D, m_texture_id);
 
-    // Alinea desempaquetado a 1 byte y transfiere el buffer RGBA8 a memoria de video
+    // alinea desempaquetado a 1 byte y transfiere el buffer rgba8 a memoria de video
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, p_width, p_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, p_pixels);
 
-    // Usa mipmaps solo en imagenes/iconos para no difuminar atlas de fuentes
+    // usa mipmaps solo en imagenes e iconos para no difuminar atlas de fuentes
     if (p_filter_linear && p_generate_mipmaps) {
         glGenerateMipmap(GL_TEXTURE_2D);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -130,7 +127,7 @@ bool RenderingTexture::create_from_rgba8(int p_width, int p_height, const uint8_
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     }
 
-    // Configura envoltura CLAMP_TO_EDGE para evitar sangrado en bordes transparentes
+    // configura envoltura clamp_to_edge para evitar sangrado en bordes transparentes
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
@@ -140,6 +137,7 @@ bool RenderingTexture::create_from_rgba8(int p_width, int p_height, const uint8_
     m_height = static_cast<uint32_t>(p_height);
     return true;
 }
+
 /*acceso y modificacion*/
 
 void RenderingTexture::set_id(uint32_t p_id) {
@@ -155,8 +153,10 @@ void RenderingTexture::set_size(const Size2i& p_size) {
 }
 
 void RenderingTexture::set_native_handle(uint32_t p_texture_id, uint32_t p_width, uint32_t p_height) {
-    release();
-    m_texture_id = p_texture_id;
+    if (m_texture_id != p_texture_id) {
+        release();
+        m_texture_id = p_texture_id;
+    }
     m_width = p_width;
     m_height = p_height;
 }

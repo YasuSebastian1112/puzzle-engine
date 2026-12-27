@@ -19,7 +19,7 @@ public:
     /*tipos y enums*/
     using FrameRenderCallback = std::function<void()>;
 
-    // Modos de visualizacion soportados por la ventana nativa
+    // modos de visualizacion soportados por la ventana nativa
     enum class WindowMode {
         Windowed,
         Maximized,
@@ -31,34 +31,43 @@ private:
     WindowHandle native_window = nullptr;
     GLuint m_default_white_texture = 0;
 
+    // identificadores de objetos opengl para el pipeline geometrico 2d
     uint32_t geom_vao = 0;
     uint32_t geom_vbo = 0;
     uint32_t geom_ebo = 0;
     uint32_t geom_shader = 0;
     int32_t geom_proj_loc = -1;
 
+    // capacidad actual en bytes de los buffers dinamicos en gpu
     size_t current_max_vertex_bytes = 1024 * 256;
     size_t current_max_index_bytes  = 1024 * 128;
 
+    // metricas de ventana y respaldo de geometria para restaurar desde pantalla completa
     Size2i current_screen_size = Size2i(1280, 720);
     Size2i windowed_size = Size2i(1280, 720);
     Point2i windowed_pos = Point2i(100, 100);
 
-    // Cache del viewport fisico activo para evitar glGetIntegerv en cada cambio de scissor
+    // cache del viewport fisico activo para evitar llamadas a glgetintegerv en cada scissor
     Point2i m_viewport_pos = Point2i(0, 0);
     Size2i m_viewport_size = Size2i(1280, 720);
 
+    // matriz de proyeccion ortografica en orden column-major y bandera de recalculo
     float m_cached_ortho_mat[16] = {0};
     bool m_proj_dirty = true;
 
-    std::function<void()> render_callback = nullptr;
+    FrameRenderCallback render_callback = nullptr;
 
     void update_orthographic_projection();
+    static GLuint compile_shader(GLenum p_type, const char* p_source);
 
 public:
     /*ciclo de vida*/
     RenderingDevice() = default;
     ~RenderingDevice();
+
+    // prohibe copias para evitar doble liberacion de contextos y recursos de gpu
+    RenderingDevice(const RenderingDevice&) = delete;
+    RenderingDevice& operator=(const RenderingDevice&) = delete;
 
     /*proyeccion*/
     void set_orthographic_projection(float left, float right, float bottom, float top);
@@ -85,7 +94,7 @@ public:
     void set_window_mode(WindowMode p_mode);
     bool is_window_maximized() const;
 
-    // Actualiza las dimensiones de pantalla y marca la matriz de proyeccion para recalculo
+    // actualiza las dimensiones de pantalla y marca la matriz de proyeccion para recalculo
     void set_screen_size(const Size2i& p_size) {
         if (current_screen_size.width != p_size.width || current_screen_size.height != p_size.height) {
             current_screen_size = p_size;
@@ -93,7 +102,7 @@ public:
         }
     }
 
-    void set_render_callback(const std::function<void()>& p_callback) { render_callback = p_callback; }
+    void set_render_callback(const FrameRenderCallback& p_callback) { render_callback = p_callback; }
     void trigger_frame_update();
     void make_current();
     WindowHandle get_native_handle() const { return native_window; }

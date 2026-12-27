@@ -1,16 +1,17 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #pragma once
+
 #include <cstdint>
 
 /*teclado*/
 
-// Codigos de tecla alineados con el mapeo estandar de GLFW
+// codigos de tecla alineados con el mapeo estandar de glfw
 enum class Key : uint16_t {
     Unknown = 0,
 
@@ -56,7 +57,7 @@ enum class Key : uint16_t {
 
 /*mouse*/
 
-// Botones fisicos soportados para dispositivos apuntadores
+// botones fisicos soportados para dispositivos apuntadores
 enum class MouseButton : uint8_t {
     Left = 0,
     Right = 1,

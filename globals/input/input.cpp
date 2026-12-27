@@ -1,9 +1,9 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #include "input.h"
 #include "core/scene_tree.h"
@@ -37,7 +37,7 @@ std::string Input::empty_text_buffer;
 /*ciclo de actualizacion y despacho*/
 
 void Input::update() {
-    // Copia el estado actual al frame previo y limpia acumuladores por frame
+    // copia el estado actual al frame previo y limpia acumuladores por frame
     previous_keys = current_keys;
     echo_keys.fill(false);
     previous_mouse_buttons = current_mouse_buttons;
@@ -50,7 +50,7 @@ void Input::update() {
 void Input::dispatch_pending_events() {
     if (pending_events.empty()) return;
 
-    // Buffer reutilizable para evitar asignaciones en heap en cada frame con input
+    // buffer reutilizable para evitar asignaciones en heap en cada frame con input
     static std::vector<Event> batch;
     batch.clear();
     batch.swap(pending_events);
@@ -69,7 +69,7 @@ void Input::dispatch_pending_events() {
 /*teclado*/
 
 bool Input::is_key_pressed(Key p_key) {
-    // Descarta lecturas de teclado si la ventana en proceso no posee el foco activo
+    // descarta lecturas de teclado si la ventana en proceso no posee el foco activo
     if (processing_window && focused_window && processing_window != focused_window) return false;
 
     uint16_t idx = static_cast<uint16_t>(p_key);
@@ -122,10 +122,10 @@ bool Input::_check_action(const std::string& p_action, bool (*p_key_fn)(Key), bo
     if (!bindings) return false;
 
     for (const auto& b : *bindings) {
-        // Descarta el enlace si los modificadores activos no coinciden
+        // descarta el enlace si los modificadores activos no coinciden
         if (!_modifiers_match(b)) continue;
 
-        // Evalua el estado mediante el predicado correspondiente al dispositivo
+        // evalua el estado mediante el predicado correspondiente al dispositivo
         if (b.type == ActionBinding::Type::Key && p_key_fn(b.key)) return true;
         if (b.type == ActionBinding::Type::MouseButton && p_mouse_fn(b.mouse_button)) return true;
     }
@@ -166,7 +166,7 @@ Vector2 Input::get_vector(
 /*mouse*/
 
 bool Input::is_mouse_button_pressed(MouseButton p_button) {
-    // Bloquea lecturas de mouse cuando el puntero pertenece a otra ventana
+    // bloquea lecturas de mouse cuando el puntero pertenece a otra ventana
     if (processing_window && processing_window != hovered_window) return false;
 
     uint8_t idx = static_cast<uint8_t>(p_button);
@@ -188,7 +188,7 @@ bool Input::is_mouse_button_just_released(MouseButton p_button) {
 }
 
 Vector2 Input::get_mouse_position() {
-    // Devuelve una coordenada fuera del viewport si la ventana no contiene el cursor
+    // devuelve una coordenada fuera del viewport si la ventana no contiene el cursor
     if (processing_window && processing_window != hovered_window) {
         return Vector2(-100000.0f, -100000.0f);
     }
@@ -221,7 +221,7 @@ bool Input::is_mouse_dragging(MouseButton p_button) {
     if (processing_window && processing_window != hovered_window) return false;
 
     uint8_t idx = static_cast<uint8_t>(p_button);
-    // Verifica rango valido y que el boton siga presionado antes de medir distancia
+    // verifica rango valido y que el boton siga presionado antes de medir distancia
     if (idx >= MOUSE_BUTTON_COUNT || !current_mouse_buttons[idx]) return false;
 
     float dist_sq = (mouse_position - mouse_press_positions[idx]).length_squared();
@@ -242,7 +242,7 @@ Vector2 Input::get_mouse_drag_delta(MouseButton p_button) {
 /*texto*/
 
 const std::string& Input::get_text_input() {
-    // Evita entregar caracteres tecleados a ventanas que no tienen el foco activo
+    // evita entregar caracteres tecleados a ventanas que no tienen el foco activo
     if (processing_window && focused_window && processing_window != focused_window) {
         return empty_text_buffer;
     }
@@ -272,7 +272,7 @@ std::string Input::get_clipboard_text() {
 void Input::on_key_event(int p_key, int p_action) {
     if (p_key < 0 || static_cast<size_t>(p_key) >= KEY_COUNT) return;
 
-    // 1 = GLFW_PRESS, 0 = GLFW_RELEASE, 2 = GLFW_REPEAT
+    // 1 = glfw_press, 0 = glfw_release, 2 = glfw_repeat
     if (p_action == GLFW_PRESS) {
         current_keys[p_key] = true;
     } else if (p_action == GLFW_RELEASE) {
@@ -298,7 +298,7 @@ void Input::on_key_event(int p_key, int p_action) {
 void Input::on_mouse_button_event(int p_button, int p_action) {
     if (p_button < 0 || static_cast<size_t>(p_button) >= MOUSE_BUTTON_COUNT) return;
 
-    // Registra origen del clic al presionar y limpia estado al liberar
+    // registra origen del clic al presionar y limpia estado al liberar
     if (p_action == GLFW_PRESS) {
         current_mouse_buttons[p_button] = true;
         mouse_press_positions[p_button] = mouse_position;
@@ -324,7 +324,7 @@ void Input::on_mouse_moved_event(double p_xpos, double p_ypos) {
     Vector2 delta = next_pos - mouse_position;
     mouse_position = next_pos;
 
-    // Fusiona eventos consecutivos de movimiento en el mismo frame para no saturar _input()
+    // fusiona eventos consecutivos de movimiento en el mismo frame para no saturar _input()
     if (!pending_events.empty() && pending_events.back().type == EventType::MouseMotion) {
         pending_events.back().position = next_pos;
         pending_events.back().delta += delta;
@@ -341,7 +341,7 @@ void Input::on_mouse_moved_event(double p_xpos, double p_ypos) {
 void Input::on_mouse_scrolled_event(double p_xoffset, double p_yoffset) {
     Vector2 offset(static_cast<float>(p_xoffset), static_cast<float>(p_yoffset));
 
-    // Acumula multiples eventos de rueda recibidos dentro del mismo frame
+    // acumula multiples eventos de rueda recibidos dentro del mismo frame
     mouse_scroll_offset += offset;
 
     Event ev;
@@ -352,10 +352,10 @@ void Input::on_mouse_scrolled_event(double p_xoffset, double p_yoffset) {
 }
 
 void Input::on_char_event(uint32_t p_codepoint) {
-    // Descarta caracteres de control no imprimibles
+    // descarta caracteres de control no imprimibles
     if (p_codepoint < 32 || p_codepoint == 127) return;
 
-    // Codifica el codepoint Unicode a secuencia UTF-8 de 1 a 4 bytes
+    // codifica el codepoint unicode a secuencia utf-8 de 1 a 4 bytes
     if (p_codepoint < 0x80) {
         text_input_buffer += static_cast<char>(p_codepoint);
     } else if (p_codepoint < 0x800) {
@@ -383,7 +383,7 @@ void Input::set_processing_window(void* p_window) {
 }
 
 void Input::on_window_hovered(void* p_window, bool p_entered) {
-    // Registra la ventana bajo el puntero o limpia el estado al abandonarla
+    // registra la ventana bajo el puntero o limpia el estado al abandonarla
     if (p_entered) {
         hovered_window = p_window;
     } else if (hovered_window == p_window) {
@@ -392,7 +392,7 @@ void Input::on_window_hovered(void* p_window, bool p_entered) {
 }
 
 void Input::on_window_focused(void* p_window, bool p_focused) {
-    // Actualiza la ventana propietaria del foco de teclado
+    // actualiza la ventana propietaria del foco de teclado
     if (p_focused) {
         focused_window = p_window;
     } else if (focused_window == p_window) {

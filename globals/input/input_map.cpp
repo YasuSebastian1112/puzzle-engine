@@ -1,9 +1,9 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #include "input_map.h"
 #include <algorithm>
@@ -23,7 +23,7 @@ void InputMap::_add_binding(const std::string& p_action, const ActionBinding& p_
     _ensure_defaults();
     auto& list = actions[p_action];
 
-    // Inserta el enlace solo si no existe una combinacion identica registrada
+    // inserta el enlace solo si no existe una combinacion identica registrada
     if (std::find(list.begin(), list.end(), p_binding) == list.end()) {
         list.push_back(p_binding);
     }
@@ -44,7 +44,7 @@ void InputMap::load_default_actions() {
     if (defaults_loaded) return;
     defaults_loaded = true;
 
-    // Reserva cubetas iniciales para evitar rehash durante el registro base
+    // reserva cubetas iniciales para evitar rehash durante el registro base
     actions.reserve(24);
 
     action_add_key("ui_accept", Key::Enter);

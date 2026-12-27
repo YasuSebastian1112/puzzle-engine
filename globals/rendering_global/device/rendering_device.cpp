@@ -5,8 +5,6 @@
 // All rights reserved.
 // ========================================================================= //
 
-#include <glad/glad.h>
-#include <GLFW/glfw3.h>
 #include "rendering_device.h"
 #include "globals/input/input.h"
 #include <iostream>
@@ -18,12 +16,14 @@
 #include "platform/windows/os_windows.h"
 #endif
 
-/*shaders base*/
+/*estado global de contextos glfw*/
 
 static int s_glfw_window_count = 0;
 static GLFWwindow* s_shared_context_window = nullptr;
 
-// Shader de vertices para transformacion ortografica 2D y paso de atributos por lote
+/*shaders base*/
+
+// shader de vertices para transformacion ortografica 2d y paso de atributos por lote
 static const char* vertex_shader_src = R"(
 #version 330 core
 layout (location = 0) in vec2 a_pos;
@@ -45,7 +45,7 @@ void main() {
 }
 )";
 
-// Shader de fragmentos con seleccion dinamica de hasta 16 samplers activos
+// shader de fragmentos con seleccion dinamica de hasta 16 samplers activos
 static const char* fragment_shader_src = R"(
 #version 330 core
 in vec4 v_color;
@@ -81,13 +81,31 @@ void main() {
 }
 )";
 
+/*utilidades internas*/
+
+GLuint RenderingDevice::compile_shader(GLenum p_type, const char* p_source) {
+    GLuint shader = glCreateShader(p_type);
+    glShaderSource(shader, 1, &p_source, nullptr);
+    glCompileShader(shader);
+
+    // verifica el estado de compilacion y reporta el log del driver en caso de fallo
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[512];
+        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+        std::cerr << "[RenderingDevice] Error al compilar shader: " << log << std::endl;
+    }
+    return shader;
+}
+
 /*proyeccion*/
 
 void RenderingDevice::update_orthographic_projection() {
     float right = static_cast<float>(current_screen_size.width);
     float bottom = static_cast<float>(current_screen_size.height);
 
-    // Evita division por cero cuando la ventana esta minimizada o sin dimensiones
+    // evita division por cero cuando la ventana esta minimizada o sin dimensiones
     if (right <= 0.0f) right = 1.0f;
     if (bottom <= 0.0f) bottom = 1.0f;
 
@@ -98,10 +116,10 @@ void RenderingDevice::set_orthographic_projection(float left, float right, float
     float width = right - left;
     float height = top - bottom;
 
-    // Descarta proyecciones degeneradas con ancho o alto nulo
+    // descarta proyecciones degeneradas con ancho o alto nulo
     if (width == 0.0f || height == 0.0f) return;
 
-    // Construccion de matriz ortografica en orden column-major para OpenGL (origen superior izquierdo)
+    // construccion de matriz ortografica en orden column-major para opengl (origen superior izquierdo)
     m_cached_ortho_mat[0]  = 2.0f / width;
     m_cached_ortho_mat[1]  = 0.0f;
     m_cached_ortho_mat[2]  = 0.0f;
@@ -122,7 +140,7 @@ void RenderingDevice::set_orthographic_projection(float left, float right, float
     m_cached_ortho_mat[14] = 0.0f;
     m_cached_ortho_mat[15] = 1.0f;
 
-    // Actualiza el uniform en el shader si el programa ya fue inicializado
+    // actualiza el uniform en el shader si el programa ya fue inicializado
     if (geom_shader != 0 && geom_proj_loc != -1) {
         glUseProgram(geom_shader);
         glUniformMatrix4fv(geom_proj_loc, 1, GL_FALSE, m_cached_ortho_mat);
@@ -138,7 +156,7 @@ RenderingDevice::~RenderingDevice() {
 }
 
 bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size, const Point2i& p_pos) {
-    // Inicializa GLFW solo al crear la primera ventana activa
+    // inicializa glfw solo al crear la primera ventana activa
     if (s_glfw_window_count == 0) {
         if (!glfwInit()) {
             std::cerr << "[RenderingDevice] Fallo critico al inicializar GLFW." << std::endl;
@@ -146,7 +164,7 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
         }
     }
 
-    // Guarda el contexto activo previo para restaurarlo tras inicializar ventanas secundarias
+    // guarda el contexto activo previo para restaurarlo tras inicializar ventanas secundarias
     GLFWwindow* prev_ctx = glfwGetCurrentContext();
 
     current_screen_size = p_size;
@@ -154,15 +172,14 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
     windowed_pos = p_pos;
     m_proj_dirty = true;
 
-    // Configuracion de perfil OpenGL 3.3 Core sin bordes nativos del sistema operativo
+    // configuracion de perfil opengl 3.3 core sin bordes nativos del sistema operativo
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
 
-    // Comparte recursos de GPU (texturas, fuentes y shaders) con la ventana principal
+    // comparte recursos de gpu (texturas, fuentes y shaders) con la ventana principal
     GLFWwindow* window = glfwCreateWindow(p_size.width, p_size.height, p_title.c_str(), nullptr, s_shared_context_window);
-    // Libera GLFW si falla la creacion y no existen otras ventanas activas
     if (!window) {
         std::cerr << "[RenderingDevice] Fallo al crear la instancia de GLFWwindow." << std::endl;
         if (s_glfw_window_count == 0) glfwTerminate();
@@ -178,7 +195,7 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
     glfwSetWindowPos(window, p_pos.x, p_pos.y);
     glfwMakeContextCurrent(window);
 
-    // Carga punteros de funciones de OpenGL mediante GLAD al crear el primer contexto
+    // carga punteros de funciones de opengl mediante glad al crear el primer contexto
     if (s_glfw_window_count == 1 && !gladLoadGL()) {
         std::cerr << "[RenderingDevice] Fallo al inicializar los punteros de funciones con GLAD." << std::endl;
         if (s_shared_context_window == window) s_shared_context_window = nullptr;
@@ -196,7 +213,7 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
     set_viewport(Point2i(0, 0), p_size);
     set_blend_enabled(true);
 
-    // Registro de callbacks de teclado y mouse conectados al subsistema de entrada global
+    // registro de callbacks de teclado y mouse conectados al subsistema de entrada global
     glfwSetKeyCallback(window, [](GLFWwindow*, int key, int, int action, int) {
         Input::on_key_event(key, action);
     });
@@ -214,7 +231,7 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
     });
 
 #if defined(_WIN32)
-    // Instalacion de hooks Win32 para permitir redibujado fluido durante arrastre y redimension modal
+    // instalacion de hooks win32 para permitir redibujado fluido durante arrastre y redimension modal
     HWND hwnd = glfwGetWin32Window(window);
     if (hwnd) {
         OSWindows::install_window_hooks(hwnd, [this]() {
@@ -222,7 +239,7 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
         });
     }
 
-    // Drenado de la cola de mensajes inicial de Windows antes de liberar memoria de trabajo
+    // drenado de la cola de mensajes inicial de windows antes de liberar memoria de trabajo
     MSG msg;
     while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
@@ -232,7 +249,7 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
     SystemInfo::trim_memory();
 #endif
 
-    // Restaura el contexto previo si se creo una ventana secundaria durante el bucle activo
+    // restaura el contexto previo si se creo una ventana secundaria durante el bucle activo
     if (prev_ctx && prev_ctx != window) {
         glfwMakeContextCurrent(prev_ctx);
     }
@@ -243,7 +260,7 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
 void RenderingDevice::destroy_window() {
     render_callback = nullptr;
 
-    // Libera hooks nativos, recursos de OpenGL y el contexto GLFW si la ventana sigue activa
+    // libera hooks nativos, recursos de opengl y el contexto glfw si la ventana sigue activa
     if (native_window) {
         GLFWwindow* win = static_cast<GLFWwindow*>(native_window);
         GLFWwindow* prev_ctx = glfwGetCurrentContext();
@@ -253,7 +270,7 @@ void RenderingDevice::destroy_window() {
         OSWindows::remove_window_hooks(hwnd);
 #endif
 
-        // Activa el contexto propietario antes de destruir objetos de GPU vinculados a esta ventana
+        // activa el contexto propietario antes de destruir objetos de gpu vinculados a esta ventana
         glfwMakeContextCurrent(win);
 
         if (geom_vao)    { glDeleteVertexArrays(1, &geom_vao); geom_vao = 0; }
@@ -274,12 +291,12 @@ void RenderingDevice::destroy_window() {
         native_window = nullptr;
         s_glfw_window_count--;
 
-        // Restaura el contexto anterior si pertenece a otra ventana que sigue activa
+        // restaura el contexto anterior si pertenece a otra ventana que sigue activa
         if (prev_ctx && prev_ctx != win && s_glfw_window_count > 0) {
             glfwMakeContextCurrent(prev_ctx);
         }
 
-        // Finaliza GLFW unicamente cuando se cierra la ultima ventana del proceso
+        // finaliza glfw unicamente cuando se cierra la ultima ventana del proceso
         if (s_glfw_window_count <= 0) {
             s_glfw_window_count = 0;
             s_shared_context_window = nullptr;
@@ -292,7 +309,7 @@ void RenderingDevice::set_window_mode(WindowMode p_mode) {
     if (!native_window) return;
     GLFWwindow* win = static_cast<GLFWwindow*>(native_window);
 
-    // Transicion a pantalla completa guardando posicion y dimensiones en modo ventana
+    // transicion a pantalla completa guardando posicion y dimensiones en modo ventana
     if (p_mode == WindowMode::Fullscreen) {
         glfwGetWindowPos(win, &windowed_pos.x, &windowed_pos.y);
         glfwGetWindowSize(win, &windowed_size.width, &windowed_size.height);
@@ -303,13 +320,13 @@ void RenderingDevice::set_window_mode(WindowMode p_mode) {
             glfwSetWindowMonitor(win, monitor, 0, 0, vid->width, vid->height, vid->refreshRate);
         }
     } else if (p_mode == WindowMode::Maximized) {
-        // Sale de pantalla completa si aplica antes de maximizar
+        // sale de pantalla completa si aplica antes de maximizar
         if (glfwGetWindowMonitor(win) != nullptr) {
             glfwSetWindowMonitor(win, nullptr, windowed_pos.x, windowed_pos.y, windowed_size.width, windowed_size.height, 0);
         }
         glfwMaximizeWindow(win);
     } else {
-        // Restaura la ventana al modo flotante con sus metricas guardadas
+        // restaura la ventana al modo flotante con sus metricas guardadas
         if (glfwGetWindowMonitor(win) != nullptr) {
             glfwSetWindowMonitor(win, nullptr, windowed_pos.x, windowed_pos.y, windowed_size.width, windowed_size.height, 0);
         } else {
@@ -323,7 +340,7 @@ void RenderingDevice::trigger_frame_update() {
 
     GLFWwindow* win = static_cast<GLFWwindow*>(native_window);
 #if defined(_WIN32)
-    // Omite actualizaciones si la ventana se encuentra minimizada en la barra de tareas
+    // omite actualizaciones si la ventana se encuentra minimizada en la barra de tareas
     HWND hwnd = glfwGetWin32Window(win);
     if (hwnd && IsIconic(hwnd) != 0) {
         return;
@@ -332,21 +349,21 @@ void RenderingDevice::trigger_frame_update() {
 
     int fb_w = 0, fb_h = 0;
     glfwGetFramebufferSize(win, &fb_w, &fb_h);
-    // Evita renderizar con framebuffer invalido
+    // evita renderizar con framebuffer invalido
     if (fb_w <= 0 || fb_h <= 0) {
         return;
     }
 
     make_current();
 
-    // Reajusta viewport y marca la proyeccion cuando cambia el framebuffer
+    // reajusta viewport y marca la proyeccion cuando cambia el framebuffer
     if (fb_w != current_screen_size.width || fb_h != current_screen_size.height) {
         current_screen_size = Size2i(fb_w, fb_h);
         m_proj_dirty = true;
         set_viewport(Point2i(0, 0), current_screen_size);
     }
 
-    // Dispara el callback de dibujo e intercambia buffers durante eventos modales
+    // dispara el callback de dibujo e intercambia buffers durante eventos modales
     if (render_callback) {
         render_callback();
         swap_buffers();
@@ -460,7 +477,7 @@ void RenderingDevice::set_clear_color(const Color& p_color) {
 void RenderingDevice::clear_buffers(bool p_color, bool p_depth, bool p_stencil) {
     GLbitfield mask = 0;
 
-    // Compone la mascara de bits segun los buffers solicitados
+    // compone la mascara de bits segun los buffers solicitados
     if (p_color)   mask |= GL_COLOR_BUFFER_BIT;
     if (p_depth)   mask |= GL_DEPTH_BUFFER_BIT;
     if (p_stencil) mask |= GL_STENCIL_BUFFER_BIT;
@@ -498,26 +515,29 @@ void RenderingDevice::set_blend_enabled(bool p_enabled) {
 /*pipeline geometrico*/
 
 void RenderingDevice::init_geometry_pipeline() {
-    // Compilacion y enlace del programa de shaders base para geometria 2D
-    GLuint vs = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vs, 1, &vertex_shader_src, nullptr);
-    glCompileShader(vs);
-
-    GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fs, 1, &fragment_shader_src, nullptr);
-    glCompileShader(fs);
+    // compilacion y enlace del programa de shaders base para geometria 2d
+    GLuint vs = compile_shader(GL_VERTEX_SHADER, vertex_shader_src);
+    GLuint fs = compile_shader(GL_FRAGMENT_SHADER, fragment_shader_src);
 
     geom_shader = glCreateProgram();
     glAttachShader(geom_shader, vs);
     glAttachShader(geom_shader, fs);
     glLinkProgram(geom_shader);
 
+    GLint linked = GL_FALSE;
+    glGetProgramiv(geom_shader, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[512];
+        glGetProgramInfoLog(geom_shader, sizeof(log), nullptr, log);
+        std::cerr << "[RenderingDevice] Error al enlazar programa de shaders: " << log << std::endl;
+    }
+
     glDeleteShader(vs);
     glDeleteShader(fs);
 
     geom_proj_loc = glGetUniformLocation(geom_shader, "u_projection");
 
-    // Reserva inicial de VAO, VBO y EBO con memoria dinamica en GPU
+    // reserva inicial de vao, vbo y ebo con memoria dinamica en gpu
     glGenVertexArrays(1, &geom_vao);
     glGenBuffers(1, &geom_vbo);
     glGenBuffers(1, &geom_ebo);
@@ -530,7 +550,7 @@ void RenderingDevice::init_geometry_pipeline() {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, geom_ebo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, current_max_index_bytes, nullptr, GL_DYNAMIC_DRAW);
 
-    // Configuracion de layout intercalado: pos(2), color(4), uv(2) y tex_index(1)
+    // configuracion de layout intercalado: pos(2), color(4), uv(2) y tex_index(1)
     constexpr GLsizei STRIDE = sizeof(float) * 9;
 
     glEnableVertexAttribArray(0);
@@ -547,7 +567,7 @@ void RenderingDevice::init_geometry_pipeline() {
 
     glBindVertexArray(0);
 
-    // Creacion de textura blanca 1x1 en el slot 0 para primitivas de color solido
+    // creacion de textura blanca 1x1 en el slot 0 para primitivas de color solido
     uint32_t white_pixel = 0xFFFFFFFF;
     glGenTextures(1, &m_default_white_texture);
     glBindTexture(GL_TEXTURE_2D, m_default_white_texture);
@@ -558,7 +578,7 @@ void RenderingDevice::init_geometry_pipeline() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_default_white_texture);
 
-    // Vinculacion del arreglo de samplers u_textures a las unidades GL_TEXTURE0..15
+    // vinculacion del arreglo de samplers u_textures a las unidades gl_texture0..15
     GLint samplers[16];
     for (int i = 0; i < 16; ++i) {
         samplers[i] = i;
@@ -572,21 +592,21 @@ void RenderingDevice::init_geometry_pipeline() {
 }
 
 void RenderingDevice::render_geometry(const void* p_vertices, size_t p_vertex_bytes, const uint32_t* p_indices, size_t p_index_count) {
-    // Omite la llamada de dibujo si no existen datos validos
+    // omite la llamada de dibujo si no existen datos validos
     if (!p_vertices || p_index_count == 0) return;
 
     size_t index_bytes = p_index_count * sizeof(uint32_t);
 
     glUseProgram(geom_shader);
 
-    // Recalcula y sube la matriz ortografica solo cuando el viewport fue modificado
+    // recalcula y sube la matriz ortografica solo cuando el viewport fue modificado
     if (m_proj_dirty) {
         update_orthographic_projection();
     }
 
     glBindVertexArray(geom_vao);
 
-    // Subida de vertices mediante buffer orphaning para evitar stalls de sincronizacion en el driver
+    // subida de vertices mediante buffer orphaning para evitar stalls de sincronizacion en el driver
     glBindBuffer(GL_ARRAY_BUFFER, geom_vbo);
     if (p_vertex_bytes > current_max_vertex_bytes) {
         current_max_vertex_bytes = p_vertex_bytes * 2;
@@ -594,7 +614,7 @@ void RenderingDevice::render_geometry(const void* p_vertices, size_t p_vertex_by
     glBufferData(GL_ARRAY_BUFFER, current_max_vertex_bytes, nullptr, GL_DYNAMIC_DRAW);
     glBufferSubData(GL_ARRAY_BUFFER, 0, p_vertex_bytes, p_vertices);
 
-    // Subida de indices mediante buffer orphaning con crecimiento dinamico
+    // subida de indices mediante buffer orphaning con crecimiento dinamico
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, geom_ebo);
     if (index_bytes > current_max_index_bytes) {
         current_max_index_bytes = index_bytes * 2;

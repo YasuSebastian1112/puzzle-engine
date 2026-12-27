@@ -19,7 +19,7 @@ class RenderingGeometry;
 
 /*estructuras*/
 
-// Metricas de posicionamiento y mapeo UV de un glifo en el atlas
+// metricas de posicionamiento y mapeo uv de un glifo en el atlas
 struct GlyphMetrics {
     Vector2 uv_min;
     Vector2 uv_max;

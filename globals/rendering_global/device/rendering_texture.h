@@ -1,9 +1,9 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #pragma once
 
@@ -17,12 +17,14 @@ class RenderingGeometry;
 class RenderingTexture {
 public:
     /*ciclo de vida*/
-    RenderingTexture();
+    RenderingTexture() = default;
     ~RenderingTexture();
 
+    // prohibe copias para evitar doble liberacion del objeto de textura en gpu
     RenderingTexture(const RenderingTexture&) = delete;
     RenderingTexture& operator=(const RenderingTexture&) = delete;
 
+    // permite transferencia de propiedad del handle opengl mediante movimiento
     RenderingTexture(RenderingTexture&& p_other) noexcept;
     RenderingTexture& operator=(RenderingTexture&& p_other) noexcept;
 

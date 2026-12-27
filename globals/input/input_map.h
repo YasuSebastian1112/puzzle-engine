@@ -1,9 +1,9 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #pragma once
 
@@ -14,7 +14,7 @@
 
 /*estructuras*/
 
-// Enlace individual entre una accion logica y un evento de teclado o mouse
+// enlace individual entre una accion logica y un evento de teclado o mouse
 struct ActionBinding {
     enum class Type : uint8_t {
         Key,
@@ -49,7 +49,7 @@ struct ActionBinding {
         return b;
     }
 
-    // Compara tipo, codigo de entrada y estado de modificadores para evitar duplicados
+    // compara tipo, codigo de entrada y estado de modificadores para evitar duplicados
     bool operator==(const ActionBinding& p_other) const {
         if (type != p_other.type || shift != p_other.shift || ctrl != p_other.ctrl || alt != p_other.alt) {
             return false;

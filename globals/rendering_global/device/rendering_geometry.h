@@ -20,7 +20,7 @@ class RenderingGeometry {
 public:
     /*estructuras y constantes*/
 
-    // Estructura de vertice intercalado enviada al VBO del pipeline 2D
+    // estructura de vertice intercalado enviada al vbo del pipeline 2d
     struct Vertex2D {
         Vector2 position;
         Color color;
@@ -28,7 +28,7 @@ public:
         float tex_index = 0.0f;
     };
 
-    // Matriz afin 2D compacta (24 bytes) para rotacion y traslacion en CPU sin flush extra
+    // matriz afin 2d compacta (24 bytes) para rotacion y traslacion en cpu sin flush extra
     struct Transform2DMatrix {
         float m00 = 1.0f, m01 = 0.0f;
         float m10 = 0.0f, m11 = 1.0f;
@@ -41,7 +41,7 @@ public:
             );
         }
 
-        // Compone la matriz actual con una matriz hija (this * p_child)
+        // compone la matriz actual con una matriz hija (this * p_child)
         inline Transform2DMatrix multiply(const Transform2DMatrix& p_o) const {
             return {
                 m00 * p_o.m00 + m01 * p_o.m10,
@@ -75,7 +75,7 @@ private:
     uint32_t m_draw_calls = 0;
     bool has_active_transform = false;
 
-    // Vacia el lote actual si la insercion excede la capacidad reservada
+    // vacia el lote actual si la insercion excede la capacidad reservada
     inline bool check_batch_overflow(size_t p_extra_vertices, size_t p_extra_indices) {
         if (batched_vertices.size() + p_extra_vertices > MAX_BATCH_VERTICES ||
             batched_indices.size() + p_extra_indices > MAX_BATCH_INDICES) {
@@ -85,7 +85,7 @@ private:
         return false;
     }
 
-    // Aplica la transformacion activa solo si la pila no esta vacia (fast-path de coste cero)
+    // aplica la transformacion activa solo si la pila no esta vacia (fast-path de coste cero)
     inline Vector2 _xform(const Vector2& p_pt) const {
         return has_active_transform ? current_transform.transform_point(p_pt) : p_pt;
     }
@@ -99,7 +99,7 @@ public:
     explicit RenderingGeometry(RenderingDevice* p_device);
     ~RenderingGeometry() = default;
 
-    /*pila de transformacion 2D*/
+    /*pila de transformacion 2d*/
     void push_transform(const Transform2DMatrix& p_matrix);
     void push_rotation_around(const Vector2& p_pivot, float p_radians);
     void push_translation(const Vector2& p_offset);

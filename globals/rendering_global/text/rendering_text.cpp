@@ -19,24 +19,24 @@
 
 /*decodificacion utf8*/
 
-// Decodifica el siguiente codepoint UTF-8 y avanza el indice de lectura
+// decodifica el siguiente codepoint utf-8 y avanza el indice de lectura
 static uint32_t decode_utf8(const String& p_text, size_t& p_index) {
     uint8_t b0 = static_cast<uint8_t>(p_text[p_index]);
 
-    // Secuencia ASCII de 1 byte
+    // secuencia ascii de 1 byte
     if (b0 < 0x80) {
         p_index += 1;
         return b0;
     }
 
-    // Secuencia UTF-8 de 2 bytes (incluye Latin-1 extendido)
+    // secuencia utf-8 de 2 bytes (incluye latin-1 extendido)
     if ((b0 & 0xE0) == 0xC0 && p_index + 1 < p_text.length()) {
         uint8_t b1 = static_cast<uint8_t>(p_text[p_index + 1]);
         p_index += 2;
         return ((b0 & 0x1F) << 6) | (b1 & 0x3F);
     }
 
-    // Secuencia UTF-8 de 3 bytes
+    // secuencia utf-8 de 3 bytes
     if ((b0 & 0xF0) == 0xE0 && p_index + 2 < p_text.length()) {
         uint8_t b1 = static_cast<uint8_t>(p_text[p_index + 1]);
         uint8_t b2 = static_cast<uint8_t>(p_text[p_index + 2]);
@@ -44,7 +44,7 @@ static uint32_t decode_utf8(const String& p_text, size_t& p_index) {
         return ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
     }
 
-    // Secuencia UTF-8 de 4 bytes
+    // secuencia utf-8 de 4 bytes (fuera del rango soportado por el atlas)
     if ((b0 & 0xF8) == 0xF0 && p_index + 3 < p_text.length()) {
         p_index += 4;
         return '?';
@@ -84,7 +84,7 @@ bool RenderingText::load_font(const String& p_filepath, uint32_t p_pixel_size) {
 }
 
 bool RenderingText::load_font_from_memory(const uint8_t* p_data, size_t p_size, uint32_t p_pixel_size) {
-    if (!p_data || p_size == 0) return false;
+    if (!p_data || p_size == 0 || p_pixel_size == 0) return false;
     font_size = p_pixel_size;
     return _build_texture_atlas(p_data);
 }
@@ -100,7 +100,7 @@ bool RenderingText::_build_texture_atlas(const uint8_t* p_ttf_data) {
     atlas_texture.release();
     m_glyphs.fill(GlyphMetrics{});
 
-    // Aplica oversampling 2x en fuentes chicas para mejorar nitidez al rasterizar
+    // aplica oversampling 2x en fuentes chicas para mejorar nitidez al rasterizar
     const int OVERSAMPLE = (font_size <= 24) ? 2 : 1;
     const float inv_os   = 1.0f / static_cast<float>(OVERSAMPLE);
 
@@ -113,7 +113,7 @@ bool RenderingText::_build_texture_atlas(const uint8_t* p_ttf_data) {
     descender   = std::round(static_cast<float>(descent) * scale * inv_os);
     line_height = std::round(static_cast<float>(ascent - descent + line_gap) * scale * inv_os);
 
-    // Dimensiona el atlas en potencia de dos segun la resolucion efectiva de rasterizado
+    // dimensiona el atlas en potencia de dos segun la resolucion efectiva de rasterizado
     const int effective_size = font_size * OVERSAMPLE;
     const int ATLAS_SIZE     = (effective_size <= 18) ? 256 : (effective_size <= 36 ? 512 : 1024);
     const int ATLAS_WIDTH    = ATLAS_SIZE;
@@ -126,7 +126,7 @@ bool RenderingText::_build_texture_atlas(const uint8_t* p_ttf_data) {
     int pen_y = 1;
     int max_row_h = 0;
 
-    // Empaqueta caracteres ASCII y Latin-1 en filas dentro del atlas
+    // empaqueta caracteres ascii y latin-1 en filas dentro del atlas
     for (uint32_t codepoint = 32; codepoint < 256; ++codepoint) {
         int advance_w = 0, lsb = 0;
         stbtt_GetCodepointHMetrics(&font_info, static_cast<int>(codepoint), &advance_w, &lsb);
@@ -143,16 +143,16 @@ bool RenderingText::_build_texture_atlas(const uint8_t* p_ttf_data) {
         metrics.advance = std::round(static_cast<float>(advance_w) * scale * inv_os);
         metrics.valid   = true;
 
-        // Rasteriza y copia el bitmap solo para glifos con area visible
+        // rasteriza y copia el bitmap solo para glifos con area visible
         if (gw > 0 && gh > 0) {
-            // Salta a la siguiente fila del atlas cuando el glifo excede el ancho disponible
+            // salta a la siguiente fila del atlas cuando el glifo excede el ancho disponible
             if (pen_x + gw + 1 >= ATLAS_WIDTH) {
                 pen_x = 1;
                 pen_y += max_row_h + 1;
                 max_row_h = 0;
             }
 
-            // Detiene el empaquetado si el atlas se queda sin espacio vertical
+            // detiene el empaquetado si el atlas se queda sin espacio vertical
             if (pen_y + gh + 1 >= ATLAS_HEIGHT) {
                 std::cerr << "\033[33m[RenderingText] Atlas desbordado para la fuente.\033[0m\n";
                 break;
@@ -167,7 +167,7 @@ bool RenderingText::_build_texture_atlas(const uint8_t* p_ttf_data) {
                 static_cast<int>(codepoint)
             );
 
-            // Almacena RGB en blanco puro y la cobertura del glifo en el canal alfa
+            // almacena rgb en blanco puro y la cobertura del glifo en el canal alfa
             for (int row = 0; row < gh; ++row) {
                 for (int col = 0; col < gw; ++col) {
                     uint8_t alpha = glyph_bitmap[row * gw + col];
@@ -217,7 +217,7 @@ Vector2 RenderingText::get_string_size(const String& p_text) const {
     while (i < p_text.length()) {
         uint32_t codepoint = decode_utf8(p_text, i);
 
-        // Acumula el ancho maximo y agrega una linea adicional al encontrar salto de linea
+        // acumula el ancho maximo y agrega una linea adicional al encontrar salto de linea
         if (codepoint == '\n') {
             max_w = std::max(max_w, cur_line_w);
             cur_line_w = 0.0f;
@@ -250,7 +250,7 @@ void RenderingText::draw_text(
     while (i < p_text.length()) {
         uint32_t codepoint = decode_utf8(p_text, i);
 
-        // Reinicia el cursor horizontal y baja una linea
+        // reinicia el cursor horizontal y baja una linea
         if (codepoint == '\n') {
             cursor.x = p_position.x;
             cursor.y += line_height;
@@ -260,7 +260,7 @@ void RenderingText::draw_text(
         const GlyphMetrics* g = get_glyph(codepoint);
         if (!g) continue;
 
-        // Emite el quad con ajuste a pixel entero para evitar desenfoque subpixel
+        // emite el quad con ajuste a pixel entero para evitar desenfoque subpixel
         if (g->size.x > 0.0f && g->size.y > 0.0f) {
             float x0 = std::floor(cursor.x + g->bearing.x + 0.5f);
             float y0 = std::floor(cursor.y - g->bearing.y + 0.5f);
