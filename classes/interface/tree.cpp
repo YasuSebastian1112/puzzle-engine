@@ -76,7 +76,7 @@ void Tree::remove_item(TreeItem* p_item) {
         return;
     }
 
-    // Limpia referencias activas si apuntan al elemento o a alguno de sus descendientes
+    // limpia referencias activas si apuntan al elemento o a alguno de sus descendientes
     if (selected_item && p_item->is_ancestor_of(selected_item)) selected_item = nullptr;
     if (hovered_item  && p_item->is_ancestor_of(hovered_item))  hovered_item  = nullptr;
     if (editing_item  && p_item->is_ancestor_of(editing_item))  cancel_rename();
@@ -100,7 +100,7 @@ bool Tree::move_item(TreeItem* p_item, TreeItem* p_target, DropMode p_mode) {
     TreeItem* new_parent = (p_mode == DropMode::Into) ? p_target : p_target->parent;
     if (!new_parent) return false;
 
-    // Desvincula del padre actual
+    // desvincula del padre actual
     if (p_item->parent) {
         auto& old_list = p_item->parent->children;
         old_list.erase(std::remove(old_list.begin(), old_list.end(), p_item), old_list.end());
@@ -256,11 +256,15 @@ void Tree::set_indent_size(float p_indent) {
     }
 }
 
+/*atajos sobre theme overrides*/
+
 void Tree::set_font(const Ref<FontResource>& p_font) {
-    if (font != p_font) {
-        font = p_font;
-        queue_redraw();
-    }
+    if (p_font.is_valid()) add_theme_font_override("font", p_font);
+    else                   remove_theme_font_override("font");
+}
+
+Ref<FontResource> Tree::get_font() const {
+    return get_theme_font("font");
 }
 
 /*utilidades internas*/
@@ -299,7 +303,7 @@ int Tree::_hit_test_row_button(const TreeItem* p_item, const Rect2& p_row_rect, 
     float bx = p_row_rect.position.x + p_row_rect.size.x - 4.0f;
     float by = p_row_rect.position.y + (p_row_rect.size.y - TREE_BTN_SIZE) * 0.5f;
 
-    // Recorre botones de derecha a izquierda para coincidir con el orden de dibujado
+    // recorre botones de derecha a izquierda para coincidir con el orden de dibujado
     for (int i = static_cast<int>(p_item->buttons.size()) - 1; i >= 0; --i) {
         bx -= TREE_BTN_SIZE;
         if (Rect2(bx, by, TREE_BTN_SIZE, TREE_BTN_SIZE).has_point(p_mouse_pos)) {
@@ -417,7 +421,7 @@ void Tree::_process(float p_delta) {
         if (double_click_timer == 0.0f) last_click_item = nullptr;
     }
 
-    // Procesa primero la edicion inline si hay un elemento renombandose
+    // procesa primero la edicion inline si hay un elemento renombrandose
     if (editing_item) {
         if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
             commit_rename();
@@ -457,14 +461,14 @@ void Tree::_process(float p_delta) {
             if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
                 grab_focus();
 
-                // Prioridad 1: botones de accion de la fila
+                // prioridad 1: botones de accion de la fila
                 if (hovered_button_id >= 0) {
                     emit_signal("button_clicked");
                     if (on_button_clicked_cb) on_button_clicked_cb(row.item, hovered_button_id);
                     return;
                 }
 
-                // Prioridad 2: flecha de colapsado
+                // prioridad 2: flecha de colapsado
                 float arrow_x = rect.position.x + 6.0f + static_cast<float>(row.depth) * indent_size;
                 if (row.item->has_children() && mouse_pos.x >= arrow_x && mouse_pos.x <= arrow_x + 16.0f) {
                     row.item->set_collapsed(!row.item->is_collapsed());
@@ -473,7 +477,7 @@ void Tree::_process(float p_delta) {
                     return;
                 }
 
-                // Prioridad 3: doble clic para renombrar o activar
+                // prioridad 3: doble clic para renombrar o activar
                 if (last_click_item == row.item && double_click_timer > 0.0f) {
                     double_click_timer = 0.0f;
                     last_click_item = nullptr;
@@ -499,7 +503,7 @@ void Tree::_process(float p_delta) {
         }
     }
 
-    // Seguimiento de arrastre y soltado para reordenar o reparentar hijos
+    // seguimiento de arrastre y soltado para reordenar o reparentar hijos
     if (drag_item) {
         if (Input::is_mouse_button_pressed(MouseButton::Left)) {
             if (!(tree_flags & FLAG_DRAGGING) && (mouse_pos - drag_start_pos).length_squared() >= 25.0f) {
@@ -529,7 +533,7 @@ void Tree::_process(float p_delta) {
         }
     }
 
-    // Atajos de teclado cuando el arbol tiene foco
+    // atajos de teclado cuando el arbol tiene foco
     if (has_focus() && selected_item) {
         if (Input::is_action_just_pressed("ui_accept")) {
             emit_signal("item_activated");
@@ -549,13 +553,28 @@ void Tree::_draw(RenderingGeometry* p_geometry) {
     Rect2 rect = get_global_rect();
     Color mod  = get_global_modulate();
 
-    p_geometry->draw_rect(rect, Color(0.11f, 0.12f, 0.16f, 1.0f) * mod, true);
-    p_geometry->draw_rect(rect, Color(0.22f, 0.25f, 0.32f, 1.0f) * mod, false, 1.0f);
+    // dibuja fondo usando stylebox panel del tema o respaldo oscuro
+    Ref<StyleBox> panel_sb = get_theme_stylebox("panel");
+    if (panel_sb.is_valid()) {
+        panel_sb->draw(p_geometry, rect, mod);
+    } else {
+        p_geometry->draw_rect(rect, Color(0.11f, 0.12f, 0.16f, 1.0f) * mod, true);
+        p_geometry->draw_rect(rect, Color(0.22f, 0.25f, 0.32f, 1.0f) * mod, false, 1.0f);
+    }
 
     if (!root_item) return;
 
     _rebuild_visible_rows();
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(14);
+    Ref<FontResource> active_font = get_theme_font("font");
+    Ref<StyleBox> sel_sb = get_theme_stylebox("selected");
+    Ref<StyleBox> hov_sb = get_theme_stylebox("hovered");
+
+    Color col_text = has_theme_color_override("font_color")
+        ? get_theme_color("font_color") : Color(0.92f, 0.94f, 0.98f, 1.0f);
+    Color col_text_sel = has_theme_color_override("font_selected_color")
+        ? get_theme_color("font_selected_color") : Color::white();
+    Color col_drop = has_theme_color_override("drop_position_color")
+        ? get_theme_color("drop_position_color") : Color(0.32f, 0.72f, 1.0f, 1.0f);
 
     p_geometry->push_clip_rect(rect);
 
@@ -567,20 +586,21 @@ void Tree::_draw(RenderingGeometry* p_geometry) {
         Rect2 row_rect(rect.position.x + 1.0f, y, rect.size.x - 2.0f, row_height);
 
         if (row.item == selected_item) {
-            p_geometry->draw_rect(row_rect, Color(0.18f, 0.42f, 0.72f, 1.0f) * mod, true);
+            if (sel_sb.is_valid()) sel_sb->draw(p_geometry, row_rect, mod);
+            else                   p_geometry->draw_rect(row_rect, Color(0.18f, 0.42f, 0.72f, 1.0f) * mod, true);
         } else if (row.item == hovered_item) {
-            p_geometry->draw_rect(row_rect, Color(0.16f, 0.19f, 0.26f, 1.0f) * mod, true);
+            if (hov_sb.is_valid()) hov_sb->draw(p_geometry, row_rect, mod);
+            else                   p_geometry->draw_rect(row_rect, Color(0.16f, 0.19f, 0.26f, 1.0f) * mod, true);
         }
 
-        // Indicador visual de destino durante arrastre y soltado
+        // indicador visual de destino durante arrastre y soltado
         if ((tree_flags & FLAG_DRAGGING) && row.item == drop_target) {
-            Color drop_col(0.32f, 0.72f, 1.0f, 1.0f);
             if (drop_mode == DropMode::Above) {
-                p_geometry->draw_rect(Rect2(row_rect.position.x, row_rect.position.y, row_rect.size.x, 2.0f), drop_col * mod, true);
+                p_geometry->draw_rect(Rect2(row_rect.position.x, row_rect.position.y, row_rect.size.x, 2.0f), col_drop * mod, true);
             } else if (drop_mode == DropMode::Below) {
-                p_geometry->draw_rect(Rect2(row_rect.position.x, row_rect.position.y + row_rect.size.y - 2.0f, row_rect.size.x, 2.0f), drop_col * mod, true);
+                p_geometry->draw_rect(Rect2(row_rect.position.x, row_rect.position.y + row_rect.size.y - 2.0f, row_rect.size.x, 2.0f), col_drop * mod, true);
             } else {
-                p_geometry->draw_rect(row_rect, drop_col * mod, false, 1.5f);
+                p_geometry->draw_rect(row_rect, col_drop * mod, false, 1.5f);
             }
         }
 
@@ -588,7 +608,7 @@ void Tree::_draw(RenderingGeometry* p_geometry) {
         float buttons_w = _get_buttons_total_width(row.item);
         bool has_icon = row.item->icon.is_valid() && row.item->icon->is_valid();
 
-        // Flecha de colapso
+        // flecha de colapso
         if (active_font.is_valid() && row.item->has_children()) {
             String marker = row.item->is_collapsed() ? ">" : "v";
             float line_h = active_font->get_line_height();
@@ -599,14 +619,14 @@ void Tree::_draw(RenderingGeometry* p_geometry) {
         float content_x = x + 16.0f;
         float icon_y = std::floor(y + (row_height - icon_size) * 0.5f);
 
-        // Icono a la izquierda del texto
+        // icono a la izquierda del texto
         if (has_icon && icon_alignment == IconAlignment::Left) {
             _draw_icon_quad(p_geometry, row.item->icon, Rect2(std::floor(content_x), icon_y, icon_size, icon_size),
                             row.item->icon_modulate * mod);
             content_x += icon_size + 5.0f;
         }
 
-        // Texto normal o campo de renombrado inline
+        // texto normal o campo de renombrado inline
         if (active_font.is_valid()) {
             float line_h = active_font->get_line_height();
             float text_y = std::floor(y + (row_height - line_h) * 0.5f);
@@ -630,19 +650,21 @@ void Tree::_draw(RenderingGeometry* p_geometry) {
                     p_geometry->draw_rect(Rect2(std::floor(cx), text_y, 1.5f, line_h), Color::white() * mod, true);
                 }
             } else {
-                Color text_col = row.item->has_color_override() ? row.item->custom_color : Color(0.92f, 0.94f, 0.98f, 1.0f);
+                Color text_col = row.item->has_color_override()
+                    ? row.item->custom_color
+                    : (row.item == selected_item ? col_text_sel : col_text);
                 active_font->draw_text(p_geometry, Vector2(std::floor(content_x), text_y), row.item->text, text_col * mod);
             }
         }
 
-        // Icono a la derecha (antes de los botones de accion)
+        // icono a la derecha (antes de los botones de accion)
         if (has_icon && icon_alignment == IconAlignment::Right) {
             float rx = row_rect.position.x + row_rect.size.x - buttons_w - icon_size - 6.0f;
             _draw_icon_quad(p_geometry, row.item->icon, Rect2(std::floor(rx), icon_y, icon_size, icon_size),
                             row.item->icon_modulate * mod);
         }
 
-        // Botones de accion alineados a la derecha de la fila
+        // botones de accion alineados a la derecha de la fila
         if (!row.item->buttons.empty()) {
             float bx = row_rect.position.x + row_rect.size.x - 4.0f;
             float by = std::floor(y + (row_height - TREE_BTN_SIZE) * 0.5f);
@@ -693,8 +715,21 @@ void Tree::_bind_methods() {
     ClassDB::add_property("allow_rename",    &Tree::set_allow_rename,    &Tree::is_rename_allowed);
     ClassDB::add_property("allow_delete",    &Tree::set_allow_delete,    &Tree::is_delete_allowed);
 
-    ClassDB::add_property_group<Tree>("Theme Overrides");
-    ClassDB::add_property("font", &Tree::set_font, &Tree::get_font);
+    // elementos de tema equivalentes a tree
+    ClassDB::bind_theme_color<Tree>("font_color");
+    ClassDB::bind_theme_color<Tree>("font_selected_color");
+    ClassDB::bind_theme_color<Tree>("drop_position_color");
+
+    ClassDB::bind_theme_constant<Tree>("h_separation");
+    ClassDB::bind_theme_constant<Tree>("v_separation");
+    ClassDB::bind_theme_constant<Tree>("item_margin");
+
+    ClassDB::bind_theme_font<Tree>("font");
+    ClassDB::bind_theme_font_size<Tree>("font_size");
+
+    ClassDB::bind_theme_stylebox<Tree>("panel");
+    ClassDB::bind_theme_stylebox<Tree>("selected");
+    ClassDB::bind_theme_stylebox<Tree>("hovered");
 
     ClassDB::bind_enum_constant<Tree>("IconAlignment", "Left",  IconAlignment::Left);
     ClassDB::bind_enum_constant<Tree>("IconAlignment", "Right", IconAlignment::Right);

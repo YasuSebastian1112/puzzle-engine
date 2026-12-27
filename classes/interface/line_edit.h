@@ -36,9 +36,6 @@ public:
     void set_placeholder_text(const String& p_placeholder);
     const String& get_placeholder_text() const { return placeholder_text; }
 
-    void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
-
     void set_texture(const Ref<Texture>& p_texture);
     const Ref<Texture>& get_texture() const { return texture; }
 
@@ -64,15 +61,18 @@ public:
     void redo();
     void clear();
 
-    /*estilos*/
+    /*atajos sobre theme overrides*/
+    void set_font(const Ref<FontResource>& p_font);
+    Ref<FontResource> get_font() const;
+
     void set_style_normal(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_normal() const { return style_normal; }
+    Ref<StyleBox> get_style_normal() const;
 
     void set_style_focus(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_focus() const { return style_focus; }
+    Ref<StyleBox> get_style_focus() const;
 
     void set_style_read_only(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_read_only() const { return style_read_only; }
+    Ref<StyleBox> get_style_read_only() const;
 
     virtual bool _consumes_focus_navigation(Side p_side) const override {
         return is_editable() && (p_side == Side::Left || p_side == Side::Right);
@@ -95,12 +95,7 @@ private:
     /*estado interno*/
     String text = "";
     String placeholder_text = "";
-    Ref<FontResource> font;
     Ref<Texture> texture;
-
-    Ref<StyleBox> style_normal;
-    Ref<StyleBox> style_focus;
-    Ref<StyleBox> style_read_only;
 
     size_t caret_column = 0;
     size_t selection_anchor = 0;
@@ -108,11 +103,6 @@ private:
 
     std::vector<UndoState> undo_stack;
     std::vector<UndoState> redo_stack;
-
-    Color color_text        = Color(0.95f, 0.96f, 0.98f, 1.0f);
-    Color color_placeholder = Color(0.50f, 0.53f, 0.60f, 0.85f);
-    Color color_caret       = Color(0.95f, 0.96f, 0.98f, 1.0f);
-    Color color_selection   = Color(0.20f, 0.52f, 0.86f, 0.45f);
 
     int max_length = 0;
     float caret_blink_timer = 0.0f;
@@ -127,8 +117,6 @@ private:
         else       le_flags &= static_cast<uint8_t>(~p_bit);
     }
 
-    void _ensure_default_font() const;
-    void _ensure_default_styles() const;
     std::string _get_display_string() const;
     size_t _get_column_from_mouse(const Vector2& p_mouse_pos) const;
     void _get_selection_bounds(size_t& r_start, size_t& r_end) const;

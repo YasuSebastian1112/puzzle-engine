@@ -16,7 +16,7 @@ class SplitContainer : public Container {
 public:
     /*tipos y enums*/
 
-    // Visibilidad e interaccion del divisor central
+    // visibilidad e interaccion del divisor central
     enum class DraggerVisibility : uint8_t {
         Visible,
         Hidden,

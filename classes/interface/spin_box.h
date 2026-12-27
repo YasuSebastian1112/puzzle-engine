@@ -53,8 +53,9 @@ public:
     void set_suffix(const String& p_suffix);
     const String& get_suffix() const { return suffix; }
 
+    /*atajos sobre theme overrides*/
     void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
+    Ref<FontResource> get_font() const;
 
     bool is_editing_text() const { return (sb_flags & FLAG_EDITING_TEXT) != 0; }
     void set_on_value_changed(std::function<void(double)> p_callback) { on_value_changed_callback = std::move(p_callback); }
@@ -71,7 +72,6 @@ private:
     static constexpr uint8_t FLAG_ALL_SELECTED  = 1u << 7;
 
     /*estado interno*/
-    Ref<FontResource> font;
     String prefix;
     String suffix;
     String edit_buffer;

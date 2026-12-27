@@ -108,13 +108,13 @@ class Tree : public Interface {
 public:
     /*tipos y enums*/
 
-    // Posicion del icono respecto al texto de cada fila
+    // posicion del icono respecto al texto de cada fila
     enum class IconAlignment : uint8_t {
         Left,
         Right
     };
 
-    // Modo de insercion al soltar un elemento arrastrado
+    // modo de insercion al soltar un elemento arrastrado
     enum class DropMode : int8_t {
         Above = -1,
         Into  = 0,
@@ -170,8 +170,9 @@ public:
     void set_indent_size(float p_indent);
     float get_indent_size() const { return indent_size; }
 
+    /*atajos sobre theme overrides*/
     void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
+    Ref<FontResource> get_font() const;
 
     /*callbacks*/
     void set_on_item_selected(std::function<void(TreeItem*)> p_cb)                        { on_item_selected_cb = std::move(p_cb); }
@@ -197,18 +198,17 @@ private:
     };
 
     /*estado interno*/
-    TreeItem* root_item     = nullptr;
-    TreeItem* selected_item = nullptr;
-    TreeItem* hovered_item  = nullptr;
-    TreeItem* editing_item  = nullptr;
-    TreeItem* drag_item     = nullptr;
-    TreeItem* drop_target   = nullptr;
+    TreeItem* root_item       = nullptr;
+    TreeItem* selected_item   = nullptr;
+    TreeItem* hovered_item    = nullptr;
+    TreeItem* editing_item    = nullptr;
+    TreeItem* drag_item       = nullptr;
+    TreeItem* drop_target     = nullptr;
     TreeItem* last_click_item = nullptr;
 
-    Ref<FontResource> font;
     mutable std::vector<VisibleRow> visible_rows;
 
-    // Estado de edicion inline de texto
+    // estado de edicion inline de texto
     String edit_buffer;
     size_t caret_column = 0;
     float caret_blink_timer = 0.0f;

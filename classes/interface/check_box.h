@@ -34,7 +34,7 @@ public:
     void set_on_toggled(std::function<void(bool)> p_callback) { on_toggled_callback = std::move(p_callback); }
 
 protected:
-    // Alterna el estado al recibir una pulsacion valida desde Button::_input()
+    // alterna el estado al recibir una pulsacion valida desde button::_input()
     virtual void _on_pressed() override;
 
 private:

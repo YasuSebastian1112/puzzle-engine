@@ -125,7 +125,6 @@ void OptionButton::_input(const Variant& p_event) {
     Rect2 popup_r = _get_popup_rect(get_global_rect());
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    // Actualiza el elemento resaltado solo cuando cambia de fila
     if (ev.type == Input::EventType::MouseMotion) {
         int next_hover = -1;
         if (popup_r.has_point(mouse_pos)) {
@@ -139,7 +138,6 @@ void OptionButton::_input(const Variant& p_event) {
         return;
     }
 
-    // Selecciona o cierra la lista desplegada al hacer clic
     if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left && ev.pressed) {
         if (popup_r.has_point(mouse_pos)) {
             int idx = static_cast<int>((mouse_pos.y - popup_r.position.y) / item_height);
@@ -155,7 +153,6 @@ void OptionButton::_input(const Variant& p_event) {
         return;
     }
 
-    // Navegacion por teclado dentro de la lista desplegada
     if (ev.type == Input::EventType::Key && ev.pressed) {
         if (ev.key == Key::Escape) {
             popup_open = false;
@@ -191,17 +188,33 @@ void OptionButton::_draw(RenderingGeometry* p_geometry) {
 
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
-    Ref<FontResource> active_font = get_font().is_valid() ? get_font() : FontResource::get_default_font(15);
+    float arrow_margin = static_cast<float>(std::max(4, get_theme_constant("arrow_margin")));
 
-    // Indicador visual desplegable en el extremo derecho del boton
+    // dibuja icono de flecha del tema o glifo textual por defecto
+    Ref<Texture> arrow_tex = get_theme_icon("arrow");
+    if (arrow_tex.is_valid() && arrow_tex->is_valid()) {
+        constexpr float ICON_SZ = 12.0f;
+        float x0 = std::floor(rect.position.x + rect.size.x - ICON_SZ - arrow_margin);
+        float y0 = std::floor(rect.position.y + (rect.size.y - ICON_SZ) * 0.5f);
+        p_geometry->push_quad(
+            Vector2(x0, y0), Vector2(x0 + ICON_SZ, y0),
+            Vector2(x0 + ICON_SZ, y0 + ICON_SZ), Vector2(x0, y0 + ICON_SZ),
+            Vector2(0.0f, 0.0f), Vector2(1.0f, 0.0f), Vector2(1.0f, 1.0f), Vector2(0.0f, 1.0f),
+            get_theme_color("font_color") * mod,
+            arrow_tex->get_rid()
+        );
+        return;
+    }
+
+    Ref<FontResource> active_font = get_theme_font("font");
     if (active_font.is_valid()) {
         String arrow = popup_open ? "^" : "v";
         Vector2 arrow_sz = active_font->get_string_size(arrow);
         Vector2 arrow_pos(
-            std::floor(rect.position.x + rect.size.x - arrow_sz.x - 10.0f),
+            std::floor(rect.position.x + rect.size.x - arrow_sz.x - std::max(10.0f, arrow_margin)),
             std::floor(rect.position.y + (rect.size.y - arrow_sz.y) * 0.5f)
         );
-        active_font->draw_text(p_geometry, arrow_pos, arrow, Color(0.80f, 0.85f, 0.92f, 1.0f) * mod);
+        active_font->draw_text(p_geometry, arrow_pos, arrow, get_theme_color("font_color") * mod);
     }
 }
 
@@ -210,12 +223,17 @@ void OptionButton::_draw_overlay(RenderingGeometry* p_geometry) {
 
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
-    Ref<FontResource> active_font = get_font().is_valid() ? get_font() : FontResource::get_default_font(15);
+    Ref<FontResource> active_font = get_theme_font("font");
 
-    // Renderiza la lista flotante sobre el resto de la interfaz
+    // renderiza la lista flotante usando popup_panel del tema si existe
     Rect2 popup_r = _get_popup_rect(rect);
-    p_geometry->draw_rect(popup_r, Color(0.12f, 0.14f, 0.18f, 0.98f) * mod, true);
-    p_geometry->draw_rect(popup_r, Color(0.32f, 0.54f, 0.85f, 1.0f) * mod, false, 1.0f);
+    Ref<StyleBox> popup_sb = get_theme_stylebox("popup_panel");
+    if (popup_sb.is_valid()) {
+        popup_sb->draw(p_geometry, popup_r, mod);
+    } else {
+        p_geometry->draw_rect(popup_r, Color(0.12f, 0.14f, 0.18f, 0.98f) * mod, true);
+        p_geometry->draw_rect(popup_r, Color(0.32f, 0.54f, 0.85f, 1.0f) * mod, false, 1.0f);
+    }
 
     for (int i = 0; i < get_item_count(); ++i) {
         Rect2 row_r(popup_r.position.x, popup_r.position.y + i * item_height, popup_r.size.x, item_height);
@@ -233,7 +251,7 @@ void OptionButton::_draw_overlay(RenderingGeometry* p_geometry) {
                 std::floor(row_r.position.x + 10.0f),
                 std::floor(row_r.position.y + (row_r.size.y - text_sz.y) * 0.5f)
             );
-            active_font->draw_text(p_geometry, text_pos, label, Color(0.95f, 0.95f, 0.98f, 1.0f) * mod);
+            active_font->draw_text(p_geometry, text_pos, label, get_theme_color("font_color") * mod);
         }
     }
 }
@@ -243,6 +261,11 @@ void OptionButton::_draw_overlay(RenderingGeometry* p_geometry) {
 void OptionButton::_bind_methods() {
     ClassDB::add_property_group<OptionButton>("OptionButton");
     ClassDB::add_property("selected", &OptionButton::select, &OptionButton::get_selected);
+
+    // elementos de tema propios de optionbutton (hereda los de button automaticamente)
+    ClassDB::bind_theme_constant<OptionButton>("arrow_margin");
+    ClassDB::bind_theme_icon<OptionButton>("arrow");
+    ClassDB::bind_theme_stylebox<OptionButton>("popup_panel");
 
     ClassDB::bind_method("clear", &OptionButton::clear, "Items");
 

@@ -13,42 +13,6 @@
 #include <algorithm>
 #include <cmath>
 
-/*estilos compartidos*/
-
-static Ref<StyleBox> make_flat_style(const Color& p_bg, const Color& p_border, float p_border_w = 1.0f, bool p_draw_center = true) {
-    StyleBoxFlat* sb = new StyleBoxFlat();
-    sb->set_bg_color(p_bg);
-    sb->set_border_color(p_border);
-    sb->set_border_width(p_border_w);
-    sb->set_draw_center(p_draw_center);
-    return Ref<StyleBox>(sb);
-}
-
-static const Ref<StyleBox>& get_default_btn_normal() {
-    static Ref<StyleBox> s = make_flat_style(Color(0.18f, 0.20f, 0.25f, 1.0f), Color(0.32f, 0.36f, 0.44f, 1.0f), 1.0f);
-    return s;
-}
-
-static const Ref<StyleBox>& get_default_btn_hover() {
-    static Ref<StyleBox> s = make_flat_style(Color(0.24f, 0.28f, 0.35f, 1.0f), Color(0.45f, 0.50f, 0.60f, 1.0f), 1.0f);
-    return s;
-}
-
-static const Ref<StyleBox>& get_default_btn_pressed() {
-    static Ref<StyleBox> s = make_flat_style(Color(0.12f, 0.50f, 0.85f, 1.0f), Color(0.25f, 0.68f, 1.00f, 1.0f), 1.0f);
-    return s;
-}
-
-static const Ref<StyleBox>& get_default_btn_disabled() {
-    static Ref<StyleBox> s = make_flat_style(Color(0.12f, 0.12f, 0.15f, 0.6f), Color(0.22f, 0.24f, 0.28f, 0.5f), 1.0f);
-    return s;
-}
-
-static const Ref<StyleBox>& get_default_btn_focus() {
-    static Ref<StyleBox> s = make_flat_style(Color(0.0f, 0.0f, 0.0f, 0.0f), Color(0.20f, 0.58f, 0.92f, 1.0f), 2.0f, false);
-    return s;
-}
-
 /*ciclo de vida*/
 
 Button::Button(const String& p_name) : Interface(p_name) {
@@ -57,31 +21,25 @@ Button::Button(const String& p_name) : Interface(p_name) {
     set_process_input(true);
 }
 
-void Button::_ensure_default_font() const {
-    if (!font.is_valid() || !font->is_loaded()) {
-        const_cast<Button*>(this)->font = FontResource::get_default_font(16);
-        btn_flags |= FLAG_TEXT_SIZE_DIRTY;
-    }
-}
-
-void Button::_ensure_default_styles() const {
-    // Reutiliza instancias compartidas de StyleBox para evitar asignaciones por cada boton
-    Button* self = const_cast<Button*>(this);
-    if (!self->style_normal.is_valid())   self->style_normal   = get_default_btn_normal();
-    if (!self->style_hover.is_valid())    self->style_hover    = get_default_btn_hover();
-    if (!self->style_pressed.is_valid())  self->style_pressed  = get_default_btn_pressed();
-    if (!self->style_disabled.is_valid()) self->style_disabled = get_default_btn_disabled();
-    if (!self->style_focus.is_valid())    self->style_focus    = get_default_btn_focus();
+void Button::_on_theme_changed() {
+    btn_flags |= FLAG_TEXT_SIZE_DIRTY;
+    _invalidate_global_rect();
+    queue_redraw();
 }
 
 Vector2 Button::_get_cached_text_size() const {
     if (text.empty()) return Vector2::ZERO;
-    _ensure_default_font();
     if (btn_flags & FLAG_TEXT_SIZE_DIRTY) {
-        cached_text_size = font.is_valid() ? font->get_string_size(text) : Vector2::ZERO;
+        Ref<FontResource> active_font = get_theme_font("font");
+        cached_text_size = active_font.is_valid() ? active_font->get_string_size(text) : Vector2::ZERO;
         btn_flags &= static_cast<uint8_t>(~FLAG_TEXT_SIZE_DIRTY);
     }
     return cached_text_size;
+}
+
+Ref<Texture> Button::_get_effective_icon() const {
+    if (icon.is_valid() && icon->is_valid()) return icon;
+    return get_theme_icon("icon");
 }
 
 void Button::_draw_textured_quad(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint) {
@@ -96,7 +54,7 @@ void Button::_draw_textured_quad(RenderingGeometry* p_geometry, const Ref<Textur
         v_bot = uv.position.y + uv.size.y;
     }
 
-    // La rotacion global es aplicada automaticamente por la pila 2D de RenderingGeometry
+    // la rotacion global es aplicada automaticamente por la pila 2d de renderinggeometry
     p_geometry->push_quad(
         Vector2(p_rect.position.x,                 p_rect.position.y),
         Vector2(p_rect.position.x + p_rect.size.x, p_rect.position.y),
@@ -126,11 +84,10 @@ void Button::set_text(const String& p_text) {
     }
 }
 
-void Button::set_font(const Ref<FontResource>& p_font) {
-    if (font != p_font) {
-        font = p_font;
-        btn_flags |= FLAG_TEXT_SIZE_DIRTY;
-        _invalidate_global_rect();
+void Button::set_flat(bool p_flat) {
+    if (is_flat() != p_flat) {
+        if (p_flat) btn_flags |= FLAG_FLAT;
+        else        btn_flags &= static_cast<uint8_t>(~FLAG_FLAT);
         queue_redraw();
     }
 }
@@ -158,7 +115,7 @@ void Button::set_icon_modulate(const Color& p_color) {
 }
 
 void Button::set_icon_size(const Vector2& p_size) {
-    Vector2 clamped(std::max(8.0f, p_size.x), std::max(8.0f, p_size.y));
+    Vector2 clamped(std::max(0.0f, p_size.x), std::max(0.0f, p_size.y));
     if (icon_size != clamped) {
         icon_size = clamped;
         _invalidate_global_rect();
@@ -190,11 +147,61 @@ void Button::set_disabled(bool p_disabled) {
     }
 }
 
-void Button::set_style_normal(const Ref<StyleBox>& p_style)   { if (style_normal != p_style)   { style_normal = p_style;   queue_redraw(); } }
-void Button::set_style_hover(const Ref<StyleBox>& p_style)    { if (style_hover != p_style)    { style_hover = p_style;    queue_redraw(); } }
-void Button::set_style_pressed(const Ref<StyleBox>& p_style)  { if (style_pressed != p_style)  { style_pressed = p_style;  queue_redraw(); } }
-void Button::set_style_disabled(const Ref<StyleBox>& p_style) { if (style_disabled != p_style) { style_disabled = p_style; queue_redraw(); } }
-void Button::set_style_focus(const Ref<StyleBox>& p_style)    { if (style_focus != p_style)    { style_focus = p_style;    queue_redraw(); } }
+/*atajos sobre theme overrides*/
+
+void Button::set_font(const Ref<FontResource>& p_font) {
+    if (p_font.is_valid()) add_theme_font_override("font", p_font);
+    else                   remove_theme_font_override("font");
+}
+
+Ref<FontResource> Button::get_font() const {
+    return get_theme_font("font");
+}
+
+void Button::set_style_normal(const Ref<StyleBox>& p_style) {
+    if (p_style.is_valid()) add_theme_stylebox_override("normal", p_style);
+    else                    remove_theme_stylebox_override("normal");
+}
+
+Ref<StyleBox> Button::get_style_normal() const {
+    return get_theme_stylebox("normal");
+}
+
+void Button::set_style_hover(const Ref<StyleBox>& p_style) {
+    if (p_style.is_valid()) add_theme_stylebox_override("hover", p_style);
+    else                    remove_theme_stylebox_override("hover");
+}
+
+Ref<StyleBox> Button::get_style_hover() const {
+    return get_theme_stylebox("hover");
+}
+
+void Button::set_style_pressed(const Ref<StyleBox>& p_style) {
+    if (p_style.is_valid()) add_theme_stylebox_override("pressed", p_style);
+    else                    remove_theme_stylebox_override("pressed");
+}
+
+Ref<StyleBox> Button::get_style_pressed() const {
+    return get_theme_stylebox("pressed");
+}
+
+void Button::set_style_disabled(const Ref<StyleBox>& p_style) {
+    if (p_style.is_valid()) add_theme_stylebox_override("disabled", p_style);
+    else                    remove_theme_stylebox_override("disabled");
+}
+
+Ref<StyleBox> Button::get_style_disabled() const {
+    return get_theme_stylebox("disabled");
+}
+
+void Button::set_style_focus(const Ref<StyleBox>& p_style) {
+    if (p_style.is_valid()) add_theme_stylebox_override("focus", p_style);
+    else                    remove_theme_stylebox_override("focus");
+}
+
+Ref<StyleBox> Button::get_style_focus() const {
+    return get_theme_stylebox("focus");
+}
 
 /*entrada dirigida por eventos*/
 
@@ -210,7 +217,7 @@ void Button::_input(const Variant& p_event) {
 
     bool pressed_now = (btn_flags & FLAG_PRESSED) != 0;
 
-    // Cancela estado presionado si el boton esta deshabilitado u oculto
+    // cancela estado presionado si el boton esta deshabilitado u oculto
     if (is_disabled() || !is_visible_in_tree()) {
         if (pressed_now) {
             btn_flags &= static_cast<uint8_t>(~FLAG_PRESSED);
@@ -222,7 +229,7 @@ void Button::_input(const Variant& p_event) {
 
     const Input::Event& ev = Input::get_current_event();
 
-    // Interaccion por clic izquierdo de mouse
+    // interaccion por clic izquierdo de mouse
     if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left) {
         bool hovered_now = is_mouse_hovered();
 
@@ -249,7 +256,7 @@ void Button::_input(const Variant& p_event) {
         return;
     }
 
-    // Activacion por teclado (Enter / Space) cuando el boton posee foco
+    // activacion por teclado (enter / space) cuando el boton posee foco
     if (ev.type == Input::EventType::Key && has_focus() && !ev.echo) {
         bool is_accept = (ev.key == Key::Enter || ev.key == Key::Space) && !ev.ctrl && !ev.alt;
         if (!is_accept) return;
@@ -278,7 +285,7 @@ void Button::_draw(RenderingGeometry* p_geometry) {
     Color mod  = get_global_modulate();
     DrawMode draw_mode = get_draw_mode();
 
-    // Renderiza textura directa o StyleBox por estado
+    // renderiza textura directa o stylebox resuelto desde el tema
     if (texture.is_valid() && texture->is_valid()) {
         Color tint = Color::white();
         switch (draw_mode) {
@@ -288,47 +295,53 @@ void Button::_draw(RenderingGeometry* p_geometry) {
             default: break;
         }
         _draw_textured_quad(p_geometry, texture, rect, tint * mod);
-    } else {
-        _ensure_default_styles();
-        const Ref<StyleBox>* active_style = &style_normal;
+    } else if (!is_flat() || draw_mode != DrawMode::Normal) {
+        Ref<StyleBox> active_style;
         switch (draw_mode) {
-            case DrawMode::Hover:    active_style = &style_hover; break;
-            case DrawMode::Pressed:  active_style = &style_pressed; break;
-            case DrawMode::Disabled: active_style = &style_disabled; break;
-            default: break;
+            case DrawMode::Hover:    active_style = get_theme_stylebox("hover");    break;
+            case DrawMode::Pressed:  active_style = get_theme_stylebox("pressed");  break;
+            case DrawMode::Disabled: active_style = get_theme_stylebox("disabled"); break;
+            default:                 active_style = get_theme_stylebox("normal");   break;
         }
 
-        if (active_style->is_valid()) {
-            (*active_style)->draw(p_geometry, rect, mod);
+        if (active_style.is_valid()) {
+            active_style->draw(p_geometry, rect, mod);
         }
     }
 
-    // Dibuja el contorno de foco sobre el boton activo
+    // dibuja el contorno de foco sobre el boton activo
     if (has_focus() && !is_disabled()) {
-        const Ref<StyleBox>& focus_sb = style_focus.is_valid() ? style_focus : get_default_btn_focus();
+        Ref<StyleBox> focus_sb = get_theme_stylebox("focus");
         if (focus_sb.is_valid()) {
             focus_sb->draw(p_geometry, rect, mod);
         }
     }
 
     float press_offset = (draw_mode == DrawMode::Pressed) ? 1.0f : 0.0f;
-    bool has_icon  = icon.is_valid() && icon->is_valid();
+    Ref<Texture> eff_icon = _get_effective_icon();
+    bool has_icon  = eff_icon.is_valid() && eff_icon->is_valid();
     bool show_text = !text.empty() && (icon_layout != IconLayout::IconOnly);
 
-    Color active_text = (draw_mode == DrawMode::Disabled)
-        ? Color(color_text.r, color_text.g, color_text.b, color_text.a * 0.45f)
-        : color_text;
+    // resuelve colores de texto e icono segun estado desde el tema
+    Color active_text;
+    switch (draw_mode) {
+        case DrawMode::Hover:    active_text = get_theme_color("font_hover_color");    break;
+        case DrawMode::Pressed:  active_text = get_theme_color("font_pressed_color");  break;
+        case DrawMode::Disabled: active_text = get_theme_color("font_disabled_color"); break;
+        default:                 active_text = get_theme_color("font_color");          break;
+    }
 
-    Color active_icon_col = (draw_mode == DrawMode::Disabled)
-        ? Color(icon_modulate.r, icon_modulate.g, icon_modulate.b, icon_modulate.a * 0.45f)
-        : icon_modulate;
+    Color theme_icon_col = (draw_mode == DrawMode::Disabled)
+        ? get_theme_color("icon_disabled_color")
+        : get_theme_color("icon_normal_color");
+    Color active_icon_col = theme_icon_col * icon_modulate;
 
+    Ref<FontResource> active_font = get_theme_font("font");
     Vector2 text_sz = show_text ? _get_cached_text_size() : Vector2::ZERO;
+    float icon_gap = static_cast<float>(std::max(0, get_theme_constant("h_separation")));
 
-    // Distribuye icono y texto segun IconLayout (arriba, izquierda o solo icono)
+    // distribuye icono y texto segun iconlayout (arriba, izquierda o solo icono)
     if (has_icon) {
-        constexpr float ICON_GAP = 6.0f;
-
         if (icon_layout == IconLayout::IconOnly || !show_text) {
             Rect2 icon_r(
                 std::floor(rect.position.x + (rect.size.x - icon_size.x) * 0.5f),
@@ -336,12 +349,12 @@ void Button::_draw(RenderingGeometry* p_geometry) {
                 icon_size.x,
                 icon_size.y
             );
-            _draw_textured_quad(p_geometry, icon, icon_r, active_icon_col * mod);
+            _draw_textured_quad(p_geometry, eff_icon, icon_r, active_icon_col * mod);
             return;
         }
 
         if (icon_layout == IconLayout::Top) {
-            float total_h = icon_size.y + ICON_GAP + text_sz.y;
+            float total_h = icon_size.y + icon_gap + text_sz.y;
             float start_y = std::floor(rect.position.y + (rect.size.y - total_h) * 0.5f + press_offset);
 
             Rect2 icon_r(
@@ -350,19 +363,19 @@ void Button::_draw(RenderingGeometry* p_geometry) {
                 icon_size.x,
                 icon_size.y
             );
-            _draw_textured_quad(p_geometry, icon, icon_r, active_icon_col * mod);
+            _draw_textured_quad(p_geometry, eff_icon, icon_r, active_icon_col * mod);
 
-            if (font.is_valid()) {
+            if (active_font.is_valid()) {
                 Vector2 text_pos(
                     std::floor(rect.position.x + (rect.size.x - text_sz.x) * 0.5f),
-                    std::floor(start_y + icon_size.y + ICON_GAP)
+                    std::floor(start_y + icon_size.y + icon_gap)
                 );
-                font->draw_text(p_geometry, text_pos, text, active_text * mod);
+                active_font->draw_text(p_geometry, text_pos, text, active_text * mod);
             }
             return;
         }
 
-        // IconLayout::Left alinea el icono a la izquierda con la etiqueta a su derecha
+        // iconlayout::left alinea el icono a la izquierda con la etiqueta a su derecha
         float pad_x = 10.0f;
         Rect2 icon_r(
             std::floor(rect.position.x + pad_x),
@@ -370,43 +383,45 @@ void Button::_draw(RenderingGeometry* p_geometry) {
             icon_size.x,
             icon_size.y
         );
-        _draw_textured_quad(p_geometry, icon, icon_r, active_icon_col * mod);
+        _draw_textured_quad(p_geometry, eff_icon, icon_r, active_icon_col * mod);
 
-        if (font.is_valid()) {
+        if (active_font.is_valid()) {
             Vector2 text_pos(
-                std::floor(icon_r.position.x + icon_r.size.x + ICON_GAP),
+                std::floor(icon_r.position.x + icon_r.size.x + icon_gap),
                 std::floor(rect.position.y + (rect.size.y - text_sz.y) * 0.5f + press_offset)
             );
-            font->draw_text(p_geometry, text_pos, text, active_text * mod);
+            active_font->draw_text(p_geometry, text_pos, text, active_text * mod);
         }
         return;
     }
 
-    // Dibuja la etiqueta centrada cuando el boton no tiene icono
-    if (show_text && font.is_valid()) {
+    // dibuja la etiqueta centrada cuando el boton no tiene icono
+    if (show_text && active_font.is_valid()) {
         Vector2 text_pos(
             std::floor(rect.position.x + (rect.size.x - text_sz.x) * 0.5f),
             std::floor(rect.position.y + (rect.size.y - text_sz.y) * 0.5f + press_offset)
         );
-        font->draw_text(p_geometry, text_pos, text, active_text * mod);
+        active_font->draw_text(p_geometry, text_pos, text, active_text * mod);
     }
 }
 
 Vector2 Button::get_minimum_size() const {
     Vector2 min_sz = get_custom_minimum_size();
-    bool has_icon  = icon.is_valid() && icon->is_valid();
+    Ref<Texture> eff_icon = _get_effective_icon();
+    bool has_icon  = eff_icon.is_valid() && eff_icon->is_valid();
     bool show_text = !text.empty() && (icon_layout != IconLayout::IconOnly);
     Vector2 text_sz = show_text ? _get_cached_text_size() : Vector2::ZERO;
+    float icon_gap  = static_cast<float>(std::max(0, get_theme_constant("h_separation")));
 
     if (has_icon) {
         if (icon_layout == IconLayout::Top) {
             min_sz.x = std::max(min_sz.x, std::max(icon_size.x, text_sz.x) + 16.0f);
-            min_sz.y = std::max(min_sz.y, icon_size.y + (show_text ? (text_sz.y + 6.0f) : 0.0f) + 14.0f);
+            min_sz.y = std::max(min_sz.y, icon_size.y + (show_text ? (text_sz.y + icon_gap) : 0.0f) + 14.0f);
         } else if (icon_layout == IconLayout::IconOnly) {
             min_sz.x = std::max(min_sz.x, icon_size.x + 12.0f);
             min_sz.y = std::max(min_sz.y, icon_size.y + 12.0f);
         } else {
-            min_sz.x = std::max(min_sz.x, icon_size.x + text_sz.x + 26.0f);
+            min_sz.x = std::max(min_sz.x, icon_size.x + text_sz.x + icon_gap + 20.0f);
             min_sz.y = std::max(min_sz.y, std::max(icon_size.y, text_sz.y) + 10.0f);
         }
     } else if (show_text) {
@@ -422,25 +437,32 @@ Vector2 Button::get_minimum_size() const {
 void Button::_bind_methods() {
     ClassDB::add_property_group<Button>("Button");
     ClassDB::add_property("text",          &Button::set_text,          &Button::get_text);
+    ClassDB::add_property("flat",          &Button::set_flat,          &Button::is_flat);
     ClassDB::add_property("disabled",      &Button::set_disabled,      &Button::is_disabled);
+    ClassDB::add_property("texture",       &Button::set_texture,       &Button::get_texture);
     ClassDB::add_property("icon",          &Button::set_icon,          &Button::get_icon);
     ClassDB::add_property("icon_modulate", &Button::set_icon_modulate, &Button::get_icon_modulate);
     ClassDB::add_property("icon_size",     &Button::set_icon_size,     &Button::get_icon_size);
     ClassDB::add_property("icon_layout",   &Button::set_icon_layout,   &Button::get_icon_layout, PropertyHint::Enum, "IconLayout");
 
-    ClassDB::add_property_group<Button>("Theme Overrides");
-    ClassDB::add_property_subgroup<Button>("Fonts");
-    ClassDB::add_property("font",           &Button::set_font,           &Button::get_font);
+    // elementos de tema declarados para el inspector y el recurso theme
+    ClassDB::bind_theme_color<Button>("font_color");
+    ClassDB::bind_theme_color<Button>("font_hover_color");
+    ClassDB::bind_theme_color<Button>("font_pressed_color");
+    ClassDB::bind_theme_color<Button>("font_disabled_color");
+    ClassDB::bind_theme_color<Button>("icon_normal_color");
+    ClassDB::bind_theme_color<Button>("icon_disabled_color");
 
-    ClassDB::add_property_subgroup<Button>("Textures");
-    ClassDB::add_property("texture",        &Button::set_texture,        &Button::get_texture);
+    ClassDB::bind_theme_constant<Button>("h_separation");
+    ClassDB::bind_theme_font<Button>("font");
+    ClassDB::bind_theme_font_size<Button>("font_size");
+    ClassDB::bind_theme_icon<Button>("icon");
 
-    ClassDB::add_property_subgroup<Button>("Styles");
-    ClassDB::add_property("style_normal",   &Button::set_style_normal,   &Button::get_style_normal);
-    ClassDB::add_property("style_hover",    &Button::set_style_hover,    &Button::get_style_hover);
-    ClassDB::add_property("style_pressed",  &Button::set_style_pressed,  &Button::get_style_pressed);
-    ClassDB::add_property("style_disabled", &Button::set_style_disabled, &Button::get_style_disabled);
-    ClassDB::add_property("style_focus",    &Button::set_style_focus,    &Button::get_style_focus);
+    ClassDB::bind_theme_stylebox<Button>("normal");
+    ClassDB::bind_theme_stylebox<Button>("hover");
+    ClassDB::bind_theme_stylebox<Button>("pressed");
+    ClassDB::bind_theme_stylebox<Button>("disabled");
+    ClassDB::bind_theme_stylebox<Button>("focus");
 
     ClassDB::bind_enum_constant<Button>("IconLayout", "Left",     IconLayout::Left);
     ClassDB::bind_enum_constant<Button>("IconLayout", "Top",      IconLayout::Top);

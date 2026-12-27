@@ -42,7 +42,7 @@ void BoxContainer::set_alignment(AlignmentMode p_alignment) {
 /*layout*/
 
 Vector2 BoxContainer::get_minimum_size() const {
-    // Recorre hijos directamente sin reservar std::vector en heap
+    // recorre hijos directamente sin reservar std::vector en heap
     Vector2 total(0.0f, 0.0f);
     size_t visible_count = 0;
     const size_t count = get_child_count();
@@ -73,60 +73,65 @@ void BoxContainer::_sort_children() {
     if (count == 0) return;
 
     Vector2 container_size = get_global_rect().size;
+    constexpr uint8_t FLAG_EXPAND = static_cast<uint8_t>(SizeFlags::Expand);
 
-    // Fast-path sin asignaciones en heap cuando la alineacion es Begin
-    if (alignment == AlignmentMode::Begin) {
-        float offset = 0.0f;
-        for (size_t i = 0; i < count; ++i) {
-            Interface* child = Object::cast_to<Interface>(get_child(i));
-            if (!child || !child->is_visible() || child->is_top_level()) continue;
-
-            Vector2 min_sz = child->get_minimum_size();
-            if (vertical) {
-                float child_w = std::max(container_size.x, min_sz.x);
-                fit_child_in_rect(child, Rect2(0.0f, offset, child_w, min_sz.y));
-                offset += min_sz.y + separation;
-            } else {
-                float child_h = std::max(container_size.y, min_sz.y);
-                fit_child_in_rect(child, Rect2(offset, 0.0f, min_sz.x, child_h));
-                offset += min_sz.x + separation;
-            }
-        }
-        return;
-    }
-
-    // Para Center/End calcula el tamano total antes de posicionar los hijos
-    float total_main = 0.0f;
+    // primera pasada: calcula tamano minimo total y suma de stretch_ratio para hijos expandibles
+    float total_min_main = 0.0f;
+    float total_stretch  = 0.0f;
     size_t visible_count = 0;
+
     for (size_t i = 0; i < count; ++i) {
         const Interface* child = Object::cast_to<Interface>(get_child(i));
         if (!child || !child->is_visible() || child->is_top_level()) continue;
 
         Vector2 min_sz = child->get_minimum_size();
-        total_main += vertical ? min_sz.y : min_sz.x;
-        if (visible_count > 0) total_main += separation;
+        total_min_main += vertical ? min_sz.y : min_sz.x;
+        if (visible_count > 0) total_min_main += separation;
+
+        uint8_t main_flags = static_cast<uint8_t>(vertical ? child->get_v_size_flags() : child->get_h_size_flags());
+        if (main_flags & FLAG_EXPAND) {
+            total_stretch += std::max(0.0f, child->get_stretch_ratio());
+        }
         visible_count++;
     }
 
     if (visible_count == 0) return;
 
-    float extra_space = std::max(0.0f, (vertical ? container_size.y : container_size.x) - total_main);
-    float offset = (alignment == AlignmentMode::Center) ? (extra_space * 0.5f) : extra_space;
+    float available_main = vertical ? container_size.y : container_size.x;
+    float extra_space    = std::max(0.0f, available_main - total_min_main);
 
+    // si ningun hijo se expande, aplica alignment (begin, center o end)
+    float offset = 0.0f;
+    if (total_stretch <= 0.0f) {
+        if (alignment == AlignmentMode::Center) {
+            offset = extra_space * 0.5f;
+        } else if (alignment == AlignmentMode::End) {
+            offset = extra_space;
+        }
+    }
+
+    // segunda pasada: asigna cada celda respetando expand, stretch_ratio y size_flags
     for (size_t i = 0; i < count; ++i) {
         Interface* child = Object::cast_to<Interface>(get_child(i));
         if (!child || !child->is_visible() || child->is_top_level()) continue;
 
         Vector2 min_sz = child->get_minimum_size();
-        if (vertical) {
-            float child_w = std::max(container_size.x, min_sz.x);
-            fit_child_in_rect(child, Rect2(0.0f, offset, child_w, min_sz.y));
-            offset += min_sz.y + separation;
-        } else {
-            float child_h = std::max(container_size.y, min_sz.y);
-            fit_child_in_rect(child, Rect2(offset, 0.0f, min_sz.x, child_h));
-            offset += min_sz.x + separation;
+        uint8_t main_flags = static_cast<uint8_t>(vertical ? child->get_v_size_flags() : child->get_h_size_flags());
+
+        float cell_main = vertical ? min_sz.y : min_sz.x;
+        if ((main_flags & FLAG_EXPAND) && total_stretch > 0.0f) {
+            cell_main += extra_space * (std::max(0.0f, child->get_stretch_ratio()) / total_stretch);
         }
+
+        if (vertical) {
+            float cell_w = std::max(container_size.x, min_sz.x);
+            fit_child_in_rect(child, Rect2(0.0f, offset, cell_w, cell_main));
+        } else {
+            float cell_h = std::max(container_size.y, min_sz.y);
+            fit_child_in_rect(child, Rect2(offset, 0.0f, cell_main, cell_h));
+        }
+
+        offset += cell_main + separation;
     }
 }
 

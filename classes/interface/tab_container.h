@@ -38,15 +38,15 @@ public:
     void set_current_tab(int p_idx);
     int get_current_tab() const { return current_tab; }
 
+    /*atajos sobre theme overrides*/
     void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
+    Ref<FontResource> get_font() const;
 
     void set_on_tab_changed(std::function<void(int)> p_callback) { on_tab_changed_callback = std::move(p_callback); }
 
 private:
     /*estado interno*/
     std::vector<String> tabs;
-    Ref<FontResource> font;
     std::function<void(int)> on_tab_changed_callback;
 
     int current_tab = -1;
@@ -74,8 +74,9 @@ public:
     void set_tabs_visible(bool p_visible);
     bool are_tabs_visible() const { return tabs_visible; }
 
+    /*atajos sobre theme overrides*/
     void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
+    Ref<FontResource> get_font() const;
 
     int get_tab_count() const;
     void set_on_tab_changed(std::function<void(int)> p_callback) { on_tab_changed_callback = std::move(p_callback); }
@@ -85,7 +86,6 @@ protected:
 
 private:
     /*estado interno*/
-    Ref<FontResource> font;
     std::function<void(int)> on_tab_changed_callback;
 
     int current_tab = 0;

@@ -25,7 +25,14 @@ class Interface : public Node {
 public:
     /*tipos y enums*/
 
-    // preajustes de anclaje rapido respecto al contenedor padre
+    // modo de posicionamiento del control respecto a su padre o ventana
+    enum class LayoutMode : uint8_t {
+        Position,
+        Anchors,
+        Container
+    };
+
+    // preajustes de anclaje rapido respecto al contenedor padre o ventana
     enum class LayoutPreset : uint8_t {
         TopLeft,
         TopRight,
@@ -37,6 +44,16 @@ public:
         CenterBottom,
         Center,
         FullRect
+    };
+
+    // banderas de dimensionado cuando el control es hijo de un contenedor
+    enum class SizeFlags : uint8_t {
+        ShrinkBegin  = 0,
+        Fill         = 1,
+        Expand       = 2,
+        ExpandFill   = 3,
+        ShrinkCenter = 4,
+        ShrinkEnd    = 8
     };
 
     // lados cardinales utilizados en anclajes y vecinos de foco
@@ -109,12 +126,31 @@ public:
     Vector2 get_global_pivot() const;
     Vector2 rotate_point_around_pivot(const Vector2& p_point, float p_radians) const;
 
+    bool is_inside_container() const;
+    void set_layout_mode(LayoutMode p_mode);
+    LayoutMode get_layout_mode() const { return is_inside_container() ? LayoutMode::Container : layout_mode; }
+
     void set_anchor(Side p_side, float p_ratio);
+    float get_anchor(Side p_side) const;
     void set_anchors_preset(LayoutPreset p_preset);
+    LayoutPreset get_anchors_preset() const { return anchors_preset; }
+
+    void set_h_size_flags(SizeFlags p_flags);
+    SizeFlags get_h_size_flags() const { return size_flags_horizontal; }
+
+    void set_v_size_flags(SizeFlags p_flags);
+    SizeFlags get_v_size_flags() const { return size_flags_vertical; }
+
+    void set_stretch_ratio(float p_ratio);
+    float get_stretch_ratio() const { return size_flags_stretch_ratio; }
 
     void set_custom_minimum_size(const Vector2& p_size);
     Vector2 get_custom_minimum_size() const { return custom_minimum_size; }
     virtual Vector2 get_minimum_size() const { return custom_minimum_size; }
+
+    // tamano de referencia de la ventana para resolver anclajes cuando no hay padre interface
+    static void set_default_viewport_size(const Vector2& p_size);
+    static Vector2 get_default_viewport_size() { return s_viewport_size; }
 
     /*tema y sobreescrituras*/
     void set_theme(const Ref<Theme>& p_theme);
@@ -158,12 +194,15 @@ public:
     void set_top_level(bool p_top_level);
     bool is_top_level() const { return (ui_flags & FLAG_TOP_LEVEL) != 0; }
 
+    void set_clip_contents(bool p_clip);
+    bool is_clip_contents_enabled() const { return (ui_flags & FLAG_CLIP_CONTENTS) != 0; }
+
     void set_modulate(const Color& p_color);
     Color get_modulate() const { return modulate; }
     Color get_global_modulate() const;
 
     // indica si el control recorta visual e interactivamente a sus hijos dentro de su rectangulo
-    virtual bool clips_children() const { return false; }
+    virtual bool clips_children() const { return is_clip_contents_enabled(); }
 
     virtual void _draw(RenderingGeometry* p_geometry) { (void)p_geometry; }
     virtual void _draw_overlay(RenderingGeometry* p_geometry) { (void)p_geometry; }
@@ -225,15 +264,16 @@ protected:
     );
 
 private:
-    /*banderas empaquetadas (1 byte en total)*/
-    static constexpr uint8_t FLAG_VISIBLE           = 1u << 0;
-    static constexpr uint8_t FLAG_TOP_LEVEL         = 1u << 1;
-    static constexpr uint8_t FLAG_REDRAW_REQUESTED  = 1u << 2;
-    static constexpr uint8_t FLAG_MOUSE_HOVERED     = 1u << 3;
-    static constexpr uint8_t FLAG_FOCUSED           = 1u << 4;
-    static constexpr uint8_t FLAG_GLOBAL_RECT_DIRTY = 1u << 5;
-    static constexpr uint8_t FLAG_ROTATION_LOCKED   = 1u << 6;
-    static constexpr uint8_t FLAG_GLOBAL_ROT_DIRTY  = 1u << 7;
+    /*banderas empaquetadas (2 bytes en total)*/
+    static constexpr uint16_t FLAG_VISIBLE           = 1u << 0;
+    static constexpr uint16_t FLAG_TOP_LEVEL         = 1u << 1;
+    static constexpr uint16_t FLAG_REDRAW_REQUESTED  = 1u << 2;
+    static constexpr uint16_t FLAG_MOUSE_HOVERED     = 1u << 3;
+    static constexpr uint16_t FLAG_FOCUSED           = 1u << 4;
+    static constexpr uint16_t FLAG_GLOBAL_RECT_DIRTY = 1u << 5;
+    static constexpr uint16_t FLAG_ROTATION_LOCKED   = 1u << 6;
+    static constexpr uint16_t FLAG_GLOBAL_ROT_DIRTY  = 1u << 7;
+    static constexpr uint16_t FLAG_CLIP_CONTENTS     = 1u << 8;
 
     /*estado interno*/
     std::array<Interface*, 4> focus_neighbors = { nullptr, nullptr, nullptr, nullptr };
@@ -258,16 +298,22 @@ private:
     float anchor_top    = 0.0f;
     float anchor_right  = 0.0f;
     float anchor_bottom = 0.0f;
+    float size_flags_stretch_ratio = 1.0f;
 
+    LayoutMode layout_mode = LayoutMode::Position;
+    LayoutPreset anchors_preset = LayoutPreset::TopLeft;
+    SizeFlags size_flags_horizontal = SizeFlags::Fill;
+    SizeFlags size_flags_vertical   = SizeFlags::Fill;
     FocusMode focus_mode = FocusMode::None;
     MouseFilter mouse_filter = MouseFilter::Stop;
-    mutable uint8_t ui_flags = FLAG_VISIBLE | FLAG_REDRAW_REQUESTED | FLAG_GLOBAL_RECT_DIRTY | FLAG_GLOBAL_ROT_DIRTY;
+    mutable uint16_t ui_flags = FLAG_VISIBLE | FLAG_REDRAW_REQUESTED | FLAG_GLOBAL_RECT_DIRTY | FLAG_GLOBAL_ROT_DIRTY;
 
     static Interface* current_hovered;
     static Interface* current_focused;
     static bool s_redraw_pending;
     static bool s_hover_dirty;
     static Vector2 s_last_mouse_pos;
+    static Vector2 s_viewport_size;
 
     ThemeOverrides& _ensure_theme_overrides();
     void _prune_theme_overrides();

@@ -10,6 +10,7 @@
 #include "core/class_db.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
+#include <string_view>
 
 /*ciclo de vida*/
 
@@ -18,7 +19,7 @@ ScrollContainer::ScrollContainer(const String& p_name) : Container(p_name) {
 }
 
 Vector2 ScrollContainer::get_minimum_size() const {
-    // Evita que el contenedor crezca al tamano minimo de su contenido desplazable
+    // evita que el contenedor crezca al tamano minimo de su contenido desplazable
     Vector2 min_sz = get_custom_minimum_size();
     return Vector2(std::max(min_sz.x, 24.0f), std::max(min_sz.y, 24.0f));
 }
@@ -108,7 +109,7 @@ void ScrollContainer::_sort_children() {
     Rect2 rect = get_global_rect();
     content_size = Vector2::ZERO;
 
-    // Selecciona el primer hijo visible no flotante como lienzo desplazable
+    // selecciona el primer hijo visible no flotante como lienzo desplazable
     Interface* content = nullptr;
     for (size_t i = 0; i < get_child_count(); ++i) {
         Interface* child_ui = Object::cast_to<Interface>(get_child(i));
@@ -142,7 +143,6 @@ void ScrollContainer::_sort_children() {
     scroll_vertical   = std::clamp(scroll_vertical,   0.0f, max_scroll_y);
 
     content->set_rotation_locked(true);
-    content->set_anchors_preset(LayoutPreset::TopLeft);
     content->set_size(content_size);
     content->set_position(Vector2(-scroll_horizontal, -scroll_vertical));
 }
@@ -152,7 +152,7 @@ void ScrollContainer::_process(float p_delta) {
 
     if (!is_visible_in_tree()) return;
 
-    // Salida rapida si no hubo evento de rueda en este frame
+    // salida rapida si no hubo evento de rueda en este frame
     Vector2 scroll = Input::get_mouse_scroll();
     if (scroll.x == 0.0f && scroll.y == 0.0f) return;
 
@@ -215,7 +215,7 @@ void ScrollContainer::_propagate_draw_internal(
 ) {
     if (!is_visible() || !p_geometry) return;
 
-    // Difiere el dibujo si el contenedor opera como nodo top_level
+    // difiere el dibujo si el contenedor opera como nodo top_level
     if (is_top_level() && !p_bypass_top_level) {
         r_overlays.push_back(this);
         return;
@@ -231,7 +231,7 @@ void ScrollContainer::_propagate_draw_internal(
         r_overlays.push_back(this);
     }
 
-    // Activa el recorte por hardware antes de dibujar la subjerarquia desplazada
+    // activa el recorte por hardware antes de dibujar la subjerarquia desplazada
     p_geometry->push_clip_rect(rect);
 
     for (size_t i = 0; i < get_child_count(); ++i) {

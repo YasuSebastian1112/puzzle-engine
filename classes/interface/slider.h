@@ -26,7 +26,7 @@ public:
     virtual void _draw(RenderingGeometry* p_geometry) override;
     virtual bool _consumes_focus_navigation(Side p_side) const override;
 
-    /*propiedades de valor*/
+    /*propiedades de rango*/
     void set_value(double p_value);
     double get_value() const { return value; }
 
@@ -39,62 +39,70 @@ public:
     void set_step(double p_step);
     double get_step() const { return step; }
 
-    void set_editable(bool p_editable);
-    bool is_editable() const { return (slider_flags & FLAG_EDITABLE) != 0; }
-
-    void set_vertical(bool p_vertical);
-    bool is_vertical() const { return (slider_flags & FLAG_VERTICAL) != 0; }
+    void set_rounded(bool p_rounded);
+    bool is_rounded() const { return (slider_flags & FLAG_ROUNDED) != 0; }
 
     double get_ratio() const;
     void set_ratio(double p_ratio);
 
-    /*dimensiones, estilos y texturas*/
+    /*propiedades de slider*/
+    void set_editable(bool p_editable);
+    bool is_editable() const { return (slider_flags & FLAG_EDITABLE) != 0; }
+
+    void set_scrollable(bool p_scrollable);
+    bool is_scrollable() const { return (slider_flags & FLAG_SCROLLABLE) != 0; }
+
+    void set_vertical(bool p_vertical);
+    bool is_vertical() const { return (slider_flags & FLAG_VERTICAL) != 0; }
+
+    void set_tick_count(int p_count);
+    int get_tick_count() const { return tick_count; }
+
+    void set_ticks_on_borders(bool p_on_borders);
+    bool get_ticks_on_borders() const { return (slider_flags & FLAG_TICKS_ON_BORDERS) != 0; }
+
     void set_grabber_radius(float p_radius);
     float get_grabber_radius() const { return grabber_radius; }
 
     void set_track_thickness(float p_thickness);
     float get_track_thickness() const { return track_thickness; }
 
-    void set_style_slider(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_slider() const { return style_slider; }
-
-    void set_style_grabber_area(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_grabber_area() const { return style_grabber_area; }
-
-    void set_style_grabber_area_highlight(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_grabber_area_highlight() const { return style_grabber_area_highlight; }
-
     void set_track_texture(const Ref<Texture>& p_tex);
     const Ref<Texture>& get_track_texture() const { return track_texture; }
 
+    /*atajos sobre theme overrides*/
+    void set_style_slider(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_slider() const;
+
+    void set_style_grabber_area(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_grabber_area() const;
+
+    void set_style_grabber_area_highlight(const Ref<StyleBox>& p_style);
+    Ref<StyleBox> get_style_grabber_area_highlight() const;
+
     void set_icon_grabber(const Ref<Texture>& p_tex);
-    const Ref<Texture>& get_icon_grabber() const { return icon_grabber; }
+    Ref<Texture> get_icon_grabber() const;
 
     void set_icon_grabber_highlight(const Ref<Texture>& p_tex);
-    const Ref<Texture>& get_icon_grabber_highlight() const { return icon_grabber_highlight; }
+    Ref<Texture> get_icon_grabber_highlight() const;
 
     void set_icon_grabber_disabled(const Ref<Texture>& p_tex);
-    const Ref<Texture>& get_icon_grabber_disabled() const { return icon_grabber_disabled; }
+    Ref<Texture> get_icon_grabber_disabled() const;
 
     void set_on_value_changed(std::function<void(double)> p_callback) { on_value_changed_callback = std::move(p_callback); }
 
 private:
     /*banderas empaquetadas (1 byte)*/
-    static constexpr uint8_t FLAG_VERTICAL = 1u << 0;
-    static constexpr uint8_t FLAG_EDITABLE = 1u << 1;
-    static constexpr uint8_t FLAG_DRAGGING = 1u << 2;
+    static constexpr uint8_t FLAG_VERTICAL         = 1u << 0;
+    static constexpr uint8_t FLAG_EDITABLE         = 1u << 1;
+    static constexpr uint8_t FLAG_DRAGGING         = 1u << 2;
+    static constexpr uint8_t FLAG_SCROLLABLE       = 1u << 3;
+    static constexpr uint8_t FLAG_ROUNDED          = 1u << 4;
+    static constexpr uint8_t FLAG_TICKS_ON_BORDERS = 1u << 5;
 
     /*estado interno*/
     std::function<void(double)> on_value_changed_callback;
-
-    Ref<StyleBox> style_slider;
-    Ref<StyleBox> style_grabber_area;
-    Ref<StyleBox> style_grabber_area_highlight;
-
     Ref<Texture> track_texture;
-    Ref<Texture> icon_grabber;
-    Ref<Texture> icon_grabber_highlight;
-    Ref<Texture> icon_grabber_disabled;
 
     double value = 0.0;
     double min_value = 0.0;
@@ -103,7 +111,8 @@ private:
 
     float grabber_radius = 7.0f;
     float track_thickness = 6.0f;
-    uint8_t slider_flags = FLAG_EDITABLE;
+    int tick_count = 0;
+    uint8_t slider_flags = FLAG_EDITABLE | FLAG_SCROLLABLE;
 
     double _sanitize_value(double p_val) const;
     void _update_value_from_mouse(const Vector2& p_mouse_pos);

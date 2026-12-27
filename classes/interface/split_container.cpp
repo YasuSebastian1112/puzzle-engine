@@ -99,7 +99,7 @@ float SplitContainer::_get_clamped_offset(const Rect2& p_rect, Interface* p_firs
 }
 
 Rect2 SplitContainer::_get_dragger_rect(const Rect2& p_rect) const {
-    // Usa el offset ya resuelto en _sort_children() en O(1) sin recalcular get_minimum_size()
+    // usa el offset ya resuelto en _sort_children() en o(1) sin recalcular get_minimum_size()
     if (is_vertical()) {
         return Rect2(p_rect.position.x, p_rect.position.y + cached_clamped_offset, p_rect.size.x, dragger_thickness);
     }
@@ -115,7 +115,6 @@ void SplitContainer::_sort_children() {
     if (!first) return;
 
     first->set_rotation_locked(true);
-    first->set_anchors_preset(LayoutPreset::TopLeft);
 
     if (!second) {
         first->set_position(Vector2::ZERO);
@@ -124,7 +123,6 @@ void SplitContainer::_sort_children() {
     }
 
     second->set_rotation_locked(true);
-    second->set_anchors_preset(LayoutPreset::TopLeft);
 
     float sep = (dragger_visibility == DraggerVisibility::HiddenCollapsed) ? 0.0f : dragger_thickness;
     float off = _get_clamped_offset(rect, first, second);
@@ -211,7 +209,7 @@ void SplitContainer::_input(const Variant& p_event) {
             return;
         }
 
-        // Hit-test en O(1) usando cached_clamped_offset
+        // hit-test en o(1) usando cached_clamped_offset
         bool was_hovering = (split_flags & FLAG_HOVERING) != 0;
         bool hovering = rect.has_point(mouse_pos) && _get_dragger_rect(rect).has_point(mouse_pos);
         if (hovering != was_hovering) {
@@ -222,7 +220,7 @@ void SplitContainer::_input(const Variant& p_event) {
         return;
     }
 
-    // Clic izquierdo: inicia o finaliza el arrastre del divisor
+    // clic izquierdo: inicia o finaliza el arrastre del divisor
     if (ev.pressed) {
         if (!Input::is_input_handled() && rect.has_point(mouse_pos) && _get_dragger_rect(rect).has_point(mouse_pos)) {
             Interface* first = nullptr;

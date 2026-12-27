@@ -40,6 +40,7 @@ void Container::_notify_parent_container() {
 void Container::queue_sort() {
     if (pending_sort) return;
     pending_sort = true;
+    _invalidate_global_rect();
     queue_redraw();
     _notify_parent_container();
 }
@@ -48,19 +49,50 @@ void Container::sort_children() {
     _sort_children();
     pending_sort = false;
     last_layout_size = get_global_rect().size;
+    last_min_size = get_minimum_size();
     last_child_count = get_child_count();
 }
 
 void Container::fit_child_in_rect(Interface* p_child, const Rect2& p_rect) {
     if (!p_child) return;
 
-    // Bloquea la rotacion local del hijo para que herede unicamente la del contenedor
+    // bloquea la rotacion local del hijo para que herede unicamente la del contenedor
     p_child->set_rotation_locked(true);
-    p_child->set_anchors_preset(LayoutPreset::TopLeft);
 
-    // El contenedor ya calculo el rect respetando el tamano minimo; evita recalcularlo recursivamente
-    p_child->set_position(p_rect.position);
-    p_child->set_size(p_rect.size);
+    Vector2 min_sz = p_child->get_minimum_size();
+    uint8_t h_flags = static_cast<uint8_t>(p_child->get_h_size_flags());
+    uint8_t v_flags = static_cast<uint8_t>(p_child->get_v_size_flags());
+
+    constexpr uint8_t FLAG_FILL   = static_cast<uint8_t>(SizeFlags::Fill);
+    constexpr uint8_t FLAG_CENTER = static_cast<uint8_t>(SizeFlags::ShrinkCenter);
+    constexpr uint8_t FLAG_END    = static_cast<uint8_t>(SizeFlags::ShrinkEnd);
+
+    // resuelve posicion y ancho horizontal segun size_flags_horizontal
+    float x = p_rect.position.x;
+    float w = p_rect.size.x;
+    if (!(h_flags & FLAG_FILL)) {
+        w = std::min(p_rect.size.x, min_sz.x);
+        if (h_flags & FLAG_CENTER) {
+            x += (p_rect.size.x - w) * 0.5f;
+        } else if (h_flags & FLAG_END) {
+            x += (p_rect.size.x - w);
+        }
+    }
+
+    // resuelve posicion y alto vertical segun size_flags_vertical
+    float y = p_rect.position.y;
+    float h = p_rect.size.y;
+    if (!(v_flags & FLAG_FILL)) {
+        h = std::min(p_rect.size.y, min_sz.y);
+        if (v_flags & FLAG_CENTER) {
+            y += (p_rect.size.y - h) * 0.5f;
+        } else if (v_flags & FLAG_END) {
+            y += (p_rect.size.y - h);
+        }
+    }
+
+    p_child->set_position(Vector2(x, y));
+    p_child->set_size(Vector2(w, h));
 }
 
 std::vector<Interface*> Container::get_visible_children() const {
@@ -82,17 +114,27 @@ void Container::_sort_children() {
 }
 
 void Container::_check_and_sort() {
-    Vector2 current_size = get_global_rect().size;
     size_t current_children = get_child_count();
     bool count_changed = (current_children != last_child_count);
 
-    // Propaga invalidacion hacia contenedores ancestros solo si cambio la estructura de hijos
-    if (count_changed) {
+    Vector2 min_sz = get_minimum_size();
+    bool min_changed = (min_sz != last_min_size);
+
+    // invalida el rectangulo global y expande size si el contenido requiere mas espacio
+    if (count_changed || min_changed) {
+        _invalidate_global_rect();
         _notify_parent_container();
+
+        Vector2 cur_sz = get_size();
+        if (cur_sz.x < min_sz.x || cur_sz.y < min_sz.y) {
+            set_size(Vector2(std::max(cur_sz.x, min_sz.x), std::max(cur_sz.y, min_sz.y)));
+        }
     }
 
-    // Reordena unicamente cuando se solicito explicitamente o cambio el tamano/hijos
-    if (pending_sort || current_size != last_layout_size || count_changed) {
+    Vector2 current_size = get_global_rect().size;
+
+    // reordena unicamente cuando se solicito explicitamente o cambio el tamano/hijos
+    if (pending_sort || current_size != last_layout_size || count_changed || min_changed) {
         sort_children();
     }
 }

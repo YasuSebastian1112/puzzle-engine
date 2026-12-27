@@ -22,9 +22,11 @@
 #include "classes/resources/font_resource.h"
 #include "classes/resources/style_box.h"
 #include "classes/resources/texture.h"
+#include "classes/resources/texture_2d.h"
 #include "globals/rendering_global/rendering_global.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <memory>
@@ -50,7 +52,7 @@ public:
 
         p_geometry->push_clip_rect(rect);
 
-        // Para fuentes usa fondo oscuro liso; para StyleBox y Texture usa ajedrezado para notar transparencias
+        // para fuentes usa fondo oscuro liso; para stylebox y texture usa ajedrezado para notar transparencias
         if (FontResource* fnt = Object::cast_to<FontResource>(resource_obj)) {
             p_geometry->draw_rect(rect, Color(0.11f, 0.13f, 0.17f, 1.0f) * mod, true);
 
@@ -163,7 +165,7 @@ void InspectorDock::refresh() {
     _rebuild_inspector();
 }
 
-/*construccion dinamica por clase, grupo y subgrupo desde ClassDB*/
+/*construccion dinamica por clase, grupo y subgrupo desde classdb*/
 
 void InspectorDock::_rebuild_inspector() {
     clear_container_children(props_vbox);
@@ -194,6 +196,9 @@ void InspectorDock::_rebuild_inspector() {
 
     syncing_ui = true;
     _build_object_sections(target_node, props_vbox, row_w, "", query);
+    if (Interface* ui = Object::cast_to<Interface>(target_node)) {
+        _build_theme_overrides_section(ui, props_vbox, row_w, query);
+    }
     syncing_ui = false;
 
     props_vbox->queue_sort();
@@ -225,7 +230,7 @@ void InspectorDock::_build_object_sections(
 
         if (visible_props.empty()) continue;
 
-        // Separador fijo de clase estilo Godot (no desplegable)
+        // separador fijo de clase estilo godot (no desplegable)
         String class_key = p_key_prefix + section_class;
         _add_class_header(p_target_vbox, section_class, p_row_w);
 
@@ -233,7 +238,7 @@ void InspectorDock::_build_object_sections(
         String current_subgroup;
 
         for (const PropertyInfo* prop : visible_props) {
-            // Omite la cabecera de grupo si repite el nombre de la propia clase
+            // omite la cabecera de grupo si repite el nombre de la propia clase
             bool group_matches_class = (prop->group == section_class);
 
             if (prop->group != current_group) {
@@ -249,7 +254,7 @@ void InspectorDock::_build_object_sections(
                 continue;
             }
 
-            // Cabecera desplegable de subgrupo (ej. Transform, Fonts, Styles)
+            // cabecera desplegable de subgrupo (ej. transform, fonts, styles)
             if (prop->subgroup != current_subgroup) {
                 current_subgroup = prop->subgroup;
                 if (!current_subgroup.empty()) {
@@ -269,8 +274,332 @@ void InspectorDock::_build_object_sections(
     }
 }
 
+/*seccion dinamica de theme overrides*/
+
+void InspectorDock::_build_theme_overrides_section(
+    Interface* p_ui,
+    VBoxContainer* p_target_vbox,
+    float p_row_w,
+    const String& p_query
+) {
+    if (!p_ui || !p_target_vbox) return;
+
+    const auto& db = ClassDB::get_singleton();
+    std::vector<ThemeItemInfo> all_items = db.get_theme_item_list(p_ui->get_class_name());
+    if (all_items.empty()) return;
+
+    // orden canonico de categorias en el inspector
+    static constexpr std::array<ThemeItemType, 6> k_types = {
+        ThemeItemType::Color,
+        ThemeItemType::Constant,
+        ThemeItemType::Font,
+        ThemeItemType::FontSize,
+        ThemeItemType::Icon,
+        ThemeItemType::StyleBox
+    };
+
+    // verifica si existe al menos un elemento visible tras aplicar el filtro de busqueda
+    bool any_visible = false;
+    for (const auto& item : all_items) {
+        String grp_low = to_lower_ascii(ClassDB::get_theme_item_group_name(item.type));
+        if (p_query.empty() || to_lower_ascii(item.name).find(p_query) != String::npos ||
+            grp_low.find(p_query) != String::npos || String("theme overrides").find(p_query) != String::npos) {
+            any_visible = true;
+            break;
+        }
+    }
+    if (!any_visible) return;
+
+    const String root_key = "ThemeOverrides";
+    _add_group_header(p_target_vbox, root_key, "Theme Overrides", p_row_w, false);
+    if (p_query.empty() && collapsed_sections.count(root_key) > 0) {
+        return;
+    }
+
+    for (ThemeItemType t : k_types) {
+        String group_label = ClassDB::get_theme_item_group_name(t);
+        String group_low   = to_lower_ascii(group_label);
+
+        std::vector<const ThemeItemInfo*> group_items;
+        for (const auto& item : all_items) {
+            if (item.type != t) continue;
+            if (!p_query.empty() && to_lower_ascii(item.name).find(p_query) == String::npos &&
+                group_low.find(p_query) == String::npos && String("theme overrides").find(p_query) == String::npos) {
+                continue;
+            }
+            group_items.push_back(&item);
+        }
+
+        if (group_items.empty()) continue;
+
+        String sub_key = root_key + "::" + group_label;
+        _add_group_header(p_target_vbox, sub_key, group_label, p_row_w, true);
+        if (p_query.empty() && collapsed_sections.count(sub_key) > 0) {
+            continue;
+        }
+
+        for (const ThemeItemInfo* item : group_items) {
+            _add_theme_override_row(p_ui, *item, p_target_vbox, p_row_w);
+        }
+    }
+}
+
+void InspectorDock::_add_theme_override_row(
+    Interface* p_ui,
+    const ThemeItemInfo& p_item,
+    VBoxContainer* p_target_vbox,
+    float p_row_w
+) {
+    if (!p_ui || !p_target_vbox) return;
+
+    const String item_name = p_item.name;
+    const String res_key   = String("ThemeOv::") + ClassDB::get_theme_override_prefix(p_item.type) + item_name;
+
+    bool has_override = false;
+    switch (p_item.type) {
+        case ThemeItemType::Color:    has_override = p_ui->has_theme_color_override(item_name);     break;
+        case ThemeItemType::Constant: has_override = p_ui->has_theme_constant_override(item_name);  break;
+        case ThemeItemType::Font:     has_override = p_ui->has_theme_font_override(item_name);      break;
+        case ThemeItemType::FontSize: has_override = p_ui->has_theme_font_size_override(item_name); break;
+        case ThemeItemType::Icon:     has_override = p_ui->has_theme_icon_override(item_name);      break;
+        case ThemeItemType::StyleBox: has_override = p_ui->has_theme_stylebox_override(item_name);  break;
+    }
+
+    constexpr float CHECK_W = 22.0f;
+    float avail_w  = std::max(110.0f, p_row_w - CHECK_W - 12.0f);
+    float label_w  = std::floor(avail_w * 0.42f);
+    float editor_w = std::floor(std::max(80.0f, avail_w - label_w));
+
+    HBoxContainer* row = new HBoxContainer("InspThemeRow_" + res_key);
+    row->set_separation(6.0f);
+    row->set_custom_minimum_size(Vector2(0.0f, 26.0f));
+    row->set_size(Vector2(p_row_w, 26.0f));
+
+    // checkbox a la izquierda para activar o limpiar la sobreescritura local
+    CheckBox* toggle_cb = new CheckBox("InspThemeCB_" + res_key);
+    toggle_cb->set_text("");
+    toggle_cb->set_box_size(14.0f);
+    toggle_cb->set_button_pressed(has_override);
+    toggle_cb->set_custom_minimum_size(Vector2(CHECK_W, 26.0f));
+    toggle_cb->set_size(Vector2(CHECK_W, 26.0f));
+    toggle_cb->set_on_toggled([this, p_ui, p_item, item_name, res_key](bool p_enabled) {
+        if (syncing_ui || !p_ui) return;
+
+        if (p_enabled) {
+            switch (p_item.type) {
+                case ThemeItemType::Color:
+                    p_ui->add_theme_color_override(item_name, p_ui->get_theme_color(item_name));
+                    break;
+                case ThemeItemType::Constant:
+                    p_ui->add_theme_constant_override(item_name, p_ui->get_theme_constant(item_name));
+                    break;
+                case ThemeItemType::Font:
+                    p_ui->add_theme_font_override(item_name, p_ui->get_theme_font(item_name));
+                    break;
+                case ThemeItemType::FontSize:
+                    p_ui->add_theme_font_size_override(item_name, p_ui->get_theme_font_size(item_name));
+                    break;
+                case ThemeItemType::Icon:
+                    p_ui->add_theme_icon_override(item_name, p_ui->get_theme_icon(item_name));
+                    break;
+                case ThemeItemType::StyleBox: {
+                    Ref<StyleBox> cur = p_ui->get_theme_stylebox(item_name);
+                    if (!cur.is_valid()) cur = Ref<StyleBox>(new StyleBoxFlat());
+                    p_ui->add_theme_stylebox_override(item_name, cur);
+                    break;
+                }
+            }
+        } else {
+            switch (p_item.type) {
+                case ThemeItemType::Color:    p_ui->remove_theme_color_override(item_name);     break;
+                case ThemeItemType::Constant: p_ui->remove_theme_constant_override(item_name);  break;
+                case ThemeItemType::Font:     p_ui->remove_theme_font_override(item_name);      break;
+                case ThemeItemType::FontSize: p_ui->remove_theme_font_size_override(item_name); break;
+                case ThemeItemType::Icon:     p_ui->remove_theme_icon_override(item_name);      break;
+                case ThemeItemType::StyleBox: p_ui->remove_theme_stylebox_override(item_name);  break;
+            }
+            expanded_resources.erase(res_key);
+        }
+
+        _notify_target_modified(item_name);
+        _rebuild_inspector();
+    });
+    row->add_child(toggle_cb);
+
+    Label* name_lbl = new Label("InspThemeLbl_" + res_key);
+    name_lbl->set_text(_prettify_name(item_name));
+    name_lbl->set_font(FontResource::get_default_font(12));
+    name_lbl->set_font_color(has_override ? EditorTheme::TEXT_MAIN : EditorTheme::TEXT_SECONDARY);
+    name_lbl->set_vertical_alignment(Label::VALIGN_CENTER);
+    name_lbl->set_custom_minimum_size(Vector2(label_w, 26.0f));
+    name_lbl->set_size(Vector2(label_w, 26.0f));
+    row->add_child(name_lbl);
+
+    Interface* editor = nullptr;
+    Object* resolved_res_obj = nullptr;
+
+    switch (p_item.type) {
+        case ThemeItemType::Color: {
+            ColorPickerButton* cpb = new ColorPickerButton("InspThemeCol_" + res_key);
+            cpb->set_edit_alpha(true);
+            cpb->set_pick_color(p_ui->get_theme_color(item_name));
+            cpb->set_custom_minimum_size(Vector2(editor_w, 26.0f));
+            cpb->set_size(Vector2(editor_w, 26.0f));
+            cpb->set_on_color_changed([this, p_ui, item_name, has_override](Color p_c) {
+                if (syncing_ui || !p_ui) return;
+                p_ui->add_theme_color_override(item_name, p_c);
+                _notify_target_modified(item_name);
+                if (!has_override) _rebuild_inspector();
+            });
+            editor = cpb;
+            break;
+        }
+
+        case ThemeItemType::Constant:
+        case ThemeItemType::FontSize: {
+            bool is_font_size = (p_item.type == ThemeItemType::FontSize);
+            SpinBox* sb = new SpinBox("InspThemeInt_" + res_key);
+            sb->set_font(FontResource::get_default_font(12));
+            sb->set_min(is_font_size ? 1.0 : -10000.0);
+            sb->set_max(is_font_size ? 256.0 : 10000.0);
+            sb->set_step(1.0);
+            sb->set_rounded(true);
+            sb->set_value(is_font_size ? p_ui->get_theme_font_size(item_name) : p_ui->get_theme_constant(item_name));
+            sb->set_custom_minimum_size(Vector2(editor_w, 26.0f));
+            sb->set_size(Vector2(editor_w, 26.0f));
+            sb->set_on_value_changed([this, p_ui, item_name, is_font_size, has_override](double p_val) {
+                if (syncing_ui || !p_ui) return;
+                int v = static_cast<int>(std::round(p_val));
+                if (is_font_size) p_ui->add_theme_font_size_override(item_name, v);
+                else              p_ui->add_theme_constant_override(item_name, v);
+                _notify_target_modified(item_name);
+                if (!has_override) _rebuild_inspector();
+            });
+            editor = sb;
+            break;
+        }
+
+        case ThemeItemType::Font:
+        case ThemeItemType::Icon:
+        case ThemeItemType::StyleBox: {
+            String base_type = (p_item.type == ThemeItemType::Font)     ? "FontResource"
+                             : (p_item.type == ThemeItemType::Icon)     ? "Texture"
+                                                                        : "StyleBox";
+
+            String display_path;
+            if (p_item.type == ThemeItemType::Font) {
+                Ref<FontResource> f = p_ui->get_theme_font(item_name);
+                if (f.is_valid()) {
+                    resolved_res_obj = f.ptr();
+                    display_path = f->get_path().empty() ? "<FontResource>" : f->get_path();
+                }
+            } else if (p_item.type == ThemeItemType::Icon) {
+                Ref<Texture> tex = p_ui->get_theme_icon(item_name);
+                if (tex.is_valid()) {
+                    resolved_res_obj = tex.ptr();
+                    display_path = tex->get_path().empty() ? ("<" + String(tex->get_class_name()) + ">") : tex->get_path();
+                }
+            } else {
+                Ref<StyleBox> sb = p_ui->get_theme_stylebox(item_name);
+                if (sb.is_valid()) {
+                    resolved_res_obj = sb.ptr();
+                    display_path = sb->get_path().empty() ? ("<" + String(sb->get_class_name()) + ">") : sb->get_path();
+                }
+            }
+
+            ResourcePicker* rp = new ResourcePicker("InspThemeRes_" + res_key);
+            rp->set_font(FontResource::get_default_font(12));
+            rp->set_base_type(base_type);
+            rp->set_allow_load(p_item.type != ThemeItemType::StyleBox);
+            rp->set_resource_path(display_path);
+            rp->set_custom_minimum_size(Vector2(editor_w, 26.0f));
+            rp->set_size(Vector2(editor_w, 26.0f));
+
+            rp->set_on_inspect_requested([this, res_key]() {
+                if (expanded_resources.count(res_key)) expanded_resources.erase(res_key);
+                else                                   expanded_resources.insert(res_key);
+                _rebuild_inspector();
+            });
+
+            rp->set_on_resource_created([this, p_ui, p_item, item_name, res_key](const String& p_res_cls) {
+                if (syncing_ui || !p_ui) return;
+                Object* inst = ClassDB::get_singleton().instantiate(p_res_cls);
+                if (!inst) return;
+
+                bool applied = false;
+                if (p_item.type == ThemeItemType::StyleBox) {
+                    if (StyleBox* sb = Object::cast_to<StyleBox>(inst)) {
+                        p_ui->add_theme_stylebox_override(item_name, Ref<StyleBox>(sb));
+                        applied = true;
+                    }
+                } else if (p_item.type == ThemeItemType::Icon) {
+                    if (Texture* tex = Object::cast_to<Texture>(inst)) {
+                        p_ui->add_theme_icon_override(item_name, Ref<Texture>(tex));
+                        applied = true;
+                    }
+                }
+
+                if (!applied) {
+                    delete inst;
+                    return;
+                }
+
+                expanded_resources.insert(res_key);
+                _notify_target_modified(item_name);
+                _rebuild_inspector();
+            });
+
+            auto apply_loaded_path = [this, p_ui, p_item, item_name, res_key](const String& p_path) {
+                if (syncing_ui || !p_ui) return;
+
+                if (p_path.empty()) {
+                    if (p_item.type == ThemeItemType::Font)     p_ui->remove_theme_font_override(item_name);
+                    else if (p_item.type == ThemeItemType::Icon) p_ui->remove_theme_icon_override(item_name);
+                    else                                         p_ui->remove_theme_stylebox_override(item_name);
+                    expanded_resources.erase(res_key);
+                } else {
+                    String resolved = resolve_res_path(p_path);
+                    if (p_item.type == ThemeItemType::Font) {
+                        uint32_t sz = static_cast<uint32_t>(std::max(1, p_ui->get_theme_font_size("font_size")));
+                        Ref<FontResource> fnt = FontResource::load_cached(resolved, sz);
+                        if (fnt.is_valid()) p_ui->add_theme_font_override(item_name, fnt);
+                    } else if (p_item.type == ThemeItemType::Icon) {
+                        Ref<Texture2D> tex = Texture2D::load_cached(resolved, true);
+                        if (tex.is_valid()) p_ui->add_theme_icon_override(item_name, Ref<Texture>(tex));
+                    }
+                }
+
+                _notify_target_modified(item_name);
+                _rebuild_inspector();
+            };
+
+            rp->set_on_resource_changed(apply_loaded_path);
+
+            rp->set_on_load_requested([this, base_type, apply_loaded_path]() {
+                if (syncing_ui) return;
+                _open_file_dialog_for_type(base_type, apply_loaded_path);
+            });
+
+            editor = rp;
+            break;
+        }
+    }
+
+    if (editor) {
+        row->add_child(editor);
+        p_target_vbox->add_child(row);
+
+        // despliega el sub-inspector inline cuando el recurso de tema esta expandido
+        if (resolved_res_obj && expanded_resources.count(res_key) > 0) {
+            _add_resource_sub_inspector(resolved_res_obj, p_target_vbox, std::max(140.0f, p_row_w - 6.0f), res_key + "::");
+        }
+    } else {
+        delete row;
+    }
+}
+
 void InspectorDock::_add_class_header(VBoxContainer* p_target_vbox, const String& p_class_name, float p_row_w) {
-    // Barra separadora fija de clase estilo Godot (sin flecha ni colapso)
+    // barra separadora fija de clase estilo godot (sin flecha ni colapso)
     static Ref<StyleBox> class_banner_style = EditorTheme::make_flat(
         Color(0.15f, 0.18f, 0.24f, 1.0f),
         EditorTheme::BORDER_SUBTLE,
@@ -350,7 +679,7 @@ void InspectorDock::_add_property_row(
     row->add_child(editor);
     p_target_vbox->add_child(row);
 
-    // Despliega el sub-inspector inline debajo de la fila si este recurso esta expandido
+    // despliega el sub-inspector inline debajo de la fila si este recurso esta expandido
     if (p_prop.type == PropertyType::Resource) {
         String res_key = p_key_prefix + p_prop.name;
         if (expanded_resources.count(res_key) > 0) {
@@ -381,7 +710,7 @@ void InspectorDock::_add_resource_sub_inspector(
 
     float inner_w = std::max(120.0f, p_row_w - 16.0f);
 
-    // Muestra previsualizacion visual cuando el recurso es StyleBox, Texture o FontResource
+    // muestra previsualizacion visual cuando el recurso es stylebox, texture o fontresource
     bool can_preview = Object::cast_to<StyleBox>(p_res_obj) != nullptr
                     || Object::cast_to<Texture>(p_res_obj) != nullptr
                     || Object::cast_to<FontResource>(p_res_obj) != nullptr;
@@ -393,7 +722,7 @@ void InspectorDock::_add_resource_sub_inspector(
         sub_vbox->add_child(preview);
     }
 
-    // Construye recursivamente todas las propiedades editables del recurso (si tiene)
+    // construye recursivamente todas las propiedades editables del recurso
     _build_object_sections(p_res_obj, sub_vbox, inner_w, p_key_prefix, "");
 
     sub_vbox->queue_sort();
@@ -642,14 +971,14 @@ Interface* InspectorDock::_create_editor_widget(
             rp->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
             rp->set_size(Vector2(p_editor_w, 26.0f));
 
-            // Clic en el cuerpo del picker: despliega o colapsa el sub-inspector del recurso
+            // clic en el cuerpo del picker: despliega o colapsa el sub-inspector del recurso
             rp->set_on_inspect_requested([this, res_key]() {
                 if (expanded_resources.count(res_key)) expanded_resources.erase(res_key);
                 else                                   expanded_resources.insert(res_key);
                 _rebuild_inspector();
             });
 
-            // Creacion de un nuevo recurso inline desde ClassDB y despliegue inmediato
+            // creacion de un nuevo recurso inline desde classdb y despliegue inmediato
             rp->set_on_resource_created([this, p_obj, prop_name, res_key](const String& p_res_cls) {
                 if (syncing_ui || !p_obj) return;
                 Object* inst = ClassDB::get_singleton().instantiate(p_res_cls);
@@ -659,13 +988,12 @@ Interface* InspectorDock::_create_editor_widget(
                         return;
                     }
                     expanded_resources.insert(res_key);
-                    if (Interface* ui = Object::cast_to<Interface>(target_node)) ui->queue_redraw();
-                    if (on_property_changed_cb) on_property_changed_cb(target_node, prop_name);
+                    _notify_target_modified(prop_name);
                     _rebuild_inspector();
                 }
             });
 
-            // Opcion "Cargar...": delega al callback externo o abre FileDialog en res://
+            // opcion cargar: delega al callback externo o abre filedialog en res://
             rp->set_on_load_requested([this, p_obj, prop_name, base_type]() {
                 if (syncing_ui || !p_obj) return;
                 if (on_load_resource_requested_cb) {
@@ -675,14 +1003,13 @@ Interface* InspectorDock::_create_editor_widget(
                 }
             });
 
-            // Asignacion por ruta de archivo (drag & drop / FileDialog) o limpieza del recurso
+            // asignacion por ruta de archivo (drag & drop / filedialog) o limpieza del recurso
             rp->set_on_resource_changed([this, p_obj, prop_name, res_key](const String& p_path) {
                 if (syncing_ui || !p_obj) return;
                 if (p_path.empty()) {
                     ClassDB::get_singleton().set_property_object(p_obj, p_obj->get_class_name(), prop_name, nullptr);
                     expanded_resources.erase(res_key);
-                    if (Interface* ui = Object::cast_to<Interface>(target_node)) ui->queue_redraw();
-                    if (on_property_changed_cb) on_property_changed_cb(target_node, prop_name);
+                    _notify_target_modified(prop_name);
                     _rebuild_inspector();
                 } else {
                     _apply_property(p_obj, prop_name, { resolve_res_path(p_path) });
@@ -695,15 +1022,17 @@ Interface* InspectorDock::_create_editor_widget(
     }
 }
 
-void InspectorDock::_open_resource_file_dialog(Object* p_obj, const String& p_prop_name, const String& p_base_type) {
-    if (!p_obj || !target_node) return;
+/*dialogo de carga y aplicacion de cambios*/
+
+void InspectorDock::_open_file_dialog_for_type(const String& p_base_type, std::function<void(const String&)> p_on_selected) {
+    if (!target_node || !p_on_selected) return;
 
     auto dlg = std::make_shared<FileDialog>();
     dlg->set_file_mode(FileDialog::FileMode::OpenFile);
     dlg->set_access(FileDialog::Access::Resources);
     dlg->clear_filters();
 
-    // Registra primero los filtros especificos del tipo de recurso y al final todos los archivos
+    // registra primero los filtros especificos del tipo de recurso y al final todos los archivos
     std::vector<String> exts = ResourcePicker::get_extensions_for_type(p_base_type);
     if (!exts.empty()) {
         String combined;
@@ -718,16 +1047,34 @@ void InspectorDock::_open_resource_file_dialog(Object* p_obj, const String& p_pr
     }
     dlg->add_filter("*.*", "Todos los archivos (*.*)");
 
-    // Captura el nodo inspeccionado actual para ignorar la respuesta si el usuario cambio de seleccion
+    // captura el nodo inspeccionado actual para ignorar la respuesta si cambio la seleccion
     Node* expected_target = target_node;
-    dlg->set_on_file_selected([this, expected_target, p_obj, p_prop_name](const String& p_selected_path) {
+    dlg->set_on_file_selected([this, expected_target, cb = std::move(p_on_selected)](const String& p_selected_path) {
         if (!target_node || target_node != expected_target || p_selected_path.empty()) return;
-        _apply_property(p_obj, p_prop_name, { resolve_res_path(p_selected_path) });
-        _rebuild_inspector();
+        cb(p_selected_path);
     });
 
     if (dlg->popup(Size2i(860, 520), Point2i(200, 120), "res://")) {
         RenderingGlobal::get().register_window(dlg);
+    }
+}
+
+void InspectorDock::_open_resource_file_dialog(Object* p_obj, const String& p_prop_name, const String& p_base_type) {
+    if (!p_obj) return;
+    _open_file_dialog_for_type(p_base_type, [this, p_obj, p_prop_name](const String& p_selected_path) {
+        _apply_property(p_obj, p_prop_name, { resolve_res_path(p_selected_path) });
+        _rebuild_inspector();
+    });
+}
+
+void InspectorDock::_notify_target_modified(const String& p_prop_name) {
+    if (Interface* ui = Object::cast_to<Interface>(target_node)) {
+        ui->queue_redraw();
+    }
+    queue_redraw();
+
+    if (on_property_changed_cb) {
+        on_property_changed_cb(target_node, p_prop_name);
     }
 }
 
@@ -740,15 +1087,7 @@ void InspectorDock::_apply_property(Object* p_obj, const String& p_prop_name, co
         lbl_header->set_text(target_node->get_name() + "  (" + target_node->get_class_name() + ")");
     }
 
-    // Refresca el nodo raiz inspeccionado (Viewport 2D) y la previsualizacion del sub-inspector
-    if (Interface* ui = Object::cast_to<Interface>(target_node)) {
-        ui->queue_redraw();
-    }
-    queue_redraw();
-
-    if (on_property_changed_cb) {
-        on_property_changed_cb(target_node, p_prop_name);
-    }
+    _notify_target_modified(p_prop_name);
 }
 
 /*layout adaptable y procesamiento*/

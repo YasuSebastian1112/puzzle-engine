@@ -73,7 +73,7 @@ void SpinBox::_commit_text_edit() {
             double parsed = std::stod(edit_buffer);
             set_value(parsed);
         } catch (...) {
-            // Mantiene el valor previo si la entrada no es numerica valida
+            // mantiene el valor previo si la entrada no es numerica valida
         }
     }
 
@@ -173,11 +173,15 @@ void SpinBox::set_suffix(const String& p_suffix) {
     }
 }
 
+/*atajos sobre theme overrides*/
+
 void SpinBox::set_font(const Ref<FontResource>& p_font) {
-    if (font != p_font) {
-        font = p_font;
-        queue_redraw();
-    }
+    if (p_font.is_valid()) add_theme_font_override("font", p_font);
+    else                   remove_theme_font_override("font");
+}
+
+Ref<FontResource> SpinBox::get_font() const {
+    return get_theme_font("font");
 }
 
 /*procesamiento y render*/
@@ -224,7 +228,7 @@ void SpinBox::_process(float p_delta) {
         }
     }
 
-    // Distingue entre arrastre horizontal y clic simple para activar escritura
+    // distingue entre arrastre horizontal y clic simple para activar escritura
     if (sb_flags & FLAG_MOUSE_PRESSED) {
         if (Input::is_mouse_button_pressed(MouseButton::Left)) {
             float delta_px = mouse_pos.x - drag_start_x;
@@ -244,7 +248,7 @@ void SpinBox::_process(float p_delta) {
         }
     }
 
-    // Procesamiento de entrada de texto cuando la edicion directa esta activa
+    // procesamiento de entrada de texto cuando la edicion directa esta activa
     if (is_editing_text()) {
         if (!has_focus()) {
             _commit_text_edit();
@@ -356,11 +360,24 @@ void SpinBox::_draw(RenderingGeometry* p_geometry) {
     bool editable_now = is_editable();
     bool editing_now  = is_editing_text();
 
-    Color bg_col = editable_now ? Color(0.11f, 0.13f, 0.17f, 1.0f) : Color(0.09f, 0.09f, 0.11f, 0.7f);
+    // dibuja fondo usando stylebox del tema si existe o rectangulo por defecto
+    Ref<StyleBox> bg_sb = get_theme_stylebox("normal");
     Color border_col = has_focus() ? Color(0.24f, 0.62f, 0.96f, 1.0f) : Color(0.30f, 0.34f, 0.42f, 1.0f);
 
-    p_geometry->draw_rect(rect, bg_col * mod, true);
-    p_geometry->draw_rect(rect, border_col * mod, false, has_focus() ? 2.0f : 1.0f);
+    if (bg_sb.is_valid()) {
+        bg_sb->draw(p_geometry, rect, mod);
+    } else {
+        Color bg_col = editable_now ? Color(0.11f, 0.13f, 0.17f, 1.0f) : Color(0.09f, 0.09f, 0.11f, 0.7f);
+        p_geometry->draw_rect(rect, bg_col * mod, true);
+        p_geometry->draw_rect(rect, border_col * mod, false, has_focus() ? 2.0f : 1.0f);
+    }
+
+    if (has_focus()) {
+        Ref<StyleBox> focus_sb = get_theme_stylebox("focus");
+        if (focus_sb.is_valid()) {
+            focus_sb->draw(p_geometry, rect, mod);
+        }
+    }
 
     Rect2 up_r = _get_up_button_rect(rect);
     Rect2 down_r = _get_down_button_rect(rect);
@@ -371,7 +388,7 @@ void SpinBox::_draw(RenderingGeometry* p_geometry) {
     p_geometry->draw_rect(down_r, btn_bg * mod, true);
     p_geometry->draw_rect(down_r, border_col * mod, false, 1.0f);
 
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(15);
+    Ref<FontResource> active_font = get_theme_font("font");
     if (active_font.is_valid()) {
         String display = editing_now ? edit_buffer : _format_value();
         float line_h = active_font->get_line_height();
@@ -386,7 +403,14 @@ void SpinBox::_draw(RenderingGeometry* p_geometry) {
                                   Color(0.20f, 0.52f, 0.86f, 0.45f) * mod, true);
         }
 
-        Color text_col = editable_now ? Color(0.95f, 0.95f, 0.98f, 1.0f) : Color(0.65f, 0.65f, 0.70f, 0.7f);
+        Color col_normal = has_theme_color_override("font_color")
+            ? get_theme_color("font_color")
+            : Color(0.95f, 0.95f, 0.98f, 1.0f);
+        Color col_disabled = has_theme_color_override("font_uneditable_color")
+            ? get_theme_color("font_uneditable_color")
+            : Color(0.65f, 0.65f, 0.70f, 0.7f);
+        Color text_col = editable_now ? col_normal : col_disabled;
+
         if (!display.empty()) {
             active_font->draw_text(p_geometry, text_pos, display, text_col * mod);
         }
@@ -395,7 +419,7 @@ void SpinBox::_draw(RenderingGeometry* p_geometry) {
             size_t clamped_col = std::min(caret_column, edit_buffer.size());
             float caret_x = text_pos.x + active_font->get_string_size(edit_buffer.substr(0, clamped_col)).x;
             caret_x = std::min(caret_x, up_r.position.x - 4.0f);
-            p_geometry->draw_rect(Rect2(caret_x, text_pos.y, 1.5f, line_h), Color(0.95f, 0.96f, 0.98f, 1.0f) * mod, true);
+            p_geometry->draw_rect(Rect2(caret_x, text_pos.y, 1.5f, line_h), col_normal * mod, true);
         }
 
         Vector2 plus_sz = active_font->get_string_size("+");
@@ -437,8 +461,14 @@ void SpinBox::_bind_methods() {
     ClassDB::add_property("prefix",             &SpinBox::set_prefix,             &SpinBox::get_prefix);
     ClassDB::add_property("suffix",             &SpinBox::set_suffix,             &SpinBox::get_suffix);
 
-    ClassDB::add_property_group<SpinBox>("Theme Overrides");
-    ClassDB::add_property("font", &SpinBox::set_font, &SpinBox::get_font);
+    // elementos de tema equivalentes a spinbox
+    ClassDB::bind_theme_color<SpinBox>("font_color");
+    ClassDB::bind_theme_color<SpinBox>("font_uneditable_color");
+    ClassDB::bind_theme_font<SpinBox>("font");
+    ClassDB::bind_theme_font_size<SpinBox>("font_size");
+    ClassDB::bind_theme_icon<SpinBox>("updown");
+    ClassDB::bind_theme_stylebox<SpinBox>("normal");
+    ClassDB::bind_theme_stylebox<SpinBox>("focus");
 
     ClassDB::add_signal<SpinBox>("value_changed", {}, "Input");
 }

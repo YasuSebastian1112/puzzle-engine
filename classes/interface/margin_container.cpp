@@ -17,23 +17,42 @@ MarginContainer::MarginContainer(const String& p_name)
 
 /*margenes*/
 
-void MarginContainer::set_margin_left(float p_val)   { if (margin_left != p_val)   { margin_left   = p_val; queue_sort(); } }
-void MarginContainer::set_margin_top(float p_val)    { if (margin_top != p_val)    { margin_top    = p_val; queue_sort(); } }
-void MarginContainer::set_margin_right(float p_val)  { if (margin_right != p_val)  { margin_right  = p_val; queue_sort(); } }
-void MarginContainer::set_margin_bottom(float p_val) { if (margin_bottom != p_val) { margin_bottom = p_val; queue_sort(); } }
+void MarginContainer::set_margin_left(float p_val) {
+    float v = std::max(0.0f, p_val);
+    if (margin_left != v) { margin_left = v; queue_sort(); }
+}
+
+void MarginContainer::set_margin_top(float p_val) {
+    float v = std::max(0.0f, p_val);
+    if (margin_top != v) { margin_top = v; queue_sort(); }
+}
+
+void MarginContainer::set_margin_right(float p_val) {
+    float v = std::max(0.0f, p_val);
+    if (margin_right != v) { margin_right = v; queue_sort(); }
+}
+
+void MarginContainer::set_margin_bottom(float p_val) {
+    float v = std::max(0.0f, p_val);
+    if (margin_bottom != v) { margin_bottom = v; queue_sort(); }
+}
 
 void MarginContainer::set_margins(float p_all) {
     set_margins(p_all, p_all, p_all, p_all);
 }
 
 void MarginContainer::set_margins(float p_left, float p_top, float p_right, float p_bottom) {
-    if (margin_left == p_left && margin_top == p_top && margin_right == p_right && margin_bottom == p_bottom) {
+    float l = std::max(0.0f, p_left);
+    float t = std::max(0.0f, p_top);
+    float r = std::max(0.0f, p_right);
+    float b = std::max(0.0f, p_bottom);
+    if (margin_left == l && margin_top == t && margin_right == r && margin_bottom == b) {
         return;
     }
-    margin_left   = p_left;
-    margin_top    = p_top;
-    margin_right  = p_right;
-    margin_bottom = p_bottom;
+    margin_left   = l;
+    margin_top    = t;
+    margin_right  = r;
+    margin_bottom = b;
     queue_sort();
 }
 

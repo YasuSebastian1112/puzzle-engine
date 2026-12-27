@@ -722,5 +722,8 @@ void ColorPickerButton::_bind_methods() {
     ClassDB::bind_enum_constant<ColorPickerButton>("ColorMode",   "HSV",          ColorMode::HSV);
     ClassDB::bind_enum_constant<ColorPickerButton>("ColorMode",   "Linear",       ColorMode::Linear);
 
+    ClassDB::bind_theme_icon<ColorPickerButton>("bg");
+    ClassDB::bind_theme_stylebox<ColorPickerButton>("popup_panel");
+
     ClassDB::add_signal<ColorPickerButton>("color_changed", {}, "Input");
 }

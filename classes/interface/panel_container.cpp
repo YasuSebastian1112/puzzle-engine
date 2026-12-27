@@ -10,43 +10,32 @@
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
 
-/*estilo compartido*/
-
-static const Ref<StyleBox>& get_default_panel_container_style() {
-    static Ref<StyleBox> style = []() {
-        StyleBoxFlat* sb = new StyleBoxFlat();
-        sb->set_bg_color(Color(0.11f, 0.13f, 0.18f, 0.94f));
-        sb->set_border_color(Color(0.26f, 0.30f, 0.38f, 1.0f));
-        sb->set_border_width(1.0f);
-        sb->set_content_margins_all(10.0f);
-        return Ref<StyleBox>(sb);
-    }();
-    return style;
-}
-
 /*ciclo de vida*/
 
-PanelContainer::PanelContainer(const String& p_name) : Container(p_name) {
-}
-
-void PanelContainer::_ensure_default_style() const {
-    if (!panel_style.is_valid()) {
-        const_cast<PanelContainer*>(this)->panel_style = get_default_panel_container_style();
-    }
+PanelContainer::PanelContainer(const String& p_name)
+    : Container(p_name) {
 }
 
 /*estilo y layout*/
 
 void PanelContainer::set_panel_style(const Ref<StyleBox>& p_style) {
-    if (panel_style != p_style) {
-        panel_style = p_style;
-        queue_sort();
+    // delega al sistema de sobreescrituras de tema para mantener compatibilidad con codigo existente
+    if (p_style.is_valid()) {
+        add_theme_stylebox_override("panel", p_style);
+    } else {
+        remove_theme_stylebox_override("panel");
     }
 }
 
-Vector2 PanelContainer::get_minimum_size() const {
-    _ensure_default_style();
+Ref<StyleBox> PanelContainer::get_panel_style() const {
+    return get_theme_stylebox("panel");
+}
 
+void PanelContainer::_on_theme_changed() {
+    queue_sort();
+}
+
+Vector2 PanelContainer::get_minimum_size() const {
     Vector2 max_sz(0.0f, 0.0f);
     const size_t count = get_child_count();
     for (size_t i = 0; i < count; ++i) {
@@ -58,8 +47,9 @@ Vector2 PanelContainer::get_minimum_size() const {
         max_sz.y = std::max(max_sz.y, min_sz.y);
     }
 
-    if (panel_style.is_valid()) {
-        max_sz += panel_style->get_minimum_size();
+    Ref<StyleBox> style = get_theme_stylebox("panel");
+    if (style.is_valid()) {
+        max_sz += style->get_minimum_size();
     }
 
     Vector2 custom = get_custom_minimum_size();
@@ -67,14 +57,13 @@ Vector2 PanelContainer::get_minimum_size() const {
 }
 
 void PanelContainer::_sort_children() {
-    _ensure_default_style();
-
     Vector2 container_size = get_global_rect().size;
+    Ref<StyleBox> style = get_theme_stylebox("panel");
 
-    float ml = panel_style.is_valid() ? panel_style->get_content_margin_left()   : 0.0f;
-    float mt = panel_style.is_valid() ? panel_style->get_content_margin_top()    : 0.0f;
-    float mr = panel_style.is_valid() ? panel_style->get_content_margin_right()  : 0.0f;
-    float mb = panel_style.is_valid() ? panel_style->get_content_margin_bottom() : 0.0f;
+    float ml = style.is_valid() ? style->get_content_margin_left()   : 0.0f;
+    float mt = style.is_valid() ? style->get_content_margin_top()    : 0.0f;
+    float mr = style.is_valid() ? style->get_content_margin_right()  : 0.0f;
+    float mb = style.is_valid() ? style->get_content_margin_bottom() : 0.0f;
 
     float inner_w = std::max(0.0f, container_size.x - ml - mr);
     float inner_h = std::max(0.0f, container_size.y - mt - mb);
@@ -91,18 +80,16 @@ void PanelContainer::_sort_children() {
 
 void PanelContainer::_draw(RenderingGeometry* p_geometry) {
     Container::_draw(p_geometry);
-
     if (!p_geometry) return;
 
-    _ensure_default_style();
-    if (panel_style.is_valid()) {
-        panel_style->draw(p_geometry, get_global_rect(), get_global_modulate());
+    Ref<StyleBox> style = get_theme_stylebox("panel");
+    if (style.is_valid()) {
+        style->draw(p_geometry, get_global_rect(), get_global_modulate());
     }
 }
 
 /*registro de clase*/
 
 void PanelContainer::_bind_methods() {
-    ClassDB::add_property_group<PanelContainer>("Theme Overrides");
-    ClassDB::add_property("panel_style", &PanelContainer::set_panel_style, &PanelContainer::get_panel_style);
+    ClassDB::bind_theme_stylebox<PanelContainer>("panel");
 }

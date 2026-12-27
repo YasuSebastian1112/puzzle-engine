@@ -27,15 +27,17 @@ void GridContainer::set_columns(int p_columns) {
 }
 
 void GridContainer::set_h_separation(float p_sep) {
-    if (h_separation != p_sep) {
-        h_separation = p_sep;
+    float v = std::max(0.0f, p_sep);
+    if (h_separation != v) {
+        h_separation = v;
         queue_sort();
     }
 }
 
 void GridContainer::set_v_separation(float p_sep) {
-    if (v_separation != p_sep) {
-        v_separation = p_sep;
+    float v = std::max(0.0f, p_sep);
+    if (v_separation != v) {
+        v_separation = v;
         queue_sort();
     }
 }
@@ -60,7 +62,7 @@ Vector2 GridContainer::get_minimum_size() const {
     std::vector<float> col_widths(cols, 0.0f);
     std::vector<float> row_heights(rows, 0.0f);
 
-    // Determina el ancho maximo por columna y el alto maximo por fila sin reservar vector de hijos
+    // determina el ancho maximo por columna y el alto maximo por fila
     size_t idx = 0;
     for (size_t i = 0; i < total_children; ++i) {
         const Interface* child = Object::cast_to<Interface>(get_child(i));
@@ -90,9 +92,12 @@ void GridContainer::_sort_children() {
 
     size_t cols = static_cast<size_t>(std::max(1, columns));
     size_t rows = (children.size() + cols - 1) / cols;
+    constexpr uint8_t FLAG_EXPAND = static_cast<uint8_t>(SizeFlags::Expand);
 
     std::vector<float> col_widths(cols, 0.0f);
     std::vector<float> row_heights(rows, 0.0f);
+    std::vector<float> col_stretch(cols, 0.0f);
+    std::vector<float> row_stretch(rows, 0.0f);
 
     for (size_t i = 0; i < children.size(); ++i) {
         size_t c = i % cols;
@@ -100,9 +105,46 @@ void GridContainer::_sort_children() {
         Vector2 min_sz = children[i]->get_minimum_size();
         col_widths[c]  = std::max(col_widths[c],  min_sz.x);
         row_heights[r] = std::max(row_heights[r], min_sz.y);
+
+        float ratio = std::max(0.0f, children[i]->get_stretch_ratio());
+        if (static_cast<uint8_t>(children[i]->get_h_size_flags()) & FLAG_EXPAND) {
+            col_stretch[c] = std::max(col_stretch[c], ratio);
+        }
+        if (static_cast<uint8_t>(children[i]->get_v_size_flags()) & FLAG_EXPAND) {
+            row_stretch[r] = std::max(row_stretch[r], ratio);
+        }
     }
 
-    // Posiciona cada celda acumulando coordenadas de inicio al vuelo sin vectores extra
+    // distribuye espacio sobrante entre columnas y filas expandibles segun stretch_ratio
+    Vector2 container_size = get_global_rect().size;
+
+    float min_w = (cols > 1) ? static_cast<float>(cols - 1) * h_separation : 0.0f;
+    float sum_col_stretch = 0.0f;
+    for (size_t c = 0; c < cols; ++c) { min_w += col_widths[c]; sum_col_stretch += col_stretch[c]; }
+
+    float extra_w = std::max(0.0f, container_size.x - min_w);
+    if (extra_w > 0.0f && sum_col_stretch > 0.0f) {
+        for (size_t c = 0; c < cols; ++c) {
+            if (col_stretch[c] > 0.0f) {
+                col_widths[c] += extra_w * (col_stretch[c] / sum_col_stretch);
+            }
+        }
+    }
+
+    float min_h = (rows > 1) ? static_cast<float>(rows - 1) * v_separation : 0.0f;
+    float sum_row_stretch = 0.0f;
+    for (size_t r = 0; r < rows; ++r) { min_h += row_heights[r]; sum_row_stretch += row_stretch[r]; }
+
+    float extra_h = std::max(0.0f, container_size.y - min_h);
+    if (extra_h > 0.0f && sum_row_stretch > 0.0f) {
+        for (size_t r = 0; r < rows; ++r) {
+            if (row_stretch[r] > 0.0f) {
+                row_heights[r] += extra_h * (row_stretch[r] / sum_row_stretch);
+            }
+        }
+    }
+
+    // posiciona cada celda acumulando coordenadas de inicio al vuelo
     float cur_y = 0.0f;
     for (size_t r = 0; r < rows; ++r) {
         float cur_x = 0.0f;

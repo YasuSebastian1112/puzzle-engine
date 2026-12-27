@@ -16,7 +16,7 @@ class ScrollContainer : public Container {
 public:
     /*tipos y enums*/
 
-    // Politica de desplazamiento y visibilidad de barra por eje
+    // politica de desplazamiento y visibilidad de barra por eje
     enum class ScrollMode : uint8_t {
         Disabled,
         Auto,

@@ -16,7 +16,7 @@ class BoxContainer : public Container {
 public:
     /*tipos y enums*/
 
-    // Alineacion del bloque de hijos a lo largo del eje principal
+    // alineacion del bloque de hijos a lo largo del eje principal
     enum class AlignmentMode : uint8_t {
         Begin,
         Center,

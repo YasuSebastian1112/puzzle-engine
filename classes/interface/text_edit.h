@@ -12,6 +12,7 @@
 #include "classes/resources/font_resource.h"
 #include "classes/resources/style_box.h"
 #include "globals/input/key_codes.h"
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -60,9 +61,6 @@ public:
     void set_tab_size(int p_spaces);
     int get_tab_size() const { return tab_size; }
 
-    void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
-
     /*cursor, seleccion y comandos*/
     size_t get_line_count() const { return lines.size(); }
     String get_line(size_t p_line) const;
@@ -91,15 +89,18 @@ public:
     void redo();
     void clear();
 
-    /*estilos*/
+    /*atajos sobre theme overrides*/
+    void set_font(const Ref<FontResource>& p_font);
+    Ref<FontResource> get_font() const;
+
     void set_style_normal(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_normal() const { return style_normal; }
+    Ref<StyleBox> get_style_normal() const;
 
     void set_style_focus(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_focus() const { return style_focus; }
+    Ref<StyleBox> get_style_focus() const;
 
     void set_style_read_only(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_read_only() const { return style_read_only; }
+    Ref<StyleBox> get_style_read_only() const;
 
     /*zoom y resaltado*/
     void set_zoom_enabled(bool p_enabled) { zoom_enabled = p_enabled; }
@@ -125,11 +126,6 @@ private:
     /*estado interno*/
     std::vector<String> lines = { "" };
     String placeholder_text = "";
-    Ref<FontResource> font;
-
-    Ref<StyleBox> style_normal;
-    Ref<StyleBox> style_focus;
-    Ref<StyleBox> style_read_only;
 
     size_t caret_line = 0;
     size_t caret_column = 0;
@@ -142,14 +138,6 @@ private:
     float scroll_x = 0.0f;
     float scroll_y = 0.0f;
     float max_scroll_y = 0.0f;
-
-    Color color_text         = Color(0.94f, 0.95f, 0.98f, 1.0f);
-    Color color_placeholder  = Color(0.50f, 0.53f, 0.60f, 0.85f);
-    Color color_caret        = Color(0.95f, 0.96f, 0.98f, 1.0f);
-    Color color_gutter_bg    = Color(0.08f, 0.09f, 0.12f, 1.0f);
-    Color color_line_number  = Color(0.46f, 0.50f, 0.58f, 1.0f);
-    Color color_current_line = Color(0.16f, 0.19f, 0.25f, 0.70f);
-    Color color_selection    = Color(0.20f, 0.52f, 0.86f, 0.42f);
 
     HighlightCallback syntax_highlighter;
     int font_size = 15;
@@ -173,8 +161,6 @@ private:
     static constexpr float PADDING_Y = 6.0f;
     static constexpr size_t MAX_UNDO_STEPS = 128;
 
-    void _ensure_default_font() const;
-    void _ensure_default_styles() const;
     float _get_gutter_width() const;
     float _get_row_height() const;
     void _clamp_caret();

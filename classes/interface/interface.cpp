@@ -19,6 +19,7 @@ Interface* Interface::current_focused = nullptr;
 bool Interface::s_redraw_pending = true;
 bool Interface::s_hover_dirty = true;
 Vector2 Interface::s_last_mouse_pos = Vector2(-1.0f, -1.0f);
+Vector2 Interface::s_viewport_size = Vector2(1280.0f, 720.0f);
 
 /*ciclo de vida*/
 
@@ -40,6 +41,15 @@ void Interface::_enter_tree() {
 }
 
 /*geometria y layout*/
+
+void Interface::set_default_viewport_size(const Vector2& p_size) {
+    Vector2 clamped(std::max(1.0f, p_size.x), std::max(1.0f, p_size.y));
+    if (s_viewport_size != clamped) {
+        s_viewport_size = clamped;
+        s_hover_dirty = true;
+        s_redraw_pending = true;
+    }
+}
 
 void Interface::_invalidate_global_rect() {
     s_hover_dirty = true;
@@ -63,6 +73,24 @@ void Interface::_invalidate_global_rotation() {
         if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
             child_ui->_invalidate_global_rotation();
         }
+    }
+}
+
+bool Interface::is_inside_container() const {
+    const Node* parent = get_parent();
+    if (!parent) return false;
+    return ClassDB::get_singleton().is_parent_class(parent->get_class_name(), "Container");
+}
+
+void Interface::set_layout_mode(LayoutMode p_mode) {
+    // cuando es hijo de un contenedor, el modo efectivo siempre es container
+    if (is_inside_container()) return;
+
+    LayoutMode resolved = (p_mode == LayoutMode::Container) ? LayoutMode::Position : p_mode;
+    if (layout_mode != resolved) {
+        layout_mode = resolved;
+        _invalidate_global_rect();
+        queue_redraw();
     }
 }
 
@@ -103,7 +131,7 @@ void Interface::set_rotation_locked(bool p_locked) {
         ui_flags |= FLAG_ROTATION_LOCKED;
         rotation = 0.0f;
     } else {
-        ui_flags &= static_cast<uint8_t>(~FLAG_ROTATION_LOCKED);
+        ui_flags &= static_cast<uint16_t>(~FLAG_ROTATION_LOCKED);
     }
 
     _invalidate_global_rotation();
@@ -121,7 +149,7 @@ float Interface::get_global_rotation() const {
         ? (parent_ui->get_global_rotation() + local_rot)
         : local_rot;
 
-    ui_flags &= static_cast<uint8_t>(~FLAG_GLOBAL_ROT_DIRTY);
+    ui_flags &= static_cast<uint16_t>(~FLAG_GLOBAL_ROT_DIRTY);
     return cached_global_rotation;
 }
 
@@ -150,6 +178,31 @@ void Interface::set_custom_minimum_size(const Vector2& p_size) {
     }
 }
 
+void Interface::set_h_size_flags(SizeFlags p_flags) {
+    if (size_flags_horizontal != p_flags) {
+        size_flags_horizontal = p_flags;
+        _invalidate_global_rect();
+        queue_redraw();
+    }
+}
+
+void Interface::set_v_size_flags(SizeFlags p_flags) {
+    if (size_flags_vertical != p_flags) {
+        size_flags_vertical = p_flags;
+        _invalidate_global_rect();
+        queue_redraw();
+    }
+}
+
+void Interface::set_stretch_ratio(float p_ratio) {
+    float clamped = std::max(0.0f, p_ratio);
+    if (size_flags_stretch_ratio != clamped) {
+        size_flags_stretch_ratio = clamped;
+        _invalidate_global_rect();
+        queue_redraw();
+    }
+}
+
 Rect2 Interface::get_global_rect() const {
     if (!(ui_flags & FLAG_GLOBAL_RECT_DIRTY)) {
         return cached_global_rect;
@@ -163,35 +216,44 @@ Rect2 Interface::get_global_rect() const {
     );
 
     const Interface* parent_ui = Object::cast_to<Interface>(get_parent());
-    if (!parent_ui || is_top_level()) {
-        cached_global_rect = Rect2(position, final_size);
-        ui_flags &= static_cast<uint8_t>(~FLAG_GLOBAL_RECT_DIRTY);
+    const bool in_container    = is_inside_container();
+    const bool use_anchors     = !in_container && (layout_mode == LayoutMode::Anchors);
+
+    // modo posicion directa o controlado por contenedor
+    if (!use_anchors) {
+        Vector2 origin = (parent_ui && !is_top_level()) ? parent_ui->get_global_rect().position : Vector2::ZERO;
+        cached_global_rect = Rect2(origin + position, final_size);
+        ui_flags &= static_cast<uint16_t>(~FLAG_GLOBAL_RECT_DIRTY);
         return cached_global_rect;
     }
 
-    Rect2 parent_rect = parent_ui->get_global_rect();
-    Vector2 global_pos = parent_rect.position;
+    // referencia de anclaje: rectangulo del padre interface o tamano de la ventana si es raiz
+    Rect2 ref_rect = (parent_ui && !is_top_level())
+        ? parent_ui->get_global_rect()
+        : Rect2(Vector2::ZERO, s_viewport_size);
 
-    // resuelve eje horizontal: estiramiento entre anclas o posicionamiento relativo
+    Vector2 global_pos = ref_rect.position;
+
+    // eje horizontal: estiramiento entre anclas o posicionamiento relativo conservando position.x como desplazamiento
     if (anchor_right > anchor_left) {
-        global_pos.x += parent_rect.size.x * anchor_left + position.x;
-        final_size.x = parent_rect.size.x * (anchor_right - anchor_left) - (position.x * 2.0f);
+        global_pos.x += ref_rect.size.x * anchor_left + position.x;
+        final_size.x = ref_rect.size.x * (anchor_right - anchor_left) - (position.x * 2.0f);
         if (final_size.x < min_sz.x) final_size.x = min_sz.x;
     } else {
-        global_pos.x += (parent_rect.size.x - final_size.x) * anchor_left + position.x;
+        global_pos.x += (ref_rect.size.x - final_size.x) * anchor_left + position.x;
     }
 
-    // resuelve eje vertical: estiramiento entre anclas o posicionamiento relativo
+    // eje vertical: estiramiento entre anclas o posicionamiento relativo conservando position.y como desplazamiento
     if (anchor_bottom > anchor_top) {
-        global_pos.y += parent_rect.size.y * anchor_top + position.y;
-        final_size.y = parent_rect.size.y * (anchor_bottom - anchor_top) - (position.y * 2.0f);
+        global_pos.y += ref_rect.size.y * anchor_top + position.y;
+        final_size.y = ref_rect.size.y * (anchor_bottom - anchor_top) - (position.y * 2.0f);
         if (final_size.y < min_sz.y) final_size.y = min_sz.y;
     } else {
-        global_pos.y += (parent_rect.size.y - final_size.y) * anchor_top + position.y;
+        global_pos.y += (ref_rect.size.y - final_size.y) * anchor_top + position.y;
     }
 
     cached_global_rect = Rect2(global_pos, final_size);
-    ui_flags &= static_cast<uint8_t>(~FLAG_GLOBAL_RECT_DIRTY);
+    ui_flags &= static_cast<uint16_t>(~FLAG_GLOBAL_RECT_DIRTY);
     return cached_global_rect;
 }
 
@@ -225,11 +287,26 @@ void Interface::set_anchor(Side p_side, float p_ratio) {
     if (!target || *target == r) return;
 
     *target = r;
+    if (!is_inside_container()) {
+        layout_mode = LayoutMode::Anchors;
+    }
     _invalidate_global_rect();
     queue_redraw();
 }
 
+float Interface::get_anchor(Side p_side) const {
+    switch (p_side) {
+        case Side::Left:   return anchor_left;
+        case Side::Top:    return anchor_top;
+        case Side::Right:  return anchor_right;
+        case Side::Bottom: return anchor_bottom;
+    }
+    return 0.0f;
+}
+
 void Interface::set_anchors_preset(LayoutPreset p_preset) {
+    anchors_preset = p_preset;
+
     float nl = 0.0f, nt = 0.0f, nr = 0.0f, nb = 0.0f;
     switch (p_preset) {
         case LayoutPreset::TopLeft:      nl = 0.0f; nt = 0.0f; nr = 0.0f; nb = 0.0f; break;
@@ -244,13 +321,13 @@ void Interface::set_anchors_preset(LayoutPreset p_preset) {
         case LayoutPreset::FullRect:     nl = 0.0f; nt = 0.0f; nr = 1.0f; nb = 1.0f; break;
     }
 
-    if (anchor_left == nl && anchor_top == nt && anchor_right == nr && anchor_bottom == nb) {
-        return;
+    if (!is_inside_container()) {
+        layout_mode = LayoutMode::Anchors;
     }
 
-    anchor_left = nl;
-    anchor_top = nt;
-    anchor_right = nr;
+    anchor_left   = nl;
+    anchor_top    = nt;
+    anchor_right  = nr;
     anchor_bottom = nb;
     _invalidate_global_rect();
     queue_redraw();
@@ -621,7 +698,7 @@ Ref<StyleBox> Interface::get_theme_stylebox(const String& p_name, const String& 
 void Interface::set_visible(bool p_visible) {
     if (is_visible() != p_visible) {
         if (p_visible) ui_flags |= FLAG_VISIBLE;
-        else           ui_flags &= static_cast<uint8_t>(~FLAG_VISIBLE);
+        else           ui_flags &= static_cast<uint16_t>(~FLAG_VISIBLE);
 
         if (!p_visible && has_focus()) {
             release_focus();
@@ -641,9 +718,18 @@ bool Interface::is_visible_in_tree() const {
 void Interface::set_top_level(bool p_top_level) {
     if (is_top_level() != p_top_level) {
         if (p_top_level) ui_flags |= FLAG_TOP_LEVEL;
-        else             ui_flags &= static_cast<uint8_t>(~FLAG_TOP_LEVEL);
+        else             ui_flags &= static_cast<uint16_t>(~FLAG_TOP_LEVEL);
         _invalidate_global_rect();
         _invalidate_global_rotation();
+        s_hover_dirty = true;
+        queue_redraw();
+    }
+}
+
+void Interface::set_clip_contents(bool p_clip) {
+    if (is_clip_contents_enabled() != p_clip) {
+        if (p_clip) ui_flags |= FLAG_CLIP_CONTENTS;
+        else        ui_flags &= static_cast<uint16_t>(~FLAG_CLIP_CONTENTS);
         s_hover_dirty = true;
         queue_redraw();
     }
@@ -701,17 +787,27 @@ void Interface::_propagate_draw_internal(RenderingGeometry* p_geometry, std::vec
     }
 
     _draw(p_geometry);
-    ui_flags &= static_cast<uint8_t>(~FLAG_REDRAW_REQUESTED);
+    ui_flags &= static_cast<uint16_t>(~FLAG_REDRAW_REQUESTED);
     emit_signal("draw");
 
     if (has_overlay()) {
         r_overlays.push_back(this);
     }
 
+    // aplica recorte por scissor a los hijos si clip_contents esta activado
+    bool pushed_clip = is_clip_contents_enabled();
+    if (pushed_clip) {
+        p_geometry->push_clip_rect(get_global_rect());
+    }
+
     for (size_t i = 0; i < get_child_count(); ++i) {
         if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
             child_ui->_propagate_draw_internal(p_geometry, r_overlays, false);
         }
+    }
+
+    if (pushed_clip) {
+        p_geometry->pop_clip_rect();
     }
 
     if (pushed_rot) {
@@ -761,7 +857,7 @@ void Interface::grab_focus() {
 
 void Interface::release_focus() {
     if (!has_focus()) return;
-    ui_flags &= static_cast<uint8_t>(~FLAG_FOCUSED);
+    ui_flags &= static_cast<uint16_t>(~FLAG_FOCUSED);
     if (current_focused == this) {
         current_focused = nullptr;
     }
@@ -952,7 +1048,7 @@ void Interface::_process(float p_delta) {
     bool was_hovered = is_mouse_hovered();
     if (!is_visible_in_tree()) {
         if (was_hovered) {
-            ui_flags &= static_cast<uint8_t>(~FLAG_MOUSE_HOVERED);
+            ui_flags &= static_cast<uint16_t>(~FLAG_MOUSE_HOVERED);
             queue_redraw();
             emit_signal("mouse_exited");
         }
@@ -965,7 +1061,7 @@ void Interface::_process(float p_delta) {
         queue_redraw();
         emit_signal("mouse_entered");
     } else if (!now_hovered && was_hovered) {
-        ui_flags &= static_cast<uint8_t>(~FLAG_MOUSE_HOVERED);
+        ui_flags &= static_cast<uint16_t>(~FLAG_MOUSE_HOVERED);
         queue_redraw();
         emit_signal("mouse_exited");
     }
@@ -976,6 +1072,9 @@ void Interface::_process(float p_delta) {
 void Interface::_bind_methods() {
     ClassDB::add_property_group<Interface>("Layout");
     ClassDB::add_property("custom_minimum_size", &Interface::set_custom_minimum_size, &Interface::get_custom_minimum_size);
+    ClassDB::add_property("clip_contents",       &Interface::set_clip_contents,       &Interface::is_clip_contents_enabled);
+    ClassDB::add_property("layout_mode",         &Interface::set_layout_mode,         &Interface::get_layout_mode,     PropertyHint::Enum, "LayoutMode");
+    ClassDB::add_property("anchors_preset",      &Interface::set_anchors_preset,      &Interface::get_anchors_preset,  PropertyHint::Enum, "LayoutPreset");
 
     ClassDB::add_property_subgroup<Interface>("Transform");
     ClassDB::add_property("position",            &Interface::set_position,            &Interface::get_position);
@@ -984,6 +1083,11 @@ void Interface::_bind_methods() {
     ClassDB::add_property("rotation",            &Interface::set_rotation,            &Interface::get_rotation);
     ClassDB::add_property("rotation_locked",     &Interface::set_rotation_locked,     &Interface::is_rotation_locked);
     ClassDB::add_property("pivot_offset",        &Interface::set_pivot_offset,        &Interface::get_pivot_offset);
+
+    ClassDB::add_property_subgroup<Interface>("Container Sizing");
+    ClassDB::add_property("size_flags_horizontal",    &Interface::set_h_size_flags,  &Interface::get_h_size_flags,  PropertyHint::Enum, "SizeFlags");
+    ClassDB::add_property("size_flags_vertical",      &Interface::set_v_size_flags,  &Interface::get_v_size_flags,  PropertyHint::Enum, "SizeFlags");
+    ClassDB::add_property("size_flags_stretch_ratio", &Interface::set_stretch_ratio, &Interface::get_stretch_ratio);
 
     ClassDB::add_property_group<Interface>("Theme");
     ClassDB::add_property("theme",               &Interface::set_theme,               &Interface::get_theme);
@@ -1002,6 +1106,28 @@ void Interface::_bind_methods() {
     ClassDB::bind_method("grab_focus",    &Interface::grab_focus,    "Focus");
     ClassDB::bind_method("release_focus", &Interface::release_focus, "Focus");
     ClassDB::bind_method("queue_redraw",  &Interface::queue_redraw,  "Rendering");
+
+    ClassDB::bind_enum_constant<Interface>("LayoutMode", "Position",  LayoutMode::Position);
+    ClassDB::bind_enum_constant<Interface>("LayoutMode", "Anchors",   LayoutMode::Anchors);
+    ClassDB::bind_enum_constant<Interface>("LayoutMode", "Container", LayoutMode::Container);
+
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "TopLeft",      LayoutPreset::TopLeft);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "TopRight",     LayoutPreset::TopRight);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "BottomLeft",   LayoutPreset::BottomLeft);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "BottomRight",  LayoutPreset::BottomRight);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "CenterLeft",   LayoutPreset::CenterLeft);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "CenterTop",    LayoutPreset::CenterTop);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "CenterRight",  LayoutPreset::CenterRight);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "CenterBottom", LayoutPreset::CenterBottom);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "Center",       LayoutPreset::Center);
+    ClassDB::bind_enum_constant<Interface>("LayoutPreset", "FullRect",     LayoutPreset::FullRect);
+
+    ClassDB::bind_enum_constant<Interface>("SizeFlags", "ShrinkBegin",  SizeFlags::ShrinkBegin);
+    ClassDB::bind_enum_constant<Interface>("SizeFlags", "Fill",         SizeFlags::Fill);
+    ClassDB::bind_enum_constant<Interface>("SizeFlags", "Expand",       SizeFlags::Expand);
+    ClassDB::bind_enum_constant<Interface>("SizeFlags", "ExpandFill",   SizeFlags::ExpandFill);
+    ClassDB::bind_enum_constant<Interface>("SizeFlags", "ShrinkCenter", SizeFlags::ShrinkCenter);
+    ClassDB::bind_enum_constant<Interface>("SizeFlags", "ShrinkEnd",    SizeFlags::ShrinkEnd);
 
     ClassDB::bind_enum_constant<Interface>("FocusMode", "None",  FocusMode::None);
     ClassDB::bind_enum_constant<Interface>("FocusMode", "Click", FocusMode::Click);

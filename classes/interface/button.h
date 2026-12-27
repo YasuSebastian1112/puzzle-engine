@@ -22,7 +22,7 @@ class Button : public Interface {
 public:
     /*tipos y enums*/
 
-    // Estado visual actual del boton
+    // estado visual actual del boton
     enum class DrawMode : uint8_t {
         Normal,
         Hover,
@@ -30,7 +30,7 @@ public:
         Disabled
     };
 
-    // Disposicion del icono respecto al texto del boton
+    // disposicion del icono respecto al texto del boton
     enum class IconLayout : uint8_t {
         Left,
         Top,
@@ -49,8 +49,8 @@ public:
     void set_text(const String& p_text);
     const String& get_text() const { return text; }
 
-    void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
+    void set_flat(bool p_flat);
+    bool is_flat() const { return (btn_flags & FLAG_FLAT) != 0; }
 
     void set_texture(const Ref<Texture>& p_texture);
     const Ref<Texture>& get_texture() const { return texture; }
@@ -70,53 +70,50 @@ public:
     void set_disabled(bool p_disabled);
     bool is_disabled() const { return (btn_flags & FLAG_DISABLED) != 0; }
 
-    /*estilos*/
+    /*atajos sobre theme overrides (compatibilidad con codigo existente)*/
+    void set_font(const Ref<FontResource>& p_font);
+    Ref<FontResource> get_font() const;
+
     void set_style_normal(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_normal() const { return style_normal; }
+    Ref<StyleBox> get_style_normal() const;
 
     void set_style_hover(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_hover() const { return style_hover; }
+    Ref<StyleBox> get_style_hover() const;
 
     void set_style_pressed(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_pressed() const { return style_pressed; }
+    Ref<StyleBox> get_style_pressed() const;
 
     void set_style_disabled(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_disabled() const { return style_disabled; }
+    Ref<StyleBox> get_style_disabled() const;
 
     void set_style_focus(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_style_focus() const { return style_focus; }
+    Ref<StyleBox> get_style_focus() const;
 
     DrawMode get_draw_mode() const;
     void set_on_pressed(std::function<void()> p_callback) { on_pressed_callback = std::move(p_callback); }
 
 protected:
-    // Hook virtual invocado al completar una pulsacion valida (sobrescribible por CheckBox, ColorPickerButton, etc.)
+    // hook virtual invocado al completar una pulsacion valida (sobrescribible por checkbox, colorpickerbutton, etc.)
     virtual void _on_pressed();
+    virtual void _on_theme_changed() override;
 
-    // Disponible para clases derivadas para evitar medir el texto en cada frame
+    // disponible para clases derivadas para evitar medir el texto en cada frame
     Vector2 _get_cached_text_size() const;
-    void _ensure_default_font() const;
+    void _ensure_default_font() const {}
 
 private:
     /*banderas empaquetadas (1 byte en total)*/
     static constexpr uint8_t FLAG_DISABLED        = 1u << 0;
     static constexpr uint8_t FLAG_PRESSED         = 1u << 1;
     static constexpr uint8_t FLAG_TEXT_SIZE_DIRTY = 1u << 2;
+    static constexpr uint8_t FLAG_FLAT            = 1u << 3;
 
     /*estado interno*/
     String text = "Button";
-    Ref<FontResource> font;
     Ref<Texture> texture;
     Ref<Texture> icon;
 
-    Ref<StyleBox> style_normal;
-    Ref<StyleBox> style_hover;
-    Ref<StyleBox> style_pressed;
-    Ref<StyleBox> style_disabled;
-    Ref<StyleBox> style_focus;
-
     std::function<void()> on_pressed_callback;
-    Color color_text = Color(0.95f, 0.95f, 0.98f, 1.0f);
     Color icon_modulate = Color::white();
     Vector2 icon_size = Vector2(20.0f, 20.0f);
     mutable Vector2 cached_text_size = Vector2::ZERO;
@@ -124,6 +121,6 @@ private:
     IconLayout icon_layout = IconLayout::Left;
     mutable uint8_t btn_flags = FLAG_TEXT_SIZE_DIRTY;
 
-    void _ensure_default_styles() const;
+    Ref<Texture> _get_effective_icon() const;
     static void _draw_textured_quad(RenderingGeometry* p_geometry, const Ref<Texture>& p_tex, const Rect2& p_rect, const Color& p_tint);
 };

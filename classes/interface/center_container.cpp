@@ -41,6 +41,7 @@ void CenterContainer::_sort_children() {
         Interface* child = Object::cast_to<Interface>(get_child(i));
         if (!child || !child->is_visible() || child->is_top_level()) continue;
 
+        // centra cada hijo respecto al area actual ajustando a pixel entero
         Vector2 min_sz = child->get_minimum_size();
         Vector2 pos(
             std::floor((container_size.x - min_sz.x) * 0.5f),

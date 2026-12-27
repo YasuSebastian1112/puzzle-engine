@@ -20,32 +20,6 @@ static bool is_word_char_te(char p_c) {
     return std::isalnum(uc) != 0 || p_c == '_';
 }
 
-/*estilos compartidos*/
-
-static Ref<StyleBox> make_text_edit_style(const Color& p_bg, const Color& p_border, float p_border_w = 1.0f, bool p_draw_center = true) {
-    StyleBoxFlat* sb = new StyleBoxFlat();
-    sb->set_bg_color(p_bg);
-    sb->set_border_color(p_border);
-    sb->set_border_width(p_border_w);
-    sb->set_draw_center(p_draw_center);
-    return Ref<StyleBox>(sb);
-}
-
-static const Ref<StyleBox>& get_default_te_normal() {
-    static Ref<StyleBox> s = make_text_edit_style(Color(0.10f, 0.11f, 0.14f, 1.0f), Color(0.28f, 0.31f, 0.38f, 1.0f), 1.0f);
-    return s;
-}
-
-static const Ref<StyleBox>& get_default_te_focus() {
-    static Ref<StyleBox> s = make_text_edit_style(Color(0.0f, 0.0f, 0.0f, 0.0f), Color(0.20f, 0.58f, 0.92f, 1.0f), 2.0f, false);
-    return s;
-}
-
-static const Ref<StyleBox>& get_default_te_read_only() {
-    static Ref<StyleBox> s = make_text_edit_style(Color(0.08f, 0.09f, 0.11f, 0.80f), Color(0.20f, 0.22f, 0.26f, 0.65f), 1.0f);
-    return s;
-}
-
 /*ciclo de vida*/
 
 TextEdit::TextEdit(const String& p_name) : Interface(p_name) {
@@ -54,32 +28,20 @@ TextEdit::TextEdit(const String& p_name) : Interface(p_name) {
     set_process_input(true);
 }
 
-void TextEdit::_ensure_default_font() const {
-    if (!font.is_valid()) {
-        const_cast<TextEdit*>(this)->font = FontResource::get_default_font(15);
-    }
-}
-
-void TextEdit::_ensure_default_styles() const {
-    TextEdit* self = const_cast<TextEdit*>(this);
-    if (!self->style_normal.is_valid())    self->style_normal    = get_default_te_normal();
-    if (!self->style_focus.is_valid())     self->style_focus     = get_default_te_focus();
-    if (!self->style_read_only.is_valid()) self->style_read_only = get_default_te_read_only();
-}
-
 /*utilidades internas*/
 
 float TextEdit::_get_gutter_width() const {
     if (!draw_line_numbers) return 0.0f;
-    _ensure_default_font();
+    Ref<FontResource> active_font = get_theme_font("font");
     String max_num = std::to_string(std::max<size_t>(99, lines.size()));
-    float w = font.is_valid() ? font->get_string_size(max_num).x : 24.0f;
+    float w = active_font.is_valid() ? active_font->get_string_size(max_num).x : 24.0f;
     return std::floor(w + 16.0f);
 }
 
 float TextEdit::_get_row_height() const {
-    _ensure_default_font();
-    return font.is_valid() ? std::ceil(font->get_line_height() + 4.0f) : 20.0f;
+    Ref<FontResource> active_font = get_theme_font("font");
+    int extra = std::max(0, get_theme_constant("line_spacing"));
+    return active_font.is_valid() ? std::ceil(active_font->get_line_height() + 4.0f + static_cast<float>(extra)) : 20.0f;
 }
 
 void TextEdit::_clamp_caret() {
@@ -91,7 +53,6 @@ void TextEdit::_clamp_caret() {
 }
 
 void TextEdit::_ensure_caret_visible() {
-    _ensure_default_font();
     _clamp_caret();
 
     Rect2 rect = get_global_rect();
@@ -113,8 +74,9 @@ void TextEdit::_ensure_caret_visible() {
     }
     scroll_y = std::clamp(scroll_y, 0.0f, max_scroll_y);
 
-    if (font.is_valid()) {
-        float caret_px = font->get_string_size(lines[caret_line].substr(0, caret_column)).x;
+    Ref<FontResource> active_font = get_theme_font("font");
+    if (active_font.is_valid()) {
+        float caret_px = active_font->get_string_size(lines[caret_line].substr(0, caret_column)).x;
         if (caret_px < scroll_x) {
             scroll_x = std::max(0.0f, caret_px - 20.0f);
         } else if (caret_px > scroll_x + view_w - 8.0f) {
@@ -124,7 +86,7 @@ void TextEdit::_ensure_caret_visible() {
 }
 
 void TextEdit::_get_pos_from_mouse(const Vector2& p_mouse_pos, size_t& r_line, size_t& r_col) const {
-    _ensure_default_font();
+    Ref<FontResource> active_font = get_theme_font("font");
     Rect2 rect = get_global_rect();
     float row_h = _get_row_height();
     float gutter_w = _get_gutter_width();
@@ -136,13 +98,13 @@ void TextEdit::_get_pos_from_mouse(const Vector2& p_mouse_pos, size_t& r_line, s
     const String& line_str = lines[r_line];
     float local_x = (p_mouse_pos.x - (rect.position.x + gutter_w + PADDING_X)) + scroll_x;
 
-    if (local_x <= 0.0f || !font.is_valid()) {
+    if (local_x <= 0.0f || !active_font.is_valid()) {
         r_col = 0;
     } else {
         size_t best_col = line_str.size();
         float prev_w = 0.0f;
         for (size_t i = 1; i <= line_str.size(); ++i) {
-            float cur_w = font->get_string_size(line_str.substr(0, i)).x;
+            float cur_w = active_font->get_string_size(line_str.substr(0, i)).x;
             if (local_x < (prev_w + cur_w) * 0.5f) {
                 best_col = i - 1;
                 break;
@@ -243,18 +205,12 @@ void TextEdit::set_tab_size(int p_spaces) {
     tab_size = std::clamp(p_spaces, 1, 16);
 }
 
-void TextEdit::set_font(const Ref<FontResource>& p_font) {
-    if (font != p_font) {
-        font = p_font;
-        queue_redraw();
-    }
-}
-
 void TextEdit::set_font_size(int p_size) {
     int clamped = std::clamp(p_size, min_font_size, max_font_size);
     if (font_size != clamped) {
         font_size = clamped;
-        font = FontResource::get_default_font(font_size);
+        add_theme_font_size_override("font_size", font_size);
+        add_theme_font_override("font", FontResource::get_default_font(static_cast<uint32_t>(font_size)));
         _ensure_caret_visible();
         queue_redraw();
     }
@@ -273,6 +229,32 @@ void TextEdit::clear_syntax_highlighter() {
     syntax_highlighter = nullptr;
     queue_redraw();
 }
+
+/*atajos sobre theme overrides*/
+
+void TextEdit::set_font(const Ref<FontResource>& p_font) {
+    if (p_font.is_valid()) add_theme_font_override("font", p_font);
+    else                   remove_theme_font_override("font");
+}
+Ref<FontResource> TextEdit::get_font() const { return get_theme_font("font"); }
+
+void TextEdit::set_style_normal(const Ref<StyleBox>& p_style) {
+    if (p_style.is_valid()) add_theme_stylebox_override("normal", p_style);
+    else                    remove_theme_stylebox_override("normal");
+}
+Ref<StyleBox> TextEdit::get_style_normal() const { return get_theme_stylebox("normal"); }
+
+void TextEdit::set_style_focus(const Ref<StyleBox>& p_style) {
+    if (p_style.is_valid()) add_theme_stylebox_override("focus", p_style);
+    else                    remove_theme_stylebox_override("focus");
+}
+Ref<StyleBox> TextEdit::get_style_focus() const { return get_theme_stylebox("focus"); }
+
+void TextEdit::set_style_read_only(const Ref<StyleBox>& p_style) {
+    if (p_style.is_valid()) add_theme_stylebox_override("read_only", p_style);
+    else                    remove_theme_stylebox_override("read_only");
+}
+Ref<StyleBox> TextEdit::get_style_read_only() const { return get_theme_stylebox("read_only"); }
 
 /*cursor, seleccion y comandos*/
 
@@ -540,12 +522,6 @@ void TextEdit::clear() {
     set_text("");
 }
 
-/*estilos*/
-
-void TextEdit::set_style_normal(const Ref<StyleBox>& p_style)    { if (style_normal != p_style)    { style_normal = p_style;    queue_redraw(); } }
-void TextEdit::set_style_focus(const Ref<StyleBox>& p_style)     { if (style_focus != p_style)     { style_focus = p_style;     queue_redraw(); } }
-void TextEdit::set_style_read_only(const Ref<StyleBox>& p_style) { if (style_read_only != p_style) { style_read_only = p_style; queue_redraw(); } }
-
 /*layout, entrada por eventos, procesamiento y render*/
 
 Vector2 TextEdit::get_minimum_size() const {
@@ -565,7 +541,7 @@ void TextEdit::_input(const Variant& p_event) {
     const Input::Event& ev = Input::get_current_event();
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    // Arrastre de seleccion con el mouse
+    // arrastre de seleccion con el mouse
     if (ev.type == Input::EventType::MouseMotion) {
         if (mouse_selecting) {
             size_t line = 0, col = 0;
@@ -581,7 +557,7 @@ void TextEdit::_input(const Variant& p_event) {
         return;
     }
 
-    // Foco y seleccion por clic izquierdo
+    // foco y seleccion por clic izquierdo
     if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left) {
         if (ev.pressed) {
             if (!Input::is_input_handled() && is_mouse_hovered() && editable) {
@@ -643,13 +619,12 @@ void TextEdit::_input(const Variant& p_event) {
         return;
     }
 
-    // Navegacion, atajos y edicion por teclado (repeticion nativa de GLFW via ev.pressed)
+    // navegacion, atajos y edicion por teclado
     if (ev.type == Input::EventType::Key && ev.pressed && has_focus() && editable && !Input::is_input_handled()) {
         bool ctrl  = ev.ctrl || Input::is_ctrl_pressed();
         bool shift = Input::is_shift_pressed();
         bool alt   = ev.alt || Input::is_alt_pressed();
 
-        // Atajos de portapapeles, seleccion, historial y edicion de codigo
         if (ctrl && !alt) {
             if (ev.key == Key::A && !ev.echo) {
                 select_all();
@@ -738,7 +713,7 @@ void TextEdit::_input(const Variant& p_event) {
             if (has_selection()) delete_selection();
             _clamp_caret();
 
-            // Conserva la indentacion inicial de la linea actual al crear una nueva
+            // conserva la indentacion inicial de la linea actual al crear una nueva
             String auto_indent;
             for (char c : lines[caret_line]) {
                 if (c == ' ' || c == '\t') auto_indent.push_back(c);
@@ -917,7 +892,7 @@ void TextEdit::_process(float p_delta) {
         if (click_timer == 0.0f) click_count = 0;
     }
 
-    // Zoom con Ctrl + rueda o desplazamiento vertical/horizontal normal
+    // zoom con ctrl + rueda o desplazamiento vertical/horizontal normal
     Vector2 wheel = Input::get_mouse_scroll();
     if (wheel.x != 0.0f || wheel.y != 0.0f) {
         Rect2 rect = get_global_rect();
@@ -942,7 +917,7 @@ void TextEdit::_process(float p_delta) {
 
     if (!has_focus() || !editable) return;
 
-    // Inserta caracteres tecleados
+    // inserta caracteres tecleados
     const std::string& typed = Input::get_text_input();
     if (!typed.empty()) {
         if (!Input::is_ctrl_pressed() && !Input::is_alt_pressed()) {
@@ -970,7 +945,7 @@ void TextEdit::_process(float p_delta) {
         Input::clear_text_input();
     }
 
-    // Parpadeo periodico del cursor mientras posee foco
+    // parpadeo periodico del cursor mientras posee foco
     caret_blink_timer += p_delta;
     if (caret_blink_timer >= 0.5f) {
         caret_blink_timer = 0.0f;
@@ -982,30 +957,51 @@ void TextEdit::_process(float p_delta) {
 void TextEdit::_draw(RenderingGeometry* p_geometry) {
     if (!p_geometry) return;
 
-    _ensure_default_font();
-    _ensure_default_styles();
-
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
 
-    const Ref<StyleBox>& active_style = editable ? style_normal : style_read_only;
+    // dibuja fondo usando stylebox del tema o respaldo oscuro
+    Ref<StyleBox> active_style = editable ? get_theme_stylebox("normal") : get_theme_stylebox("read_only");
+    if (!active_style.is_valid()) active_style = get_theme_stylebox("normal");
     if (active_style.is_valid()) {
         active_style->draw(p_geometry, rect, mod);
+    } else {
+        Color bg = has_theme_color_override("background_color")
+            ? get_theme_color("background_color")
+            : (editable ? Color(0.10f, 0.11f, 0.14f, 1.0f) : Color(0.08f, 0.09f, 0.11f, 0.80f));
+        p_geometry->draw_rect(rect, bg * mod, true);
+        p_geometry->draw_rect(rect, Color(0.28f, 0.31f, 0.38f, 1.0f) * mod, false, 1.0f);
     }
 
-    if (!font.is_valid()) return;
+    Ref<FontResource> active_font = get_theme_font("font");
+    if (!active_font.is_valid()) return;
+
+    Color col_text = has_theme_color_override("font_color")
+        ? get_theme_color("font_color") : Color(0.94f, 0.95f, 0.98f, 1.0f);
+    Color col_readonly = has_theme_color_override("font_readonly_color")
+        ? get_theme_color("font_readonly_color") : Color(col_text.r, col_text.g, col_text.b, col_text.a * 0.55f);
+    Color col_placeholder = has_theme_color_override("font_placeholder_color")
+        ? get_theme_color("font_placeholder_color") : Color(0.50f, 0.53f, 0.60f, 0.85f);
+    Color col_caret = has_theme_color_override("caret_color")
+        ? get_theme_color("caret_color") : Color(0.95f, 0.96f, 0.98f, 1.0f);
+    Color col_selection = has_theme_color_override("selection_color")
+        ? get_theme_color("selection_color") : Color(0.20f, 0.52f, 0.86f, 0.42f);
+    Color col_cur_line = has_theme_color_override("current_line_color")
+        ? get_theme_color("current_line_color") : Color(0.16f, 0.19f, 0.25f, 0.70f);
+    Color col_line_num = has_theme_color_override("line_number_color")
+        ? get_theme_color("line_number_color") : Color(0.46f, 0.50f, 0.58f, 1.0f);
 
     float gutter_w = _get_gutter_width();
     float row_h = _get_row_height();
-    float line_h = font->get_line_height();
+    float line_h = active_font->get_line_height();
     float text_y_offset = std::floor((row_h - line_h) * 0.5f);
 
-    // Recorta el contenido interior al rectangulo del control
+    // recorta el contenido interior al rectangulo del control
     p_geometry->push_clip_rect(Rect2(rect.position.x + 1.0f, rect.position.y + 1.0f,
                                      std::max(0.0f, rect.size.x - 2.0f), std::max(0.0f, rect.size.y - 2.0f)));
 
     if (draw_line_numbers && gutter_w > 0.0f) {
-        p_geometry->draw_rect(Rect2(rect.position.x, rect.position.y, gutter_w, rect.size.y), color_gutter_bg * mod, true);
+        p_geometry->draw_rect(Rect2(rect.position.x, rect.position.y, gutter_w, rect.size.y), Color(0.08f, 0.09f, 0.12f, 1.0f) * mod, true);
         p_geometry->draw_line(
             Vector2(rect.position.x + gutter_w, rect.position.y),
             Vector2(rect.position.x + gutter_w, rect.position.y + rect.size.y),
@@ -1014,30 +1010,28 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
     }
 
     bool is_empty = (lines.size() == 1 && lines[0].empty());
-    Color active_text_col = editable
-        ? color_text
-        : Color(color_text.r, color_text.g, color_text.b, color_text.a * 0.55f);
+    Color active_text_col = editable ? col_text : col_readonly;
 
     size_t first_visible = static_cast<size_t>(std::max(0.0f, std::floor(scroll_y / row_h)));
     size_t visible_count = static_cast<size_t>(std::ceil(rect.size.y / row_h)) + 2;
     size_t last_visible  = std::min(lines.size(), first_visible + visible_count);
 
-    // Primer bucle: resaltado de la linea activa y numeros de linea en el gutter
+    // primer bucle: resaltado de la linea activa y numeros de linea en el gutter
     for (size_t i = first_visible; i < last_visible; ++i) {
         float row_y = rect.position.y + PADDING_Y + static_cast<float>(i) * row_h - scroll_y;
 
         if (highlight_current_line && has_focus() && i == caret_line) {
             p_geometry->draw_rect(
                 Rect2(rect.position.x + gutter_w, row_y, std::max(0.0f, rect.size.x - gutter_w), row_h),
-                color_current_line * mod, true
+                col_cur_line * mod, true
             );
         }
 
         if (draw_line_numbers && gutter_w > 0.0f) {
             String num_str = std::to_string(i + 1);
-            Vector2 num_sz = font->get_string_size(num_str);
-            Color num_col = (has_focus() && i == caret_line) ? Color(0.82f, 0.86f, 0.94f, 1.0f) : color_line_number;
-            font->draw_text(
+            Vector2 num_sz = active_font->get_string_size(num_str);
+            Color num_col = (has_focus() && i == caret_line) ? Color(0.82f, 0.86f, 0.94f, 1.0f) : col_line_num;
+            active_font->draw_text(
                 p_geometry,
                 Vector2(std::floor(rect.position.x + gutter_w - num_sz.x - 8.0f), std::floor(row_y + text_y_offset)),
                 num_str,
@@ -1046,7 +1040,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
         }
     }
 
-    // Recorta el area de texto a la derecha del gutter para evitar solapamiento al hacer scroll horizontal
+    // recorta el area de texto a la derecha del gutter para evitar solapamiento al hacer scroll horizontal
     Rect2 text_area(
         rect.position.x + gutter_w + 1.0f,
         rect.position.y + 1.0f,
@@ -1055,7 +1049,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
     );
     p_geometry->push_clip_rect(text_area);
 
-    // Dibuja los rectangulos de seleccion multilinea detras del texto
+    // dibuja los rectangulos de seleccion multilinea detras del texto
     if (has_focus() && has_selection()) {
         size_t fl = 0, fc = 0, tl = 0, tc = 0;
         _get_selection_bounds(fl, fc, tl, tc);
@@ -1069,23 +1063,23 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
             size_t c0 = (i == fl) ? fc : 0;
             size_t c1 = (i == tl) ? tc : lines[i].size();
 
-            float x0 = base_x + font->get_string_size(lines[i].substr(0, c0)).x;
-            float x1 = base_x + font->get_string_size(lines[i].substr(0, c1)).x;
+            float x0 = base_x + active_font->get_string_size(lines[i].substr(0, c0)).x;
+            float x1 = base_x + active_font->get_string_size(lines[i].substr(0, c1)).x;
             if (i < tl) x1 += 8.0f;
 
             if (x1 > x0) {
-                p_geometry->draw_rect(Rect2(std::floor(x0), std::floor(row_y), std::ceil(x1 - x0), row_h), color_selection * mod, true);
+                p_geometry->draw_rect(Rect2(std::floor(x0), std::floor(row_y), std::ceil(x1 - x0), row_h), col_selection * mod, true);
             }
         }
     }
 
-    // Segundo bucle: texto principal con resaltado de sintaxis (o placeholder si esta vacio)
+    // segundo bucle: texto principal con resaltado de sintaxis (o placeholder si esta vacio)
     if (is_empty && !placeholder_text.empty()) {
-        font->draw_text(
+        active_font->draw_text(
             p_geometry,
             Vector2(std::floor(rect.position.x + gutter_w + PADDING_X), std::floor(rect.position.y + PADDING_Y + text_y_offset)),
             placeholder_text,
-            color_placeholder * mod
+            col_placeholder * mod
         );
     } else {
         for (size_t i = first_visible; i < last_visible; ++i) {
@@ -1103,44 +1097,49 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
                 for (const auto& sp : spans) {
                     if (sp.start > cursor && cursor < lines[i].size()) {
                         String gap = lines[i].substr(cursor, sp.start - cursor);
-                        font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), gap, active_text_col * mod);
-                        cur_x += font->get_string_size(gap).x;
+                        active_font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), gap, active_text_col * mod);
+                        cur_x += active_font->get_string_size(gap).x;
                     }
                     if (sp.start < lines[i].size() && sp.length > 0) {
                         size_t len = std::min(sp.length, lines[i].size() - sp.start);
                         String seg = lines[i].substr(sp.start, len);
                         Color col = editable ? sp.color : Color(sp.color.r, sp.color.g, sp.color.b, sp.color.a * 0.55f);
-                        font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), seg, col * mod);
-                        cur_x += font->get_string_size(seg).x;
+                        active_font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), seg, col * mod);
+                        cur_x += active_font->get_string_size(seg).x;
                         cursor = sp.start + len;
                     }
                 }
                 if (cursor < lines[i].size()) {
                     String tail = lines[i].substr(cursor);
-                    font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), tail, active_text_col * mod);
+                    active_font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), tail, active_text_col * mod);
                 }
             } else {
-                font->draw_text(p_geometry, Vector2(base_x, draw_y), lines[i], active_text_col * mod);
+                active_font->draw_text(p_geometry, Vector2(base_x, draw_y), lines[i], active_text_col * mod);
             }
         }
     }
 
-    // Dibuja el cursor vertical en la linea y columna activas
+    // dibuja el cursor vertical en la linea y columna activas
     if (has_focus() && editable && caret_visible) {
         _clamp_caret();
         float caret_x = rect.position.x + gutter_w + PADDING_X - scroll_x;
         if (caret_column > 0) {
-            caret_x += font->get_string_size(lines[caret_line].substr(0, caret_column)).x;
+            caret_x += active_font->get_string_size(lines[caret_line].substr(0, caret_column)).x;
         }
         float caret_y = rect.position.y + PADDING_Y + static_cast<float>(caret_line) * row_h - scroll_y + text_y_offset;
-        p_geometry->draw_rect(Rect2(std::floor(caret_x), std::floor(caret_y), 1.5f, line_h), color_caret * mod, true);
+        p_geometry->draw_rect(Rect2(std::floor(caret_x), std::floor(caret_y), 1.5f, line_h), col_caret * mod, true);
     }
 
     p_geometry->pop_clip_rect();
     p_geometry->pop_clip_rect();
 
-    if (has_focus() && editable && style_focus.is_valid()) {
-        style_focus->draw(p_geometry, rect, mod);
+    if (has_focus() && editable) {
+        Ref<StyleBox> focus_sb = get_theme_stylebox("focus");
+        if (focus_sb.is_valid()) {
+            focus_sb->draw(p_geometry, rect, mod);
+        } else {
+            p_geometry->draw_rect(rect, Color(0.20f, 0.58f, 0.92f, 1.0f) * mod, false, 2.0f);
+        }
     }
 }
 
@@ -1161,14 +1160,23 @@ void TextEdit::_bind_methods() {
     ClassDB::add_property("zoom_enabled", &TextEdit::set_zoom_enabled, &TextEdit::is_zoom_enabled);
     ClassDB::add_property("font_size",    &TextEdit::set_font_size,    &TextEdit::get_font_size);
 
-    ClassDB::add_property_group<TextEdit>("Theme Overrides");
-    ClassDB::add_property_subgroup<TextEdit>("Fonts");
-    ClassDB::add_property("font", &TextEdit::set_font, &TextEdit::get_font);
+    // elementos de tema equivalentes a textedit
+    ClassDB::bind_theme_color<TextEdit>("font_color");
+    ClassDB::bind_theme_color<TextEdit>("font_readonly_color");
+    ClassDB::bind_theme_color<TextEdit>("font_placeholder_color");
+    ClassDB::bind_theme_color<TextEdit>("caret_color");
+    ClassDB::bind_theme_color<TextEdit>("selection_color");
+    ClassDB::bind_theme_color<TextEdit>("current_line_color");
+    ClassDB::bind_theme_color<TextEdit>("line_number_color");
+    ClassDB::bind_theme_color<TextEdit>("background_color");
 
-    ClassDB::add_property_subgroup<TextEdit>("Styles");
-    ClassDB::add_property("style_normal",    &TextEdit::set_style_normal,    &TextEdit::get_style_normal);
-    ClassDB::add_property("style_focus",     &TextEdit::set_style_focus,     &TextEdit::get_style_focus);
-    ClassDB::add_property("style_read_only", &TextEdit::set_style_read_only, &TextEdit::get_style_read_only);
+    ClassDB::bind_theme_constant<TextEdit>("line_spacing");
+    ClassDB::bind_theme_font<TextEdit>("font");
+    ClassDB::bind_theme_font_size<TextEdit>("font_size");
+
+    ClassDB::bind_theme_stylebox<TextEdit>("normal");
+    ClassDB::bind_theme_stylebox<TextEdit>("focus");
+    ClassDB::bind_theme_stylebox<TextEdit>("read_only");
 
     ClassDB::bind_method("clear",      &TextEdit::clear,      "Editing");
     ClassDB::bind_method("select_all", &TextEdit::select_all, "Editing");
