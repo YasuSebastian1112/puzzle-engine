@@ -36,6 +36,7 @@ Interface::~Interface() {
 void Interface::_enter_tree() {
     _invalidate_global_rect();
     _invalidate_global_rotation();
+    _notify_theme_changed(false);
 }
 
 /*geometria y layout*/
@@ -45,7 +46,7 @@ void Interface::_invalidate_global_rect() {
     if (ui_flags & FLAG_GLOBAL_RECT_DIRTY) return;
     ui_flags |= FLAG_GLOBAL_RECT_DIRTY;
 
-    // Propaga la invalidacion hacia los hijos Interface para refrescar sus anclajes
+    // propaga la invalidacion hacia los hijos interface para refrescar sus anclajes
     for (size_t i = 0; i < get_child_count(); ++i) {
         if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
             child_ui->_invalidate_global_rect();
@@ -57,7 +58,7 @@ void Interface::_invalidate_global_rotation() {
     if (ui_flags & FLAG_GLOBAL_ROT_DIRTY) return;
     ui_flags |= FLAG_GLOBAL_ROT_DIRTY;
 
-    // Propaga el cambio de rotacion a toda la subjerarquia de hijos
+    // propaga el cambio de rotacion a toda la subjerarquia de hijos
     for (size_t i = 0; i < get_child_count(); ++i) {
         if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
             child_ui->_invalidate_global_rotation();
@@ -74,8 +75,10 @@ void Interface::set_position(const Vector2& p_pos) {
 }
 
 void Interface::set_size(const Vector2& p_size) {
-    if (size != p_size) {
-        size = p_size;
+    // impide tamanos negativos en la geometria base del control
+    Vector2 clamped(std::max(0.0f, p_size.x), std::max(0.0f, p_size.y));
+    if (size != clamped) {
+        size = clamped;
         _invalidate_global_rect();
         queue_redraw();
         emit_signal("resized");
@@ -83,7 +86,7 @@ void Interface::set_size(const Vector2& p_size) {
 }
 
 void Interface::set_rotation(float p_radians) {
-    // Ignora rotaciones locales cuando el control esta bloqueado por un contenedor
+    // ignora rotaciones locales cuando el control esta bloqueado por un contenedor
     if (is_rotation_locked()) return;
 
     if (rotation != p_radians) {
@@ -138,8 +141,10 @@ void Interface::set_pivot_offset(const Vector2& p_pivot) {
 }
 
 void Interface::set_custom_minimum_size(const Vector2& p_size) {
-    if (custom_minimum_size != p_size) {
-        custom_minimum_size = p_size;
+    // impide tamanos minimos personalizados negativos
+    Vector2 clamped(std::max(0.0f, p_size.x), std::max(0.0f, p_size.y));
+    if (custom_minimum_size != clamped) {
+        custom_minimum_size = clamped;
         _invalidate_global_rect();
         queue_redraw();
     }
@@ -150,7 +155,8 @@ Rect2 Interface::get_global_rect() const {
         return cached_global_rect;
     }
 
-    Vector2 min_sz = get_minimum_size();
+    Vector2 raw_min = get_minimum_size();
+    Vector2 min_sz(std::max(0.0f, raw_min.x), std::max(0.0f, raw_min.y));
     Vector2 final_size(
         std::max(size.x, min_sz.x) * scale.x,
         std::max(size.y, min_sz.y) * scale.y
@@ -166,7 +172,7 @@ Rect2 Interface::get_global_rect() const {
     Rect2 parent_rect = parent_ui->get_global_rect();
     Vector2 global_pos = parent_rect.position;
 
-    // Resuelve eje horizontal: estiramiento entre anclas o posicionamiento relativo
+    // resuelve eje horizontal: estiramiento entre anclas o posicionamiento relativo
     if (anchor_right > anchor_left) {
         global_pos.x += parent_rect.size.x * anchor_left + position.x;
         final_size.x = parent_rect.size.x * (anchor_right - anchor_left) - (position.x * 2.0f);
@@ -175,7 +181,7 @@ Rect2 Interface::get_global_rect() const {
         global_pos.x += (parent_rect.size.x - final_size.x) * anchor_left + position.x;
     }
 
-    // Resuelve eje vertical: estiramiento entre anclas o posicionamiento relativo
+    // resuelve eje vertical: estiramiento entre anclas o posicionamiento relativo
     if (anchor_bottom > anchor_top) {
         global_pos.y += parent_rect.size.y * anchor_top + position.y;
         final_size.y = parent_rect.size.y * (anchor_bottom - anchor_top) - (position.y * 2.0f);
@@ -191,7 +197,7 @@ Rect2 Interface::get_global_rect() const {
 
 Vector2 Interface::get_global_pivot() const {
     Rect2 r = get_global_rect();
-    // Si pivot_offset es (0,0) rota sobre el centro del control (coherente con el gizmo del editor)
+    // si pivot_offset es (0,0) rota sobre el centro del control (coherente con el gizmo del editor)
     if (pivot_offset.x == 0.0f && pivot_offset.y == 0.0f) {
         return r.position + r.size * 0.5f;
     }
@@ -248,6 +254,366 @@ void Interface::set_anchors_preset(LayoutPreset p_preset) {
     anchor_bottom = nb;
     _invalidate_global_rect();
     queue_redraw();
+}
+
+/*tema y sobreescrituras*/
+
+Interface::ThemeOverrides& Interface::_ensure_theme_overrides() {
+    if (!theme_overrides) {
+        theme_overrides = std::make_unique<ThemeOverrides>();
+    }
+    return *theme_overrides;
+}
+
+void Interface::_prune_theme_overrides() {
+    if (theme_overrides && theme_overrides->empty()) {
+        theme_overrides.reset();
+    }
+}
+
+void Interface::_notify_theme_changed(bool p_propagate_children) {
+    _on_theme_changed();
+    _invalidate_global_rect();
+    queue_redraw();
+    emit_signal("theme_changed");
+
+    if (!p_propagate_children) return;
+
+    // propaga el cambio de tema a los hijos que no definan su propio recurso theme
+    for (size_t i = 0; i < get_child_count(); ++i) {
+        if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
+            if (!child_ui->theme.is_valid()) {
+                child_ui->_notify_theme_changed(true);
+            }
+        }
+    }
+}
+
+void Interface::_collect_theme_lookup_types(const String& p_explicit_type, std::vector<String>& r_types) const {
+    // construye la cadena de herencia de clases para heredar estilos de clases base
+    String curr = p_explicit_type.empty() ? get_class_name() : p_explicit_type;
+    const auto& db = ClassDB::get_singleton();
+
+    while (!curr.empty()) {
+        r_types.push_back(curr);
+        if (curr == "Interface") break;
+        curr = db.get_parent_class(curr);
+    }
+}
+
+void Interface::set_theme(const Ref<Theme>& p_theme) {
+    if (theme != p_theme) {
+        theme = p_theme;
+        _notify_theme_changed(true);
+    }
+}
+
+void Interface::add_theme_color_override(const String& p_name, const Color& p_color) {
+    _ensure_theme_overrides().colors[p_name] = p_color;
+    _notify_theme_changed(false);
+}
+
+void Interface::add_theme_constant_override(const String& p_name, int p_constant) {
+    _ensure_theme_overrides().constants[p_name] = p_constant;
+    _notify_theme_changed(false);
+}
+
+void Interface::add_theme_font_override(const String& p_name, const Ref<FontResource>& p_font) {
+    _ensure_theme_overrides().fonts[p_name] = p_font;
+    _notify_theme_changed(false);
+}
+
+void Interface::add_theme_font_size_override(const String& p_name, int p_font_size) {
+    _ensure_theme_overrides().font_sizes[p_name] = std::max(1, p_font_size);
+    _notify_theme_changed(false);
+}
+
+void Interface::add_theme_icon_override(const String& p_name, const Ref<Texture>& p_icon) {
+    _ensure_theme_overrides().icons[p_name] = p_icon;
+    _notify_theme_changed(false);
+}
+
+void Interface::add_theme_stylebox_override(const String& p_name, const Ref<StyleBox>& p_stylebox) {
+    _ensure_theme_overrides().styles[p_name] = p_stylebox;
+    _notify_theme_changed(false);
+}
+
+void Interface::remove_theme_color_override(const String& p_name) {
+    if (!theme_overrides || theme_overrides->colors.erase(p_name) == 0) return;
+    _prune_theme_overrides();
+    _notify_theme_changed(false);
+}
+
+void Interface::remove_theme_constant_override(const String& p_name) {
+    if (!theme_overrides || theme_overrides->constants.erase(p_name) == 0) return;
+    _prune_theme_overrides();
+    _notify_theme_changed(false);
+}
+
+void Interface::remove_theme_font_override(const String& p_name) {
+    if (!theme_overrides || theme_overrides->fonts.erase(p_name) == 0) return;
+    _prune_theme_overrides();
+    _notify_theme_changed(false);
+}
+
+void Interface::remove_theme_font_size_override(const String& p_name) {
+    if (!theme_overrides || theme_overrides->font_sizes.erase(p_name) == 0) return;
+    _prune_theme_overrides();
+    _notify_theme_changed(false);
+}
+
+void Interface::remove_theme_icon_override(const String& p_name) {
+    if (!theme_overrides || theme_overrides->icons.erase(p_name) == 0) return;
+    _prune_theme_overrides();
+    _notify_theme_changed(false);
+}
+
+void Interface::remove_theme_stylebox_override(const String& p_name) {
+    if (!theme_overrides || theme_overrides->styles.erase(p_name) == 0) return;
+    _prune_theme_overrides();
+    _notify_theme_changed(false);
+}
+
+bool Interface::has_theme_color_override(const String& p_name) const {
+    return theme_overrides && theme_overrides->colors.find(p_name) != theme_overrides->colors.end();
+}
+
+bool Interface::has_theme_constant_override(const String& p_name) const {
+    return theme_overrides && theme_overrides->constants.find(p_name) != theme_overrides->constants.end();
+}
+
+bool Interface::has_theme_font_override(const String& p_name) const {
+    return theme_overrides && theme_overrides->fonts.find(p_name) != theme_overrides->fonts.end();
+}
+
+bool Interface::has_theme_font_size_override(const String& p_name) const {
+    return theme_overrides && theme_overrides->font_sizes.find(p_name) != theme_overrides->font_sizes.end();
+}
+
+bool Interface::has_theme_icon_override(const String& p_name) const {
+    return theme_overrides && theme_overrides->icons.find(p_name) != theme_overrides->icons.end();
+}
+
+bool Interface::has_theme_stylebox_override(const String& p_name) const {
+    return theme_overrides && theme_overrides->styles.find(p_name) != theme_overrides->styles.end();
+}
+
+Color Interface::get_theme_color(const String& p_name, const String& p_theme_type) const {
+    if (theme_overrides) {
+        auto it = theme_overrides->colors.find(p_name);
+        if (it != theme_overrides->colors.end()) return it->second;
+    }
+
+    std::vector<String> types;
+    _collect_theme_lookup_types(p_theme_type, types);
+
+    // busca en cascada subiendo por los temas asignados en la jerarquia de padres
+    const Node* curr = this;
+    while (curr) {
+        if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+            if (ui->theme.is_valid()) {
+                for (const String& t : types) {
+                    if (ui->theme->has_color(p_name, t)) {
+                        return ui->theme->get_color(p_name, t);
+                    }
+                }
+            }
+        }
+        curr = curr->get_parent();
+    }
+
+    Ref<Theme> def = Theme::get_default();
+    if (def.is_valid()) {
+        for (const String& t : types) {
+            if (def->has_color(p_name, t)) {
+                return def->get_color(p_name, t);
+            }
+        }
+    }
+    return Color::white();
+}
+
+int Interface::get_theme_constant(const String& p_name, const String& p_theme_type) const {
+    if (theme_overrides) {
+        auto it = theme_overrides->constants.find(p_name);
+        if (it != theme_overrides->constants.end()) return it->second;
+    }
+
+    std::vector<String> types;
+    _collect_theme_lookup_types(p_theme_type, types);
+
+    const Node* curr = this;
+    while (curr) {
+        if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+            if (ui->theme.is_valid()) {
+                for (const String& t : types) {
+                    if (ui->theme->has_constant(p_name, t)) {
+                        return ui->theme->get_constant(p_name, t);
+                    }
+                }
+            }
+        }
+        curr = curr->get_parent();
+    }
+
+    Ref<Theme> def = Theme::get_default();
+    if (def.is_valid()) {
+        for (const String& t : types) {
+            if (def->has_constant(p_name, t)) {
+                return def->get_constant(p_name, t);
+            }
+        }
+    }
+    return 0;
+}
+
+Ref<FontResource> Interface::get_theme_font(const String& p_name, const String& p_theme_type) const {
+    if (theme_overrides) {
+        auto it = theme_overrides->fonts.find(p_name);
+        if (it != theme_overrides->fonts.end() && it->second.is_valid() && it->second->is_loaded()) {
+            return it->second;
+        }
+    }
+
+    std::vector<String> types;
+    _collect_theme_lookup_types(p_theme_type, types);
+
+    const Node* curr = this;
+    while (curr) {
+        if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+            if (ui->theme.is_valid()) {
+                for (const String& t : types) {
+                    if (ui->theme->has_font(p_name, t)) {
+                        Ref<FontResource> f = ui->theme->get_font(p_name, t);
+                        if (f.is_valid() && f->is_loaded()) return f;
+                    }
+                }
+                if (ui->theme->get_default_font().is_valid() && ui->theme->get_default_font()->is_loaded()) {
+                    return ui->theme->get_default_font();
+                }
+            }
+        }
+        curr = curr->get_parent();
+    }
+
+    Ref<Theme> def = Theme::get_default();
+    if (def.is_valid()) {
+        for (const String& t : types) {
+            if (def->has_font(p_name, t)) {
+                Ref<FontResource> f = def->get_font(p_name, t);
+                if (f.is_valid() && f->is_loaded()) return f;
+            }
+        }
+        if (def->get_default_font().is_valid() && def->get_default_font()->is_loaded()) {
+            return def->get_default_font();
+        }
+    }
+
+    return FontResource::get_default_font(static_cast<uint32_t>(get_theme_font_size("font_size", p_theme_type)));
+}
+
+int Interface::get_theme_font_size(const String& p_name, const String& p_theme_type) const {
+    if (theme_overrides) {
+        auto it = theme_overrides->font_sizes.find(p_name);
+        if (it != theme_overrides->font_sizes.end()) return it->second;
+    }
+
+    std::vector<String> types;
+    _collect_theme_lookup_types(p_theme_type, types);
+
+    const Node* curr = this;
+    while (curr) {
+        if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+            if (ui->theme.is_valid()) {
+                for (const String& t : types) {
+                    if (ui->theme->has_font_size(p_name, t)) {
+                        return ui->theme->get_font_size(p_name, t);
+                    }
+                }
+                return ui->theme->get_default_font_size();
+            }
+        }
+        curr = curr->get_parent();
+    }
+
+    Ref<Theme> def = Theme::get_default();
+    if (def.is_valid()) {
+        for (const String& t : types) {
+            if (def->has_font_size(p_name, t)) {
+                return def->get_font_size(p_name, t);
+            }
+        }
+        return def->get_default_font_size();
+    }
+    return 16;
+}
+
+Ref<Texture> Interface::get_theme_icon(const String& p_name, const String& p_theme_type) const {
+    if (theme_overrides) {
+        auto it = theme_overrides->icons.find(p_name);
+        if (it != theme_overrides->icons.end()) return it->second;
+    }
+
+    std::vector<String> types;
+    _collect_theme_lookup_types(p_theme_type, types);
+
+    const Node* curr = this;
+    while (curr) {
+        if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+            if (ui->theme.is_valid()) {
+                for (const String& t : types) {
+                    if (ui->theme->has_icon(p_name, t)) {
+                        return ui->theme->get_icon(p_name, t);
+                    }
+                }
+            }
+        }
+        curr = curr->get_parent();
+    }
+
+    Ref<Theme> def = Theme::get_default();
+    if (def.is_valid()) {
+        for (const String& t : types) {
+            if (def->has_icon(p_name, t)) {
+                return def->get_icon(p_name, t);
+            }
+        }
+    }
+    return Ref<Texture>();
+}
+
+Ref<StyleBox> Interface::get_theme_stylebox(const String& p_name, const String& p_theme_type) const {
+    if (theme_overrides) {
+        auto it = theme_overrides->styles.find(p_name);
+        if (it != theme_overrides->styles.end()) return it->second;
+    }
+
+    std::vector<String> types;
+    _collect_theme_lookup_types(p_theme_type, types);
+
+    const Node* curr = this;
+    while (curr) {
+        if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+            if (ui->theme.is_valid()) {
+                for (const String& t : types) {
+                    if (ui->theme->has_stylebox(p_name, t)) {
+                        return ui->theme->get_stylebox(p_name, t);
+                    }
+                }
+            }
+        }
+        curr = curr->get_parent();
+    }
+
+    Ref<Theme> def = Theme::get_default();
+    if (def.is_valid()) {
+        for (const String& t : types) {
+            if (def->has_stylebox(p_name, t)) {
+                return def->get_stylebox(p_name, t);
+            }
+        }
+    }
+    return Ref<StyleBox>();
 }
 
 /*visibilidad y render*/
@@ -318,16 +684,16 @@ void Interface::_propagate_child_draw(
 }
 
 void Interface::_propagate_draw_internal(RenderingGeometry* p_geometry, std::vector<Interface*>& r_overlays, bool p_bypass_top_level) {
-    // Corta la rama completa si este nodo esta oculto sin recorrer hacia la raiz
+    // corta la rama completa si este nodo esta oculto sin recorrer hacia la raiz
     if (!is_visible() || !p_geometry) return;
 
-    // Difiere los nodos top_level para dibujarlos encima de todo el arbol principal
+    // difiere los nodos top_level para dibujarlos encima de todo el arbol principal
     if (is_top_level() && !p_bypass_top_level) {
         r_overlays.push_back(this);
         return;
     }
 
-    // Aplica la rotacion local del nodo a toda su geometria y a la de sus hijos
+    // aplica la rotacion local del nodo a toda su geometria y a la de sus hijos
     float local_rot = get_rotation();
     bool pushed_rot = (std::abs(local_rot) > 0.0001f);
     if (pushed_rot) {
@@ -359,7 +725,7 @@ void Interface::propagate_draw(RenderingGeometry* p_geometry) {
     std::vector<Interface*> overlays;
     _propagate_draw_internal(p_geometry, overlays, true);
 
-    // Dibuja los menus flotantes y overlays al final del pase para garantizar Z-Order superior
+    // dibuja los menus flotantes y overlays al final del pase para garantizar z-order superior
     for (Interface* ov : overlays) {
         if (!ov || !ov->is_visible_in_tree()) continue;
 
@@ -382,7 +748,7 @@ void Interface::propagate_draw(RenderingGeometry* p_geometry) {
 void Interface::grab_focus() {
     if (focus_mode == FocusMode::None || has_focus() || !is_visible_in_tree()) return;
 
-    // Libera el foco del control activo anterior antes de transferirlo
+    // libera el foco del control activo anterior antes de transferirlo
     if (current_focused && current_focused != this) {
         current_focused->release_focus();
     }
@@ -431,7 +797,7 @@ bool Interface::has_point(const Vector2& p_point) const {
     if (std::abs(rot) <= 0.0001f) {
         return get_global_rect().has_point(p_point);
     }
-    // Transforma el punto al espacio local sin rotacion para hit-testing preciso
+    // transforma el punto al espacio local sin rotacion para hit-testing preciso
     Vector2 local_pt = rotate_point_around_pivot(p_point, -rot);
     return get_global_rect().has_point(local_pt);
 }
@@ -466,12 +832,12 @@ Interface* Interface::_pick_top_hovered(Interface* p_node, const Vector2& p_poin
     if (!p_node || !p_node->is_visible()) return nullptr;
     if (p_skip_top_level && p_node->is_top_level()) return nullptr;
 
-    // Ignora los hijos si el contenedor recorta su contenido y el puntero esta fuera de su area
+    // ignora los hijos si el contenedor recorta su contenido y el puntero esta fuera de su area
     if (p_node->clips_children() && !p_node->has_point(p_point)) {
         return nullptr;
     }
 
-    // Recorrido inverso de hijos para priorizar elementos dibujados encima en Z-Order
+    // recorrido inverso de hijos para priorizar elementos dibujados encima en z-order
     const size_t count = p_node->get_child_count();
     for (size_t i = count; i > 0; --i) {
         Interface* child_ui = Object::cast_to<Interface>(p_node->get_child(i - 1));
@@ -495,7 +861,7 @@ void Interface::_handle_focus_navigation(Interface* p_root) {
     Interface* next_target = nullptr;
     int auto_step = 0;
 
-    // Evalua acciones direccionales respetando controles que consumen la tecla
+    // evalua acciones direccionales respetando controles que consumen la tecla
     if (Input::is_action_just_pressed("ui_left")) {
         if (current_focused->_consumes_focus_navigation(Side::Left)) return;
         next_target = current_focused->get_focus_neighbor(Side::Left);
@@ -520,7 +886,7 @@ void Interface::_handle_focus_navigation(Interface* p_root) {
         auto_step = 1;
     }
 
-    // Resuelve el vecino automaticamente por orden de arbol si no hay vecino explicito
+    // resuelve el vecino automaticamente por orden de arbol si no hay vecino explicito
     if (!next_target && auto_step != 0) {
         next_target = _find_auto_neighbor(p_root, current_focused, auto_step);
     }
@@ -568,7 +934,7 @@ void Interface::_collect_focusable_nodes(Interface* p_node, std::vector<Interfac
 void Interface::_process(float p_delta) {
     (void)p_delta;
 
-    // El nodo Interface raiz resuelve hover solo cuando el mouse se mueve o cambia el layout
+    // el nodo interface raiz resuelve hover solo cuando el mouse se mueve o cambia el layout
     if (!Object::cast_to<Interface>(get_parent())) {
         Vector2 mouse_pos = Input::get_mouse_position();
         if (s_hover_dirty || mouse_pos != s_last_mouse_pos) {
@@ -619,6 +985,9 @@ void Interface::_bind_methods() {
     ClassDB::add_property("rotation_locked",     &Interface::set_rotation_locked,     &Interface::is_rotation_locked);
     ClassDB::add_property("pivot_offset",        &Interface::set_pivot_offset,        &Interface::get_pivot_offset);
 
+    ClassDB::add_property_group<Interface>("Theme");
+    ClassDB::add_property("theme",               &Interface::set_theme,               &Interface::get_theme);
+
     ClassDB::add_property_group<Interface>("Visibility");
     ClassDB::add_property("visible",             &Interface::set_visible,             &Interface::is_visible);
     ClassDB::add_property("modulate",            &Interface::set_modulate,            &Interface::get_modulate);
@@ -643,6 +1012,7 @@ void Interface::_bind_methods() {
     ClassDB::bind_enum_constant<Interface>("MouseFilter", "Ignore", MouseFilter::Ignore);
 
     ClassDB::add_signal<Interface>("resized",            {}, "Layout");
+    ClassDB::add_signal<Interface>("theme_changed",      {}, "Theme");
     ClassDB::add_signal<Interface>("visibility_changed", {}, "Visibility");
     ClassDB::add_signal<Interface>("mouse_entered",      {}, "Mouse");
     ClassDB::add_signal<Interface>("mouse_exited",       {}, "Mouse");

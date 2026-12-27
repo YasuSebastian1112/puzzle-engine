@@ -8,10 +8,13 @@
 #pragma once
 
 #include "classes/node.h"
+#include "classes/resources/theme.h"
 #include "core/mathematics/math_2d.h"
 #include "core/color.h"
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <unordered_map>
 #include <vector>
 
 class RenderingGeometry;
@@ -22,7 +25,7 @@ class Interface : public Node {
 public:
     /*tipos y enums*/
 
-    // Preajustes de anclaje rapido respecto al contenedor padre
+    // preajustes de anclaje rapido respecto al contenedor padre
     enum class LayoutPreset : uint8_t {
         TopLeft,
         TopRight,
@@ -36,7 +39,7 @@ public:
         FullRect
     };
 
-    // Lados cardinales utilizados en anclajes y vecinos de foco
+    // lados cardinales utilizados en anclajes y vecinos de foco
     enum class Side : uint8_t {
         Left   = 0,
         Top    = 1,
@@ -44,18 +47,33 @@ public:
         Bottom = 3
     };
 
-    // Politica de recepcion de foco por teclado y mouse
+    // politica de recepcion de foco por teclado y mouse
     enum class FocusMode : uint8_t {
         None,
         Click,
         All
     };
 
-    // Comportamiento de intercepcion de eventos de puntero
+    // comportamiento de intercepcion de eventos de puntero
     enum class MouseFilter : uint8_t {
         Stop,
         Pass,
         Ignore
+    };
+
+    // almacenamiento bajo demanda de sobreescrituras locales de tema por nodo
+    struct ThemeOverrides {
+        std::unordered_map<String, Color>             colors;
+        std::unordered_map<String, int>               constants;
+        std::unordered_map<String, Ref<FontResource>> fonts;
+        std::unordered_map<String, int>               font_sizes;
+        std::unordered_map<String, Ref<Texture>>      icons;
+        std::unordered_map<String, Ref<StyleBox>>     styles;
+
+        bool empty() const {
+            return colors.empty() && constants.empty() && fonts.empty()
+                && font_sizes.empty() && icons.empty() && styles.empty();
+        }
     };
 
     /*ciclo de vida*/
@@ -76,7 +94,7 @@ public:
     float get_rotation() const { return is_rotation_locked() ? 0.0f : rotation; }
     float get_global_rotation() const;
 
-    // Bloquea la rotacion local (usado por contenedores para heredar solo la rotacion del padre)
+    // bloquea la rotacion local (usado por contenedores para heredar solo la rotacion del padre)
     void set_rotation_locked(bool p_locked);
     bool is_rotation_locked() const { return (ui_flags & FLAG_ROTATION_LOCKED) != 0; }
 
@@ -98,6 +116,40 @@ public:
     Vector2 get_custom_minimum_size() const { return custom_minimum_size; }
     virtual Vector2 get_minimum_size() const { return custom_minimum_size; }
 
+    /*tema y sobreescrituras*/
+    void set_theme(const Ref<Theme>& p_theme);
+    const Ref<Theme>& get_theme() const { return theme; }
+
+    void add_theme_color_override(const String& p_name, const Color& p_color);
+    void add_theme_constant_override(const String& p_name, int p_constant);
+    void add_theme_font_override(const String& p_name, const Ref<FontResource>& p_font);
+    void add_theme_font_size_override(const String& p_name, int p_font_size);
+    void add_theme_icon_override(const String& p_name, const Ref<Texture>& p_icon);
+    void add_theme_stylebox_override(const String& p_name, const Ref<StyleBox>& p_stylebox);
+
+    void remove_theme_color_override(const String& p_name);
+    void remove_theme_constant_override(const String& p_name);
+    void remove_theme_font_override(const String& p_name);
+    void remove_theme_font_size_override(const String& p_name);
+    void remove_theme_icon_override(const String& p_name);
+    void remove_theme_stylebox_override(const String& p_name);
+
+    bool has_theme_color_override(const String& p_name) const;
+    bool has_theme_constant_override(const String& p_name) const;
+    bool has_theme_font_override(const String& p_name) const;
+    bool has_theme_font_size_override(const String& p_name) const;
+    bool has_theme_icon_override(const String& p_name) const;
+    bool has_theme_stylebox_override(const String& p_name) const;
+
+    Color get_theme_color(const String& p_name, const String& p_theme_type = "") const;
+    int get_theme_constant(const String& p_name, const String& p_theme_type = "") const;
+    Ref<FontResource> get_theme_font(const String& p_name, const String& p_theme_type = "") const;
+    int get_theme_font_size(const String& p_name, const String& p_theme_type = "") const;
+    Ref<Texture> get_theme_icon(const String& p_name, const String& p_theme_type = "") const;
+    Ref<StyleBox> get_theme_stylebox(const String& p_name, const String& p_theme_type = "") const;
+
+    const ThemeOverrides* get_theme_overrides() const { return theme_overrides.get(); }
+
     /*visibilidad y render*/
     void set_visible(bool p_visible);
     bool is_visible() const { return (ui_flags & FLAG_VISIBLE) != 0; }
@@ -110,7 +162,7 @@ public:
     Color get_modulate() const { return modulate; }
     Color get_global_modulate() const;
 
-    // Indica si el control recorta visual e interactivamente a sus hijos dentro de su rectangulo
+    // indica si el control recorta visual e interactivamente a sus hijos dentro de su rectangulo
     virtual bool clips_children() const { return false; }
 
     virtual void _draw(RenderingGeometry* p_geometry) { (void)p_geometry; }
@@ -154,14 +206,17 @@ protected:
     void _invalidate_global_rect();
     void _invalidate_global_rotation();
 
-    // Pase recursivo interno sobrescribible por contenedores con recorte o renderizado especial
+    // hook virtual invocado cuando cambia el tema activo o alguna sobreescritura local
+    virtual void _on_theme_changed() {}
+
+    // pase recursivo interno sobrescribible por contenedores con recorte o renderizado especial
     virtual void _propagate_draw_internal(
         RenderingGeometry* p_geometry,
         std::vector<Interface*>& r_overlays,
         bool p_bypass_top_level
     );
 
-    // Despacha el pase de dibujo hacia un hijo Interface respetando encapsulamiento protegido
+    // despacha el pase de dibujo hacia un hijo interface respetando encapsulamiento protegido
     static void _propagate_child_draw(
         Interface* p_child,
         RenderingGeometry* p_geometry,
@@ -185,6 +240,9 @@ private:
     Interface* focus_next = nullptr;
     Interface* focus_previous = nullptr;
     Node* shortcut_context = nullptr;
+
+    Ref<Theme> theme;
+    std::unique_ptr<ThemeOverrides> theme_overrides;
 
     mutable Rect2 cached_global_rect;
     Color modulate = Color(1.0f, 1.0f, 1.0f, 1.0f);
@@ -210,6 +268,11 @@ private:
     static bool s_redraw_pending;
     static bool s_hover_dirty;
     static Vector2 s_last_mouse_pos;
+
+    ThemeOverrides& _ensure_theme_overrides();
+    void _prune_theme_overrides();
+    void _notify_theme_changed(bool p_propagate_children);
+    void _collect_theme_lookup_types(const String& p_explicit_type, std::vector<String>& r_types) const;
 
     static Interface* _pick_top_overlay(Interface* p_node, const Vector2& p_point);
     static Interface* _pick_top_hovered(Interface* p_node, const Vector2& p_point, bool p_skip_top_level = true);

@@ -11,6 +11,70 @@
 #include "core/class_db.h"
 #include <algorithm>
 #include <cmath>
+#include <vector>
+
+/*utilidades de geometria para styleboxflat*/
+
+namespace {
+
+// construye el contorno de un rectangulo con esquinas redondeadas e inclinacion opcional
+static void build_rounded_rect_points(
+    const Rect2& p_rect,
+    float p_rtl, float p_rtr, float p_rbr, float p_rbl,
+    int p_detail,
+    const Vector2& p_skew,
+    std::vector<Vector2>& r_out
+) {
+    r_out.clear();
+    if (p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) return;
+
+    // limita radios para evitar solapamientos cuando el rectangulo es pequeno
+    float max_r = std::min(p_rect.size.x, p_rect.size.y) * 0.5f;
+    float rtl = std::clamp(p_rtl, 0.0f, max_r);
+    float rtr = std::clamp(p_rtr, 0.0f, max_r);
+    float rbr = std::clamp(p_rbr, 0.0f, max_r);
+    float rbl = std::clamp(p_rbl, 0.0f, max_r);
+
+    const float x0 = p_rect.position.x;
+    const float y0 = p_rect.position.y;
+    const float x1 = x0 + p_rect.size.x;
+    const float y1 = y0 + p_rect.size.y;
+    const int segs = std::max(1, p_detail);
+
+    auto append_corner = [&](float cx, float cy, float r, float start_ang, float end_ang) {
+        if (r <= 0.001f) {
+            r_out.emplace_back(cx, cy);
+            return;
+        }
+        for (int i = 0; i <= segs; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(segs);
+            float ang = start_ang + (end_ang - start_ang) * t;
+            r_out.emplace_back(cx + std::cos(ang) * r, cy + std::sin(ang) * r);
+        }
+    };
+
+    constexpr float HALF_PI = MathDefs::PI * 0.5f;
+    r_out.reserve(static_cast<size_t>((segs + 1) * 4));
+
+    // recorre las cuatro esquinas en sentido horario
+    append_corner(x0 + rtl, y0 + rtl, rtl, MathDefs::PI,         MathDefs::PI + HALF_PI);
+    append_corner(x1 - rtr, y0 + rtr, rtr, MathDefs::PI + HALF_PI, MathDefs::TAU);
+    append_corner(x1 - rbr, y1 - rbr, rbr, 0.0f,                 HALF_PI);
+    append_corner(x0 + rbl, y1 - rbl, rbl, HALF_PI,              MathDefs::PI);
+
+    // aplica cizallamiento respecto al centro del rectangulo si esta activo
+    if (std::abs(p_skew.x) > 0.0001f || std::abs(p_skew.y) > 0.0001f) {
+        Vector2 center = p_rect.position + p_rect.size * 0.5f;
+        for (Vector2& pt : r_out) {
+            float dx = pt.x - center.x;
+            float dy = pt.y - center.y;
+            pt.x += dy * p_skew.x;
+            pt.y += dx * p_skew.y;
+        }
+    }
+}
+
+} // namespace
 
 /*stylebox base y vacio*/
 
@@ -29,25 +93,130 @@ void StyleBoxEmpty::_bind_methods() {}
 void StyleBoxFlat::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate) const {
     if (!p_geometry || p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) return;
 
-    // Dibuja el relleno interior cuando esta habilitado
-    if (draw_center) {
-        p_geometry->draw_rect(p_rect, bg_color * p_modulate, true);
+    // aplica margenes de expansion sobre el rectangulo destino
+    Rect2 r(
+        p_rect.position.x - expand_margin_left,
+        p_rect.position.y - expand_margin_top,
+        p_rect.size.x + expand_margin_left + expand_margin_right,
+        p_rect.size.y + expand_margin_top + expand_margin_bottom
+    );
+    if (r.size.x <= 0.0f || r.size.y <= 0.0f) return;
+
+    const bool has_radius = (corner_radius_top_left > 0.0f || corner_radius_top_right > 0.0f
+                          || corner_radius_bottom_right > 0.0f || corner_radius_bottom_left > 0.0f);
+    const bool has_skew   = (std::abs(skew.x) > 0.0001f || std::abs(skew.y) > 0.0001f);
+
+    // dibuja sombra paralela detras del panel si shadow_size es positivo
+    if (shadow_size > 0.0f && shadow_color.a > 0.0f) {
+        Rect2 shadow_r(
+            r.position.x + shadow_offset.x - shadow_size,
+            r.position.y + shadow_offset.y - shadow_size,
+            r.size.x + shadow_size * 2.0f,
+            r.size.y + shadow_size * 2.0f
+        );
+        if (!has_radius && !has_skew) {
+            p_geometry->draw_rect(shadow_r, shadow_color * p_modulate, true);
+        } else {
+            std::vector<Vector2> shadow_pts;
+            build_rounded_rect_points(
+                shadow_r,
+                corner_radius_top_left + shadow_size,
+                corner_radius_top_right + shadow_size,
+                corner_radius_bottom_right + shadow_size,
+                corner_radius_bottom_left + shadow_size,
+                corner_detail, skew, shadow_pts
+            );
+            p_geometry->draw_polygon(shadow_pts, shadow_color * p_modulate);
+        }
     }
 
-    // Dibuja el contorno exterior si el grosor de borde es positivo
-    if (border_width > 0.0f) {
-        p_geometry->draw_rect(p_rect, border_color * p_modulate, false, border_width);
+    // ruta rapida sin esquinas redondeadas ni inclinacion
+    if (!has_radius && !has_skew) {
+        if (draw_center) {
+            p_geometry->draw_rect(r, bg_color * p_modulate, true);
+        }
+        if (border_width > 0.0f) {
+            p_geometry->draw_rect(r, border_color * p_modulate, false, border_width);
+        }
+        return;
+    }
+
+    // genera el poligono exterior para relleno y anillo de borde
+    std::vector<Vector2> outer_pts;
+    build_rounded_rect_points(
+        r,
+        corner_radius_top_left, corner_radius_top_right,
+        corner_radius_bottom_right, corner_radius_bottom_left,
+        corner_detail, skew, outer_pts
+    );
+
+    if (draw_center && outer_pts.size() >= 3) {
+        p_geometry->draw_polygon(outer_pts, bg_color * p_modulate);
+    }
+
+    // dibuja el borde como una cinta continua de quads entre el contorno exterior y el interior
+    if (border_width > 0.0f && outer_pts.size() >= 3) {
+        float bw = std::min(border_width, std::min(r.size.x, r.size.y) * 0.5f);
+        Rect2 inner_r(r.position.x + bw, r.position.y + bw, r.size.x - bw * 2.0f, r.size.y - bw * 2.0f);
+
+        std::vector<Vector2> inner_pts;
+        build_rounded_rect_points(
+            inner_r,
+            std::max(0.0f, corner_radius_top_left - bw),
+            std::max(0.0f, corner_radius_top_right - bw),
+            std::max(0.0f, corner_radius_bottom_right - bw),
+            std::max(0.0f, corner_radius_bottom_left - bw),
+            corner_detail, skew, inner_pts
+        );
+
+        Color bcol = border_color * p_modulate;
+        if (inner_pts.size() == outer_pts.size()) {
+            const size_t n = outer_pts.size();
+            for (size_t i = 0; i < n; ++i) {
+                size_t next = (i + 1) % n;
+                p_geometry->push_quad(
+                    outer_pts[i], outer_pts[next], inner_pts[next], inner_pts[i],
+                    Vector2(0.0f, 0.0f), Vector2(1.0f, 0.0f), Vector2(1.0f, 1.0f), Vector2(0.0f, 1.0f),
+                    bcol, 0
+                );
+            }
+        } else {
+            // respaldo por lineas si el rectangulo interior colapso
+            const size_t n = outer_pts.size();
+            for (size_t i = 0; i < n; ++i) {
+                p_geometry->draw_line(outer_pts[i], outer_pts[(i + 1) % n], bcol, bw);
+            }
+        }
     }
 }
 
 void StyleBoxFlat::_bind_methods() {
     ClassDB::add_property_group<StyleBoxFlat>("StyleBoxFlat");
-    ClassDB::add_property("bg_color",     &StyleBoxFlat::set_bg_color,     &StyleBoxFlat::get_bg_color);
-    ClassDB::add_property("draw_center",  &StyleBoxFlat::set_draw_center,  &StyleBoxFlat::is_draw_center_enabled);
+    ClassDB::add_property("bg_color",    &StyleBoxFlat::set_bg_color,    &StyleBoxFlat::get_bg_color);
+    ClassDB::add_property("draw_center", &StyleBoxFlat::set_draw_center, &StyleBoxFlat::is_draw_center_enabled);
+    ClassDB::add_property("skew",        &StyleBoxFlat::set_skew,        &StyleBoxFlat::get_skew);
 
     ClassDB::add_property_group<StyleBoxFlat>("Border");
     ClassDB::add_property("border_color", &StyleBoxFlat::set_border_color, &StyleBoxFlat::get_border_color);
     ClassDB::add_property("border_width", &StyleBoxFlat::set_border_width, &StyleBoxFlat::get_border_width);
+
+    ClassDB::add_property_group<StyleBoxFlat>("Corner Radius");
+    ClassDB::add_property("corner_radius_top_left",     &StyleBoxFlat::set_corner_radius_top_left,     &StyleBoxFlat::get_corner_radius_top_left);
+    ClassDB::add_property("corner_radius_top_right",    &StyleBoxFlat::set_corner_radius_top_right,    &StyleBoxFlat::get_corner_radius_top_right);
+    ClassDB::add_property("corner_radius_bottom_right", &StyleBoxFlat::set_corner_radius_bottom_right, &StyleBoxFlat::get_corner_radius_bottom_right);
+    ClassDB::add_property("corner_radius_bottom_left",  &StyleBoxFlat::set_corner_radius_bottom_left,  &StyleBoxFlat::get_corner_radius_bottom_left);
+    ClassDB::add_property("corner_detail",              &StyleBoxFlat::set_corner_detail,              &StyleBoxFlat::get_corner_detail);
+
+    ClassDB::add_property_group<StyleBoxFlat>("Shadow");
+    ClassDB::add_property("shadow_color",  &StyleBoxFlat::set_shadow_color,  &StyleBoxFlat::get_shadow_color);
+    ClassDB::add_property("shadow_size",   &StyleBoxFlat::set_shadow_size,   &StyleBoxFlat::get_shadow_size);
+    ClassDB::add_property("shadow_offset", &StyleBoxFlat::set_shadow_offset, &StyleBoxFlat::get_shadow_offset);
+
+    ClassDB::add_property_group<StyleBoxFlat>("Expand Margins");
+    ClassDB::add_property("expand_margin_left",   &StyleBoxFlat::set_expand_margin_left,   &StyleBoxFlat::get_expand_margin_left);
+    ClassDB::add_property("expand_margin_top",    &StyleBoxFlat::set_expand_margin_top,    &StyleBoxFlat::get_expand_margin_top);
+    ClassDB::add_property("expand_margin_right",  &StyleBoxFlat::set_expand_margin_right,  &StyleBoxFlat::get_expand_margin_right);
+    ClassDB::add_property("expand_margin_bottom", &StyleBoxFlat::set_expand_margin_bottom, &StyleBoxFlat::get_expand_margin_bottom);
 }
 
 /*stylebox linea*/
@@ -56,17 +225,31 @@ void StyleBoxLine::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, cons
     if (!p_geometry || thickness <= 0.0f || p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) return;
 
     Rect2 line_rect = vertical
-        ? Rect2(p_rect.position.x + (p_rect.size.x - thickness) * 0.5f, p_rect.position.y, thickness, p_rect.size.y)
-        : Rect2(p_rect.position.x, p_rect.position.y + (p_rect.size.y - thickness) * 0.5f, p_rect.size.x, thickness);
+        ? Rect2(
+            p_rect.position.x + (p_rect.size.x - thickness) * 0.5f,
+            p_rect.position.y - grow_begin,
+            thickness,
+            std::max(0.0f, p_rect.size.y + grow_begin + grow_end)
+        )
+        : Rect2(
+            p_rect.position.x - grow_begin,
+            p_rect.position.y + (p_rect.size.y - thickness) * 0.5f,
+            std::max(0.0f, p_rect.size.x + grow_begin + grow_end),
+            thickness
+        );
 
-    p_geometry->draw_rect(line_rect, color * p_modulate, true);
+    if (line_rect.size.x > 0.0f && line_rect.size.y > 0.0f) {
+        p_geometry->draw_rect(line_rect, color * p_modulate, true);
+    }
 }
 
 void StyleBoxLine::_bind_methods() {
     ClassDB::add_property_group<StyleBoxLine>("StyleBoxLine");
-    ClassDB::add_property("color",     &StyleBoxLine::set_color,     &StyleBoxLine::get_color);
-    ClassDB::add_property("thickness", &StyleBoxLine::set_thickness, &StyleBoxLine::get_thickness);
-    ClassDB::add_property("vertical",  &StyleBoxLine::set_vertical,  &StyleBoxLine::is_vertical);
+    ClassDB::add_property("color",      &StyleBoxLine::set_color,      &StyleBoxLine::get_color);
+    ClassDB::add_property("thickness",  &StyleBoxLine::set_thickness,  &StyleBoxLine::get_thickness);
+    ClassDB::add_property("grow_begin", &StyleBoxLine::set_grow_begin, &StyleBoxLine::get_grow_begin);
+    ClassDB::add_property("grow_end",   &StyleBoxLine::set_grow_end,   &StyleBoxLine::get_grow_end);
+    ClassDB::add_property("vertical",   &StyleBoxLine::set_vertical,   &StyleBoxLine::is_vertical);
 }
 
 /*stylebox textura*/
@@ -74,6 +257,14 @@ void StyleBoxLine::_bind_methods() {
 void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, const Color& p_modulate) const {
     if (!p_geometry || !texture.is_valid() || !texture->is_valid()) return;
     if (p_rect.size.x <= 0.0f || p_rect.size.y <= 0.0f) return;
+
+    Rect2 dst(
+        p_rect.position.x - expand_margin_left,
+        p_rect.position.y - expand_margin_top,
+        p_rect.size.x + expand_margin_left + expand_margin_right,
+        p_rect.size.y + expand_margin_top + expand_margin_bottom
+    );
+    if (dst.size.x <= 0.0f || dst.size.y <= 0.0f) return;
 
     float tex_w = static_cast<float>(texture->get_width());
     float tex_h = static_cast<float>(texture->get_height());
@@ -83,7 +274,7 @@ void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, c
     float src_w = tex_w;
     float src_h = tex_h;
 
-    // Resuelve coordenadas UV desde AtlasTexture o desde region_rect local
+    // resuelve coordenadas uv desde atlastexture o desde region_rect local
     if (const AtlasTexture* atlas = Object::cast_to<AtlasTexture>(texture.ptr())) {
         Rect2 uv = atlas->get_uv_rect();
         u0 = uv.position.x;
@@ -120,14 +311,14 @@ void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, c
         );
     };
 
-    // Ruta rapida cuando no hay margenes 9-Slice definidos
+    // ruta rapida cuando no hay margenes 9-slice definidos
     if (texture_margin_left <= 0.0f && texture_margin_top <= 0.0f &&
         texture_margin_right <= 0.0f && texture_margin_bottom <= 0.0f) {
-        emit_quad(p_rect.position.x, p_rect.position.y, p_rect.size.x, p_rect.size.y, u0, v0, u1, v1);
+        emit_quad(dst.position.x, dst.position.y, dst.size.x, dst.size.y, u0, v0, u1, v1);
         return;
     }
 
-    // Normaliza margenes fuente para evitar solapamiento si exceden la textura
+    // normaliza margenes fuente para evitar solapamiento si exceden la textura
     float ml = std::max(0.0f, texture_margin_left);
     float mr = std::max(0.0f, texture_margin_right);
     float mt = std::max(0.0f, texture_margin_top);
@@ -142,18 +333,18 @@ void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, c
         mt *= s; mb *= s;
     }
 
-    // Reduce proporcionalmente las esquinas en pantalla si el rectangulo destino es menor que los margenes
+    // reduce proporcionalmente las esquinas en pantalla si el rectangulo destino es menor que los margenes
     float dml = ml, dmr = mr, dmt = mt, dmb = mb;
-    if (dml + dmr > p_rect.size.x) {
-        float s = p_rect.size.x / (dml + dmr);
+    if (dml + dmr > dst.size.x) {
+        float s = dst.size.x / (dml + dmr);
         dml *= s; dmr *= s;
     }
-    if (dmt + dmb > p_rect.size.y) {
-        float s = p_rect.size.y / (dmt + dmb);
+    if (dmt + dmb > dst.size.y) {
+        float s = dst.size.y / (dmt + dmb);
         dmt *= s; dmb *= s;
     }
 
-    // Subdivicion de coordenadas UV y posiciones en pantalla para la malla 3x3
+    // subdivision de coordenadas uv y posiciones en pantalla para la malla 3x3
     const float u_scale = (u1 - u0) / src_w;
     const float v_scale = (v1 - v0) / src_h;
     const float u_left  = u0 + ml * u_scale;
@@ -161,20 +352,20 @@ void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, c
     const float v_top   = v0 + mt * v_scale;
     const float v_bot   = v1 - mb * v_scale;
 
-    const float x0 = p_rect.position.x;
+    const float x0 = dst.position.x;
     const float x1 = x0 + dml;
-    const float x2 = x0 + p_rect.size.x - dmr;
-    const float x3 = x0 + p_rect.size.x;
+    const float x2 = x0 + dst.size.x - dmr;
+    const float x3 = x0 + dst.size.x;
 
-    const float y0 = p_rect.position.y;
+    const float y0 = dst.position.y;
     const float y1 = y0 + dmt;
-    const float y2 = y0 + p_rect.size.y - dmb;
-    const float y3 = y0 + p_rect.size.y;
+    const float y2 = y0 + dst.size.y - dmb;
+    const float y3 = y0 + dst.size.y;
 
     const float mid_src_w = std::max(1.0f, src_w - ml - mr);
     const float mid_src_h = std::max(1.0f, src_h - mt - mb);
 
-    // Emite una celda de la malla 3x3 aplicando Stretch, Tile o TileFit por eje
+    // emite una celda de la malla 3x3 aplicando stretch, tile o tilefit por eje
     auto emit_patch = [&](
         float px, float py, float pw, float ph,
         float pu0, float pv0, float pu1, float pv1,
@@ -235,19 +426,19 @@ void StyleBoxTexture::draw(RenderingGeometry* p_geometry, const Rect2& p_rect, c
         }
     };
 
-    // Esquinas fijas sin estiramiento
+    // esquinas fijas sin estiramiento
     emit_quad(x0, y0, x1 - x0, y1 - y0, u0,      v0,    u_left, v_top);
     emit_quad(x2, y0, x3 - x2, y1 - y0, u_right, v0,    u1,     v_top);
     emit_quad(x0, y2, x1 - x0, y3 - y2, u0,      v_bot, u_left, v1);
     emit_quad(x2, y2, x3 - x2, y3 - y2, u_right, v_bot, u1,     v1);
 
-    // Bordes con escalado o repeticion en su eje correspondiente
+    // bordes con escalado o repeticion en su eje correspondiente
     emit_patch(x1, y0, x2 - x1, y1 - y0, u_left,  v0,    u_right, v_top, mid_src_w, mt,        axis_stretch_horizontal, AxisStretchMode::Stretch);
     emit_patch(x1, y2, x2 - x1, y3 - y2, u_left,  v_bot, u_right, v1,    mid_src_w, mb,        axis_stretch_horizontal, AxisStretchMode::Stretch);
     emit_patch(x0, y1, x1 - x0, y2 - y1, u0,      v_top, u_left,  v_bot, ml,        mid_src_h, AxisStretchMode::Stretch, axis_stretch_vertical);
     emit_patch(x2, y1, x3 - x2, y2 - y1, u_right, v_top, u1,      v_bot, mr,        mid_src_h, AxisStretchMode::Stretch, axis_stretch_vertical);
 
-    // Region central opcional
+    // region central opcional
     if (draw_center) {
         emit_patch(x1, y1, x2 - x1, y2 - y1, u_left, v_top, u_right, v_bot, mid_src_w, mid_src_h, axis_stretch_horizontal, axis_stretch_vertical);
     }
@@ -265,6 +456,12 @@ void StyleBoxTexture::_bind_methods() {
     ClassDB::add_property("texture_margin_top",    &StyleBoxTexture::set_texture_margin_top,    &StyleBoxTexture::get_texture_margin_top);
     ClassDB::add_property("texture_margin_right",  &StyleBoxTexture::set_texture_margin_right,  &StyleBoxTexture::get_texture_margin_right);
     ClassDB::add_property("texture_margin_bottom", &StyleBoxTexture::set_texture_margin_bottom, &StyleBoxTexture::get_texture_margin_bottom);
+
+    ClassDB::add_property_group<StyleBoxTexture>("Expand Margins");
+    ClassDB::add_property("expand_margin_left",   &StyleBoxTexture::set_expand_margin_left,   &StyleBoxTexture::get_expand_margin_left);
+    ClassDB::add_property("expand_margin_top",    &StyleBoxTexture::set_expand_margin_top,    &StyleBoxTexture::get_expand_margin_top);
+    ClassDB::add_property("expand_margin_right",  &StyleBoxTexture::set_expand_margin_right,  &StyleBoxTexture::get_expand_margin_right);
+    ClassDB::add_property("expand_margin_bottom", &StyleBoxTexture::set_expand_margin_bottom, &StyleBoxTexture::get_expand_margin_bottom);
 
     ClassDB::add_property_group<StyleBoxTexture>("Axis Stretch");
     ClassDB::add_property("axis_stretch_horizontal", &StyleBoxTexture::set_axis_stretch_horizontal, &StyleBoxTexture::get_axis_stretch_horizontal, PropertyHint::Enum, "AxisStretchMode");
