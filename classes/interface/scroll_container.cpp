@@ -234,10 +234,26 @@ void ScrollContainer::_propagate_draw_internal(
     // activa el recorte por hardware antes de dibujar la subjerarquia desplazada
     p_geometry->push_clip_rect(rect);
 
+    const float view_top = rect.position.y;
+    const float view_bot = rect.position.y + rect.size.y;
+
     for (size_t i = 0; i < get_child_count(); ++i) {
-        Interface* child_ui = Object::cast_to<Interface>(get_child(i));
-        if (child_ui) {
-            _propagate_child_draw(child_ui, p_geometry, r_overlays, false);
+        Interface* content = Object::cast_to<Interface>(get_child(i));
+        if (!content || !content->is_visible()) continue;
+
+        // culling en cpu para filas fuera del viewport cuando el contenido es un contenedor simple
+        if (Object::cast_to<Container>(content) && !content->clips_children()) {
+            for (size_t j = 0; j < content->get_child_count(); ++j) {
+                Interface* row = Object::cast_to<Interface>(content->get_child(j));
+                if (!row || !row->is_visible()) continue;
+
+                Rect2 row_r = row->get_global_rect();
+                if (row_r.position.y + row_r.size.y >= view_top && row_r.position.y <= view_bot) {
+                    _propagate_child_draw(row, p_geometry, r_overlays, false);
+                }
+            }
+        } else {
+            _propagate_child_draw(content, p_geometry, r_overlays, false);
         }
     }
 

@@ -47,8 +47,9 @@ public:
     void set_allow_load(bool p_allow);
     bool is_load_allowed() const { return (picker_flags & FLAG_ALLOW_LOAD) != 0; }
 
+    /*atajos sobre theme overrides*/
     void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
+    Ref<FontResource> get_font() const;
 
     bool is_popup_open() const { return (picker_flags & FLAG_POPUP_OPEN) != 0; }
 
@@ -58,7 +59,7 @@ public:
     static bool is_file_dragging() { return s_drag_active; }
     static const String& get_dragged_file_path() { return s_dragged_res_path; }
 
-    // Devuelve las extensiones soportadas para un tipo de recurso (ej. ".png", ".ttf")
+    // devuelve las extensiones soportadas para un tipo de recurso (ej. ".png", ".ttf")
     static std::vector<String> get_extensions_for_type(const String& p_base_type);
     std::vector<String> get_accepted_extensions() const { return get_extensions_for_type(base_type); }
 
@@ -97,7 +98,6 @@ private:
     /*estado interno*/
     String base_type = "Resource";
     String resource_path;
-    Ref<FontResource> font;
 
     std::vector<MenuEntry> menu_entries;
     std::function<void(const String&)> on_resource_changed_cb;

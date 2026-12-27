@@ -214,6 +214,34 @@ bool Scene::_extract_sub_resource_id(const std::vector<String>& p_args, String& 
     return false;
 }
 
+/*migracion de propiedades heredadas*/
+
+String Scene::_remap_legacy_property(const Interface* p_ui, const String& p_prop_name) {
+    if (!p_ui) return p_prop_name;
+
+    // mapa estatico de propiedades viejas migradas al sistema de theme overrides
+    static const std::unordered_map<String, String> k_legacy_map = {
+        { "font",                         "theme_override_fonts/font" },
+        { "font_color",                   "theme_override_colors/font_color" },
+        { "panel_style",                  "theme_override_styles/panel" },
+        { "style_normal",                 "theme_override_styles/normal" },
+        { "style_hover",                  "theme_override_styles/hover" },
+        { "style_pressed",                "theme_override_styles/pressed" },
+        { "style_disabled",               "theme_override_styles/disabled" },
+        { "style_focus",                  "theme_override_styles/focus" },
+        { "style_read_only",              "theme_override_styles/read_only" },
+        { "style_slider",                 "theme_override_styles/slider" },
+        { "style_grabber_area",           "theme_override_styles/grabber_area" },
+        { "style_grabber_area_highlight", "theme_override_styles/grabber_area_highlight" },
+        { "icon_grabber",                 "theme_override_icons/grabber" },
+        { "icon_grabber_highlight",       "theme_override_icons/grabber_highlight" },
+        { "icon_grabber_disabled",        "theme_override_icons/grabber_disabled" }
+    };
+
+    auto it = k_legacy_map.find(p_prop_name);
+    return (it != k_legacy_map.end()) ? it->second : p_prop_name;
+}
+
 /*empaquetado e instanciacion*/
 
 bool Scene::_should_skip_property(const std::string& p_prop_name) {
@@ -288,10 +316,10 @@ void Scene::_pack_theme_overrides(
         r_out_props.push_back({ fsize_prefix + name, PropertyConverter<int>::to_args(val) });
     }
 
-    // fuentes
+    // fuentes (omite fuentes embebidas en memoria sin ruta en disco)
     const String font_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::Font);
     for (const auto& [name, fnt] : ov->fonts) {
-        if (!fnt.is_valid() || !fnt->is_loaded()) continue;
+        if (!fnt.is_valid() || !fnt->is_loaded() || fnt->is_from_memory()) continue;
         r_out_props.push_back({ font_prefix + name, PropertyConverter<Ref<FontResource>>::to_args(fnt) });
     }
 
@@ -330,7 +358,7 @@ bool Scene::_apply_theme_override(
     const std::vector<String>& p_args,
     const std::unordered_map<String, Ref<Resource>>& p_subresources
 ) {
-    if (!p_ui || p_prop_name.rfind("theme_override_", 0) != 0) return false;
+    if (!p_ui || p_args.empty() || p_prop_name.rfind("theme_override_", 0) != 0) return false;
 
     auto strip_prefix = [&](ThemeItemType p_type, String& r_item_name) -> bool {
         const String prefix = ClassDB::get_theme_override_prefix(p_type);
@@ -341,58 +369,70 @@ bool Scene::_apply_theme_override(
         return false;
     };
 
-    String item_name;
-    if (strip_prefix(ThemeItemType::Color, item_name)) {
-        p_ui->add_theme_color_override(item_name, PropertyConverter<Color>::from_args(p_args));
-        return true;
-    }
-
-    if (strip_prefix(ThemeItemType::Constant, item_name)) {
-        p_ui->add_theme_constant_override(item_name, PropertyConverter<int>::from_args(p_args));
-        return true;
-    }
-
-    if (strip_prefix(ThemeItemType::FontSize, item_name)) {
-        p_ui->add_theme_font_size_override(item_name, PropertyConverter<int>::from_args(p_args));
-        return true;
-    }
-
-    if (strip_prefix(ThemeItemType::Font, item_name)) {
-        Ref<FontResource> fnt = PropertyConverter<Ref<FontResource>>::from_args(p_args);
-        if (fnt.is_valid() && fnt->is_loaded()) {
-            p_ui->add_theme_font_override(item_name, fnt);
+    try {
+        String item_name;
+        if (strip_prefix(ThemeItemType::Color, item_name)) {
+            p_ui->add_theme_color_override(item_name, PropertyConverter<Color>::from_args(p_args));
+            return true;
         }
-        return true;
-    }
 
-    if (strip_prefix(ThemeItemType::Icon, item_name)) {
-        String ref_id;
-        if (_extract_sub_resource_id(p_args, ref_id)) {
-            auto it = p_subresources.find(ref_id);
-            if (it != p_subresources.end() && it->second.is_valid()) {
-                if (Texture* tex = Object::cast_to<Texture>(it->second.ptr())) {
-                    p_ui->add_theme_icon_override(item_name, Ref<Texture>(tex));
+        if (strip_prefix(ThemeItemType::Constant, item_name)) {
+            p_ui->add_theme_constant_override(item_name, PropertyConverter<int>::from_args(p_args));
+            return true;
+        }
+
+        if (strip_prefix(ThemeItemType::FontSize, item_name)) {
+            p_ui->add_theme_font_size_override(item_name, PropertyConverter<int>::from_args(p_args));
+            return true;
+        }
+
+        if (strip_prefix(ThemeItemType::Font, item_name)) {
+            // ignora valores "null" o referencias a subrecursos viejos de fuentes en memoria
+            String ref_id;
+            if (p_args[0] == "null" || _extract_sub_resource_id(p_args, ref_id)) {
+                return true;
+            }
+            Ref<FontResource> fnt = PropertyConverter<Ref<FontResource>>::from_args(p_args);
+            if (fnt.is_valid() && fnt->is_loaded()) {
+                p_ui->add_theme_font_override(item_name, fnt);
+            }
+            return true;
+        }
+
+        if (strip_prefix(ThemeItemType::Icon, item_name)) {
+            if (p_args[0] == "null") return true;
+            String ref_id;
+            if (_extract_sub_resource_id(p_args, ref_id)) {
+                auto it = p_subresources.find(ref_id);
+                if (it != p_subresources.end() && it->second.is_valid()) {
+                    if (Texture* tex = Object::cast_to<Texture>(it->second.ptr())) {
+                        p_ui->add_theme_icon_override(item_name, Ref<Texture>(tex));
+                    }
+                }
+            } else {
+                Ref<Texture> tex = PropertyConverter<Ref<Texture>>::from_args(p_args);
+                if (tex.is_valid()) {
+                    p_ui->add_theme_icon_override(item_name, tex);
                 }
             }
-        } else {
-            Ref<Texture> tex = PropertyConverter<Ref<Texture>>::from_args(p_args);
-            if (tex.is_valid()) {
-                p_ui->add_theme_icon_override(item_name, tex);
-            }
+            return true;
         }
-        return true;
-    }
 
-    if (strip_prefix(ThemeItemType::StyleBox, item_name)) {
-        String ref_id;
-        if (_extract_sub_resource_id(p_args, ref_id)) {
-            auto it = p_subresources.find(ref_id);
-            if (it != p_subresources.end() && it->second.is_valid()) {
-                if (StyleBox* sb = Object::cast_to<StyleBox>(it->second.ptr())) {
-                    p_ui->add_theme_stylebox_override(item_name, Ref<StyleBox>(sb));
+        if (strip_prefix(ThemeItemType::StyleBox, item_name)) {
+            if (p_args[0] == "null") return true;
+            String ref_id;
+            if (_extract_sub_resource_id(p_args, ref_id)) {
+                auto it = p_subresources.find(ref_id);
+                if (it != p_subresources.end() && it->second.is_valid()) {
+                    if (StyleBox* sb = Object::cast_to<StyleBox>(it->second.ptr())) {
+                        p_ui->add_theme_stylebox_override(item_name, Ref<StyleBox>(sb));
+                    }
                 }
             }
+            return true;
         }
+    } catch (...) {
+        // ignora silenciosamente overrides malformados de versiones anteriores
         return true;
     }
 
@@ -538,26 +578,31 @@ Node* Scene::instantiate() const {
         created_subresources[sub.id] = Ref<Resource>(res);
     }
 
-    // 2. aplica propiedades a cada sub-recurso (incluyendo referencias anidadas subresource)
+    // 2. aplica propiedades a cada sub-recurso de forma segura (ignora propiedades obsoletas o invalidas)
     for (const auto& sub : sub_resources) {
         auto it = created_subresources.find(sub.id);
         if (it == created_subresources.end() || !it->second.is_valid()) continue;
 
         Resource* res = it->second.ptr();
         for (const auto& prop : sub.properties) {
-            String ref_id;
-            if (_extract_sub_resource_id(prop.args, ref_id)) {
-                auto ref_it = created_subresources.find(ref_id);
-                if (ref_it != created_subresources.end() && ref_it->second.is_valid()) {
-                    db.set_property_object(res, sub.type, prop.name, ref_it->second.ptr());
+            if (prop.args.empty()) continue;
+            try {
+                String ref_id;
+                if (_extract_sub_resource_id(prop.args, ref_id)) {
+                    auto ref_it = created_subresources.find(ref_id);
+                    if (ref_it != created_subresources.end() && ref_it->second.is_valid()) {
+                        db.set_property_object(res, sub.type, prop.name, ref_it->second.ptr());
+                    }
+                } else {
+                    db.set_property(res, sub.type, prop.name, prop.args);
                 }
-            } else {
-                db.set_property(res, sub.type, prop.name, prop.args);
+            } catch (...) {
+                // omite propiedades incompatibles sin interrumpir la carga
             }
         }
     }
 
-    // 3. instancia nodos y asigna propiedades escalares, sub-recursos y sobreescrituras de tema
+    // 3. instancia nodos, migra propiedades viejas y ensambla la jerarquia sin fugas
     std::vector<Node*> created(nodes.size(), nullptr);
     for (size_t i = 0; i < nodes.size(); ++i) {
         const SceneNodeData& data = nodes[i];
@@ -575,25 +620,49 @@ Node* Scene::instantiate() const {
         Interface* ui_node = Object::cast_to<Interface>(node);
 
         for (const auto& prop : data.properties) {
-            if (ui_node && _apply_theme_override(ui_node, prop.name, prop.args, created_subresources)) {
+            if (prop.args.empty()) continue;
+
+            // traduce propiedades heredadas (ej. style_normal -> theme_override_styles/normal)
+            String prop_name = ui_node ? _remap_legacy_property(ui_node, prop.name) : prop.name;
+
+            if (ui_node && _apply_theme_override(ui_node, prop_name, prop.args, created_subresources)) {
                 continue;
             }
 
-            String ref_id;
-            if (_extract_sub_resource_id(prop.args, ref_id)) {
-                auto ref_it = created_subresources.find(ref_id);
-                if (ref_it != created_subresources.end() && ref_it->second.is_valid()) {
-                    db.set_property_object(node, data.type, prop.name, ref_it->second.ptr());
+            try {
+                String ref_id;
+                if (_extract_sub_resource_id(prop.args, ref_id)) {
+                    auto ref_it = created_subresources.find(ref_id);
+                    if (ref_it != created_subresources.end() && ref_it->second.is_valid()) {
+                        db.set_property_object(node, data.type, prop_name, ref_it->second.ptr());
+                    }
+                } else {
+                    node->set(prop_name, prop.args);
                 }
-            } else {
-                node->set(prop.name, prop.args);
+            } catch (...) {
+                // ignora propiedades eliminadas o con formato antiguo incompatible
             }
         }
 
-        if (data.parent_index >= 0 && static_cast<size_t>(data.parent_index) < i) {
-            Node* parent = created[static_cast<size_t>(data.parent_index)];
+        // busca el ancestro valido mas cercano si el padre directo no pudo instanciarse
+        if (i > 0) {
+            int32_t p_idx = data.parent_index;
+            Node* parent = nullptr;
+            while (p_idx >= 0 && static_cast<size_t>(p_idx) < i) {
+                if (created[static_cast<size_t>(p_idx)]) {
+                    parent = created[static_cast<size_t>(p_idx)];
+                    break;
+                }
+                p_idx = nodes[static_cast<size_t>(p_idx)].parent_index;
+            }
+            if (!parent) parent = created[0];
+
             if (parent) {
                 parent->add_child(node);
+            } else {
+                // sin raiz valida: libera el nodo para evitar fugas de memoria
+                delete node;
+                continue;
             }
         }
 

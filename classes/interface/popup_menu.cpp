@@ -21,8 +21,13 @@ PopupMenu::PopupMenu(const String& p_name) : Interface(p_name) {
     set_process_input(true);
 }
 
+void PopupMenu::_on_theme_changed() {
+    _recalculate_size();
+    queue_redraw();
+}
+
 void PopupMenu::_recalculate_size() {
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(14);
+    Ref<FontResource> active_font = get_theme_font("font");
     float max_w = 150.0f;
     float total_h = 8.0f;
 
@@ -111,11 +116,12 @@ void PopupMenu::hide_popup() {
 }
 
 void PopupMenu::set_font(const Ref<FontResource>& p_font) {
-    if (font != p_font) {
-        font = p_font;
-        _recalculate_size();
-        queue_redraw();
-    }
+    if (p_font.is_valid()) add_theme_font_override("font", p_font);
+    else                   remove_theme_font_override("font");
+}
+
+Ref<FontResource> PopupMenu::get_font() const {
+    return get_theme_font("font");
 }
 
 int PopupMenu::_get_item_at_y(float p_local_y) const {
@@ -154,6 +160,7 @@ void PopupMenu::_input(const Variant& p_event) {
     Rect2 rect = get_global_rect();
     Vector2 mouse_pos = Input::get_mouse_position();
 
+    // cierra el menu emergente al presionar escape
     if (ev.type == Input::EventType::Key && ev.pressed && ev.key == Key::Escape) {
         hide_popup();
         Input::set_input_as_handled();
@@ -189,10 +196,24 @@ void PopupMenu::_draw(RenderingGeometry* p_geometry) {
 
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(14);
+    Ref<FontResource> active_font = get_theme_font("font");
 
-    p_geometry->draw_rect(rect, Color(0.11f, 0.12f, 0.16f, 0.98f) * mod, true);
-    p_geometry->draw_rect(rect, Color(0.28f, 0.32f, 0.40f, 1.0f) * mod, false, 1.0f);
+    // dibuja fondo usando el stylebox panel del tema o respaldo oscuro
+    Ref<StyleBox> panel_sb = get_theme_stylebox("panel");
+    if (panel_sb.is_valid()) {
+        panel_sb->draw(p_geometry, rect, mod);
+    } else {
+        p_geometry->draw_rect(rect, Color(0.11f, 0.12f, 0.16f, 0.98f) * mod, true);
+        p_geometry->draw_rect(rect, Color(0.28f, 0.32f, 0.40f, 1.0f) * mod, false, 1.0f);
+    }
+
+    Ref<StyleBox> hover_sb = get_theme_stylebox("hover");
+    Color col_text = has_theme_color_override("font_color")
+        ? get_theme_color("font_color") : Color(0.94f, 0.95f, 0.98f, 1.0f);
+    Color col_disabled = has_theme_color_override("font_disabled_color")
+        ? get_theme_color("font_disabled_color") : Color(0.55f, 0.58f, 0.65f, 0.55f);
+    Color col_shortcut = has_theme_color_override("font_accelerator_color")
+        ? get_theme_color("font_accelerator_color") : Color(0.60f, 0.65f, 0.74f, 0.90f);
 
     float cur_y = rect.position.y + 4.0f;
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
@@ -211,14 +232,12 @@ void PopupMenu::_draw(RenderingGeometry* p_geometry) {
 
         Rect2 row_r(rect.position.x + 3.0f, cur_y, rect.size.x - 6.0f, item_height);
         if (i == hovered_index && !item.is_disabled()) {
-            p_geometry->draw_rect(row_r, Color(0.20f, 0.45f, 0.78f, 1.0f) * mod, true);
+            if (hover_sb.is_valid()) hover_sb->draw(p_geometry, row_r, mod);
+            else                     p_geometry->draw_rect(row_r, Color(0.20f, 0.45f, 0.78f, 1.0f) * mod, true);
         }
 
         if (active_font.is_valid()) {
-            Color text_col = item.is_disabled()
-                ? Color(0.55f, 0.58f, 0.65f, 0.55f)
-                : Color(0.94f, 0.95f, 0.98f, 1.0f);
-
+            Color text_col = item.is_disabled() ? col_disabled : col_text;
             Vector2 text_sz = active_font->get_string_size(item.text);
             float text_y = std::floor(cur_y + (item_height - text_sz.y) * 0.5f);
 
@@ -234,7 +253,7 @@ void PopupMenu::_draw(RenderingGeometry* p_geometry) {
                     p_geometry,
                     Vector2(std::floor(rect.position.x + rect.size.x - sc_sz.x - 10.0f), text_y),
                     item.shortcut_text,
-                    Color(0.60f, 0.65f, 0.74f, 0.90f) * mod
+                    col_shortcut * mod
                 );
             }
         }
@@ -244,8 +263,14 @@ void PopupMenu::_draw(RenderingGeometry* p_geometry) {
 }
 
 void PopupMenu::_bind_methods() {
-    ClassDB::add_property_group<PopupMenu>("Theme Overrides");
-    ClassDB::add_property("font", &PopupMenu::set_font, &PopupMenu::get_font);
+    // elementos de tema equivalentes a popupmenu
+    ClassDB::bind_theme_color<PopupMenu>("font_color");
+    ClassDB::bind_theme_color<PopupMenu>("font_disabled_color");
+    ClassDB::bind_theme_color<PopupMenu>("font_accelerator_color");
+    ClassDB::bind_theme_font<PopupMenu>("font");
+    ClassDB::bind_theme_font_size<PopupMenu>("font_size");
+    ClassDB::bind_theme_stylebox<PopupMenu>("panel");
+    ClassDB::bind_theme_stylebox<PopupMenu>("hover");
 
     ClassDB::bind_method("clear",      &PopupMenu::clear,      "Items");
     ClassDB::bind_method("hide_popup", &PopupMenu::hide_popup, "Popup");
@@ -281,10 +306,12 @@ void MenuBar::close_all_menus() {
 }
 
 void MenuBar::set_font(const Ref<FontResource>& p_font) {
-    if (font != p_font) {
-        font = p_font;
-        queue_redraw();
-    }
+    if (p_font.is_valid()) add_theme_font_override("font", p_font);
+    else                   remove_theme_font_override("font");
+}
+
+Ref<FontResource> MenuBar::get_font() const {
+    return get_theme_font("font");
 }
 
 Vector2 MenuBar::get_minimum_size() const {
@@ -304,7 +331,7 @@ void MenuBar::_input(const Variant& p_event) {
 
     Rect2 rect = get_global_rect();
     Vector2 mouse_pos = Input::get_mouse_position();
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(14);
+    Ref<FontResource> active_font = get_theme_font("font");
 
     bool active_still_open = false;
     int menu_idx = 0;
@@ -324,6 +351,7 @@ void MenuBar::_input(const Variant& p_event) {
 
         if (item_r.has_point(mouse_pos)) {
             next_hover = menu_idx;
+            // al mover el cursor sobre otro menu mientras uno esta abierto, cambia automaticamente
             if (ev.type == Input::EventType::MouseMotion && active_menu >= 0 && active_menu != next_hover) {
                 close_all_menus();
                 active_menu = next_hover;
@@ -369,7 +397,7 @@ void MenuBar::_draw(RenderingGeometry* p_geometry) {
 
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(14);
+    Ref<FontResource> active_font = get_theme_font("font");
 
     p_geometry->draw_rect(rect, Color(0.09f, 0.10f, 0.13f, 1.0f) * mod, true);
     p_geometry->draw_line(
@@ -377,6 +405,9 @@ void MenuBar::_draw(RenderingGeometry* p_geometry) {
         Vector2(rect.position.x + rect.size.x, rect.position.y + rect.size.y),
         Color(0.20f, 0.23f, 0.29f, 1.0f) * mod, 1.0f
     );
+
+    Color col_text = has_theme_color_override("font_color")
+        ? get_theme_color("font_color") : Color(0.92f, 0.94f, 0.98f, 1.0f);
 
     int menu_idx = 0;
     float x = rect.position.x + 4.0f;
@@ -401,7 +432,7 @@ void MenuBar::_draw(RenderingGeometry* p_geometry) {
                 std::floor(item_r.position.x + (item_r.size.x - text_sz.x) * 0.5f),
                 std::floor(item_r.position.y + (item_r.size.y - text_sz.y) * 0.5f)
             );
-            active_font->draw_text(p_geometry, pos, title, Color(0.92f, 0.94f, 0.98f, 1.0f) * mod);
+            active_font->draw_text(p_geometry, pos, title, col_text * mod);
         }
 
         x += w + 2.0f;
@@ -410,8 +441,13 @@ void MenuBar::_draw(RenderingGeometry* p_geometry) {
 }
 
 void MenuBar::_bind_methods() {
-    ClassDB::add_property_group<MenuBar>("Theme Overrides");
-    ClassDB::add_property("font", &MenuBar::set_font, &MenuBar::get_font);
+    // elementos de tema equivalentes a menubar
+    ClassDB::bind_theme_color<MenuBar>("font_color");
+    ClassDB::bind_theme_font<MenuBar>("font");
+    ClassDB::bind_theme_font_size<MenuBar>("font_size");
+    ClassDB::bind_theme_stylebox<MenuBar>("normal");
+    ClassDB::bind_theme_stylebox<MenuBar>("hover");
+    ClassDB::bind_theme_stylebox<MenuBar>("pressed");
 
     ClassDB::bind_method("close_all_menus", &MenuBar::close_all_menus, "Menus");
 }

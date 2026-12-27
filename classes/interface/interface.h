@@ -318,8 +318,8 @@ private:
     ThemeOverrides& _ensure_theme_overrides();
     void _prune_theme_overrides();
     void _notify_theme_changed(bool p_propagate_children);
-    void _collect_theme_lookup_types(const String& p_explicit_type, std::vector<String>& r_types) const;
 
+    static const std::vector<String>& _get_cached_theme_types(const String& p_start_type);
     static Interface* _pick_top_overlay(Interface* p_node, const Vector2& p_point);
     static Interface* _pick_top_hovered(Interface* p_node, const Vector2& p_point, bool p_skip_top_level = true);
     static void _collect_focusable_nodes(Interface* p_node, std::vector<Interface*>& r_list);

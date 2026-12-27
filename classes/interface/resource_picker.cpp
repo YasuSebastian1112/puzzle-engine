@@ -103,11 +103,15 @@ void ResourcePicker::set_allow_load(bool p_allow) {
     }
 }
 
+/*atajos sobre theme overrides*/
+
 void ResourcePicker::set_font(const Ref<FontResource>& p_font) {
-    if (font != p_font) {
-        font = p_font;
-        queue_redraw();
-    }
+    if (p_font.is_valid()) add_theme_font_override("font", p_font);
+    else                   remove_theme_font_override("font");
+}
+
+Ref<FontResource> ResourcePicker::get_font() const {
+    return get_theme_font("font");
 }
 
 /*validacion de archivos compatibles y drag & drop*/
@@ -149,7 +153,7 @@ bool ResourcePicker::can_accept_file(const String& p_res_path) const {
 bool ResourcePicker::try_drop_file(const String& p_res_path) {
     if (!can_accept_file(p_res_path)) return false;
 
-    // Copia la ruta antes de end_file_drag(), ya que p_res_path puede referenciar a s_dragged_res_path
+    // copia la ruta antes de end_file_drag(), ya que p_res_path puede referenciar a s_dragged_res_path
     String dropped_path = p_res_path;
 
     picker_flags &= static_cast<uint8_t>(~(FLAG_DROP_HOVER | FLAG_DROP_INVALID | FLAG_POPUP_OPEN));
@@ -162,13 +166,13 @@ bool ResourcePicker::try_drop_file(const String& p_res_path) {
     return true;
 }
 
-/*construccion del menu desplegable desde ClassDB*/
+/*construccion del menu desplegable desde classdb*/
 
 void ResourcePicker::_rebuild_menu_entries() {
     menu_entries.clear();
     const auto& db = ClassDB::get_singleton();
 
-    // Opciones de creacion para el tipo base y sus subclases instanciables
+    // opciones de creacion para el tipo base y sus subclases instanciables
     if (is_create_allowed()) {
         if (db.can_instantiate(base_type)) {
             menu_entries.push_back({ EntryKind::CreateClass, "Nuevo " + base_type, base_type });
@@ -181,12 +185,12 @@ void ResourcePicker::_rebuild_menu_entries() {
         }
     }
 
-    // Opcion de carga desde disco manejada mediante FileDialog
+    // opcion de carga desde disco manejada mediante filedialog
     if (is_load_allowed()) {
         menu_entries.push_back({ EntryKind::LoadFile, "Cargar...", "" });
     }
 
-    // Opcion para limpiar el recurso actual
+    // opcion para limpiar el recurso actual
     if (has_resource()) {
         menu_entries.push_back({ EntryKind::Clear, "Limpiar", "" });
     }
@@ -228,7 +232,7 @@ Rect2 ResourcePicker::_get_popup_rect(const Rect2& p_btn_rect) const {
     float popup_w = std::max(p_btn_rect.size.x, 190.0f);
     float popup_h = static_cast<float>(menu_entries.size()) * item_height + 4.0f;
 
-    // Evita salirse por el borde derecho cuando el control vive en el InspectorDock
+    // evita salirse por el borde derecho cuando el control vive en el inspectordock
     float px = p_btn_rect.position.x;
     if (px + popup_w > 1180.0f && p_btn_rect.position.x + p_btn_rect.size.x > popup_w) {
         px = p_btn_rect.position.x + p_btn_rect.size.x - popup_w;
@@ -247,7 +251,7 @@ bool ResourcePicker::has_overlay_point(const Vector2& p_point) const {
 void ResourcePicker::_process(float p_delta) {
     Interface::_process(p_delta);
 
-    // Solo actua durante un arrastre activo (costo cero en reposo)
+    // solo actua durante un arrastre activo (costo cero en reposo)
     if (!s_drag_active || !is_editable() || !is_visible_in_tree()) return;
 
     if (Input::is_mouse_button_just_released(MouseButton::Left)) {
@@ -276,7 +280,7 @@ void ResourcePicker::_input(const Variant& p_event) {
     Rect2 rect = get_global_rect();
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    // Drag & drop de archivos arrastrados desde FileSystemDock u otro origen
+    // drag & drop de archivos arrastrados desde filesystemdock u otro origen
     if (s_drag_active) {
         bool inside      = rect.has_point(mouse_pos);
         bool valid_now   = inside && can_accept_file(s_dragged_res_path);
@@ -310,7 +314,7 @@ void ResourcePicker::_input(const Variant& p_event) {
     if (is_popup_open()) {
         Rect2 popup_r = _get_popup_rect(rect);
 
-        // Actualiza la opcion resaltada y redibuja solo cuando cambia de fila
+        // actualiza la opcion resaltada y redibuja solo cuando cambia de fila
         if (ev.type == Input::EventType::MouseMotion) {
             int next_hover = -1;
             if (popup_r.has_point(mouse_pos)) {
@@ -324,7 +328,7 @@ void ResourcePicker::_input(const Variant& p_event) {
             return;
         }
 
-        // Clic izquierdo: activa la opcion o cierra el menu desplegado
+        // clic izquierdo: activa la opcion o cierra el menu desplegado
         if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left && ev.pressed) {
             if (popup_r.has_point(mouse_pos)) {
                 int idx = static_cast<int>((mouse_pos.y - (popup_r.position.y + 2.0f)) / item_height);
@@ -342,7 +346,7 @@ void ResourcePicker::_input(const Variant& p_event) {
             return;
         }
 
-        // Escape cierra el menu
+        // escape cierra el menu
         if (ev.type == Input::EventType::Key && ev.pressed && ev.key == Key::Escape) {
             picker_flags &= static_cast<uint8_t>(~FLAG_POPUP_OPEN);
             hovered_entry = -1;
@@ -352,7 +356,7 @@ void ResourcePicker::_input(const Variant& p_event) {
         return;
     }
 
-    // Clic izquierdo: el cuerpo alterna el sub-inspector si hay recurso; la flecha derecha abre el menu
+    // clic izquierdo: el cuerpo alterna el sub-inspector si hay recurso; la flecha derecha abre el menu
     if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left &&
         ev.pressed && !Input::is_input_handled() && is_mouse_hovered()) {
         grab_focus();
@@ -385,23 +389,35 @@ void ResourcePicker::_draw(RenderingGeometry* p_geometry) {
     bool drop_valid   = (picker_flags & FLAG_DROP_HOVER) != 0;
     bool drop_invalid = (picker_flags & FLAG_DROP_INVALID) != 0;
 
-    Color bg_col     = is_editable() ? Color(0.11f, 0.13f, 0.17f, 1.0f) : Color(0.09f, 0.09f, 0.11f, 0.7f);
-    Color border_col = drop_valid    ? Color(0.24f, 0.82f, 0.48f, 1.0f)
-                     : drop_invalid  ? Color(0.88f, 0.28f, 0.28f, 1.0f)
-                     : has_focus()   ? Color(0.24f, 0.62f, 0.96f, 1.0f)
-                     : is_mouse_hovered() ? Color(0.42f, 0.48f, 0.58f, 1.0f)
-                     : Color(0.28f, 0.32f, 0.40f, 1.0f);
+    Ref<StyleBox> normal_sb = get_theme_stylebox("normal");
+    if (normal_sb.is_valid() && !drop_valid && !drop_invalid) {
+        normal_sb->draw(p_geometry, rect, mod);
+    } else {
+        Color bg_col     = is_editable() ? Color(0.11f, 0.13f, 0.17f, 1.0f) : Color(0.09f, 0.09f, 0.11f, 0.7f);
+        Color border_col = drop_valid    ? Color(0.24f, 0.82f, 0.48f, 1.0f)
+                         : drop_invalid  ? Color(0.88f, 0.28f, 0.28f, 1.0f)
+                         : has_focus()   ? Color(0.24f, 0.62f, 0.96f, 1.0f)
+                         : is_mouse_hovered() ? Color(0.42f, 0.48f, 0.58f, 1.0f)
+                         : Color(0.28f, 0.32f, 0.40f, 1.0f);
 
-    p_geometry->draw_rect(rect, bg_col * mod, true);
-    p_geometry->draw_rect(rect, border_col * mod, false, (drop_valid || drop_invalid || has_focus()) ? 1.5f : 1.0f);
+        p_geometry->draw_rect(rect, bg_col * mod, true);
+        p_geometry->draw_rect(rect, border_col * mod, false, (drop_valid || drop_invalid || has_focus()) ? 1.5f : 1.0f);
+    }
 
-    // Separador vertical y flecha desplegable a la derecha
+    if (has_focus() && !drop_valid && !drop_invalid) {
+        Ref<StyleBox> focus_sb = get_theme_stylebox("focus");
+        if (focus_sb.is_valid()) {
+            focus_sb->draw(p_geometry, rect, mod);
+        }
+    }
+
+    // separador vertical y flecha desplegable a la derecha
     float arrow_w = 22.0f;
     float sep_x = rect.position.x + rect.size.x - arrow_w;
     p_geometry->draw_line(Vector2(sep_x, rect.position.y + 3.0f), Vector2(sep_x, rect.position.y + rect.size.y - 3.0f),
                           Color(0.24f, 0.28f, 0.36f, 1.0f) * mod, 1.0f);
 
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(12);
+    Ref<FontResource> active_font = get_theme_font("font");
     if (active_font.is_valid()) {
         String label = drop_valid   ? ("Soltar: " + fs::path(s_dragged_res_path).filename().generic_string())
                      : drop_invalid ? "Tipo incompatible"
@@ -411,7 +427,7 @@ void ResourcePicker::_draw(RenderingGeometry* p_geometry) {
 
         Color text_col = drop_valid     ? Color(0.40f, 0.95f, 0.62f, 1.0f)
                        : drop_invalid   ? Color(0.95f, 0.45f, 0.45f, 1.0f)
-                       : has_resource() ? Color(0.92f, 0.94f, 0.98f, 1.0f)
+                       : has_resource() ? (has_theme_color_override("font_color") ? get_theme_color("font_color") : Color(0.92f, 0.94f, 0.98f, 1.0f))
                        : Color(0.55f, 0.60f, 0.68f, 1.0f);
 
         active_font->draw_text(p_geometry, Vector2(std::floor(rect.position.x + 8.0f), text_y), label, text_col * mod);
@@ -434,10 +450,15 @@ void ResourcePicker::_draw_overlay(RenderingGeometry* p_geometry) {
     Color mod     = get_global_modulate();
     Rect2 popup_r = _get_popup_rect(rect);
 
-    p_geometry->draw_rect(popup_r, Color(0.11f, 0.12f, 0.16f, 0.98f) * mod, true);
-    p_geometry->draw_rect(popup_r, Color(0.32f, 0.52f, 0.84f, 1.0f) * mod, false, 1.0f);
+    Ref<StyleBox> popup_sb = get_theme_stylebox("popup_panel");
+    if (popup_sb.is_valid()) {
+        popup_sb->draw(p_geometry, popup_r, mod);
+    } else {
+        p_geometry->draw_rect(popup_r, Color(0.11f, 0.12f, 0.16f, 0.98f) * mod, true);
+        p_geometry->draw_rect(popup_r, Color(0.32f, 0.52f, 0.84f, 1.0f) * mod, false, 1.0f);
+    }
 
-    Ref<FontResource> active_font = font.is_valid() ? font : FontResource::get_default_font(12);
+    Ref<FontResource> active_font = get_theme_font("font");
 
     for (size_t i = 0; i < menu_entries.size(); ++i) {
         const MenuEntry& entry = menu_entries[i];
@@ -476,8 +497,13 @@ void ResourcePicker::_bind_methods() {
     ClassDB::add_property("allow_create",  &ResourcePicker::set_allow_create,  &ResourcePicker::is_create_allowed);
     ClassDB::add_property("allow_load",    &ResourcePicker::set_allow_load,    &ResourcePicker::is_load_allowed);
 
-    ClassDB::add_property_group<ResourcePicker>("Theme Overrides");
-    ClassDB::add_property("font",          &ResourcePicker::set_font,          &ResourcePicker::get_font);
+    // elementos de tema de resourcepicker
+    ClassDB::bind_theme_color<ResourcePicker>("font_color");
+    ClassDB::bind_theme_font<ResourcePicker>("font");
+    ClassDB::bind_theme_font_size<ResourcePicker>("font_size");
+    ClassDB::bind_theme_stylebox<ResourcePicker>("normal");
+    ClassDB::bind_theme_stylebox<ResourcePicker>("focus");
+    ClassDB::bind_theme_stylebox<ResourcePicker>("popup_panel");
 
     ClassDB::bind_method("clear_resource", &ResourcePicker::clear_resource, "Resource");
 

@@ -18,13 +18,13 @@ class TextureRect : public Interface {
 public:
     /*tipos y enums*/
 
-    // Comportamiento del tamano minimo respecto a las dimensiones de la textura
+    // comportamiento del tamano minimo respecto a las dimensiones de la textura
     enum class ExpandMode : uint8_t {
         KeepSize,
         IgnoreSize
     };
 
-    // Modo de ajuste visual de la textura dentro del rectangulo asignado
+    // modo de ajuste visual de la textura dentro del rectangulo asignado
     enum class StretchMode : uint8_t {
         Scale,
         Keep,

@@ -61,15 +61,18 @@ public:
     void hide_popup();
     bool is_open() const { return is_visible(); }
 
+    /*atajos sobre theme overrides*/
     void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
+    Ref<FontResource> get_font() const;
 
     void set_on_id_pressed(std::function<void(int64_t)> p_cb) { on_id_pressed_cb = std::move(p_cb); }
+
+protected:
+    virtual void _on_theme_changed() override;
 
 private:
     /*estado interno*/
     std::vector<PopupMenuItem> items;
-    Ref<FontResource> font;
     std::function<void(int64_t)> on_id_pressed_cb;
 
     int hovered_index = -1;
@@ -99,12 +102,12 @@ public:
     PopupMenu* add_menu(const String& p_title);
     void close_all_menus();
 
+    /*atajos sobre theme overrides*/
     void set_font(const Ref<FontResource>& p_font);
-    const Ref<FontResource>& get_font() const { return font; }
+    Ref<FontResource> get_font() const;
 
 private:
     /*estado interno*/
-    Ref<FontResource> font;
     int hovered_menu = -1;
     int active_menu = -1;
     float bar_height = 28.0f;

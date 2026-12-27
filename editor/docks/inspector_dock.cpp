@@ -168,6 +168,7 @@ void InspectorDock::refresh() {
 /*construccion dinamica por clase, grupo y subgrupo desde classdb*/
 
 void InspectorDock::_rebuild_inspector() {
+    layout_entries.clear();
     clear_container_children(props_vbox);
     if (!props_vbox || !lbl_header) return;
 
@@ -193,13 +194,20 @@ void InspectorDock::_rebuild_inspector() {
 
     String query = filter_edit ? to_lower_ascii(filter_edit->get_text()) : "";
     float row_w = std::floor(std::max(160.0f, (props_scroll ? props_scroll->get_size().x : get_size().x) - 18.0f));
+    current_row_w = row_w;
+    last_scroll_y = props_scroll ? props_scroll->get_scroll_vertical() : 0.0f;
 
     syncing_ui = true;
-    _build_object_sections(target_node, props_vbox, row_w, "", query);
+    _build_object_sections(target_node, props_vbox, row_w, 0.0f, "", query);
     if (Interface* ui = Object::cast_to<Interface>(target_node)) {
         _build_theme_overrides_section(ui, props_vbox, row_w, query);
     }
     syncing_ui = false;
+
+    // marca el ancho inicial con el que fueron construidas todas las filas
+    for (LayoutEntry& e : layout_entries) {
+        e.last_width = row_w;
+    }
 
     props_vbox->queue_sort();
     if (props_scroll) props_scroll->queue_sort();
@@ -210,6 +218,7 @@ void InspectorDock::_build_object_sections(
     Object* p_obj,
     VBoxContainer* p_target_vbox,
     float p_row_w,
+    float p_margin_offset,
     const String& p_key_prefix,
     const String& p_query
 ) {
@@ -230,22 +239,20 @@ void InspectorDock::_build_object_sections(
 
         if (visible_props.empty()) continue;
 
-        // separador fijo de clase estilo godot (no desplegable)
         String class_key = p_key_prefix + section_class;
-        _add_class_header(p_target_vbox, section_class, p_row_w);
+        _add_class_header(p_target_vbox, section_class, p_row_w, p_margin_offset);
 
         String current_group;
         String current_subgroup;
 
         for (const PropertyInfo* prop : visible_props) {
-            // omite la cabecera de grupo si repite el nombre de la propia clase
             bool group_matches_class = (prop->group == section_class);
 
             if (prop->group != current_group) {
                 current_group = prop->group;
                 current_subgroup.clear();
                 if (!current_group.empty() && !group_matches_class) {
-                    _add_group_header(p_target_vbox, class_key + "::" + current_group, current_group, p_row_w, false);
+                    _add_group_header(p_target_vbox, class_key + "::" + current_group, current_group, p_row_w, p_margin_offset, false);
                 }
             }
 
@@ -254,11 +261,10 @@ void InspectorDock::_build_object_sections(
                 continue;
             }
 
-            // cabecera desplegable de subgrupo (ej. transform, fonts, styles)
             if (prop->subgroup != current_subgroup) {
                 current_subgroup = prop->subgroup;
                 if (!current_subgroup.empty()) {
-                    _add_group_header(p_target_vbox, group_key + "::" + current_subgroup, current_subgroup, p_row_w, true);
+                    _add_group_header(p_target_vbox, group_key + "::" + current_subgroup, current_subgroup, p_row_w, p_margin_offset, true);
                 }
             }
 
@@ -269,7 +275,7 @@ void InspectorDock::_build_object_sections(
 
             float indent = (!current_subgroup.empty()) ? 14.0f
                          : ((!current_group.empty() && !group_matches_class) ? 6.0f : 0.0f);
-            _add_property_row(p_obj, *prop, p_target_vbox, p_row_w, indent, p_key_prefix);
+            _add_property_row(p_obj, *prop, p_target_vbox, p_row_w, p_margin_offset, indent, p_key_prefix);
         }
     }
 }
@@ -288,7 +294,6 @@ void InspectorDock::_build_theme_overrides_section(
     std::vector<ThemeItemInfo> all_items = db.get_theme_item_list(p_ui->get_class_name());
     if (all_items.empty()) return;
 
-    // orden canonico de categorias en el inspector
     static constexpr std::array<ThemeItemType, 6> k_types = {
         ThemeItemType::Color,
         ThemeItemType::Constant,
@@ -298,7 +303,6 @@ void InspectorDock::_build_theme_overrides_section(
         ThemeItemType::StyleBox
     };
 
-    // verifica si existe al menos un elemento visible tras aplicar el filtro de busqueda
     bool any_visible = false;
     for (const auto& item : all_items) {
         String grp_low = to_lower_ascii(ClassDB::get_theme_item_group_name(item.type));
@@ -311,7 +315,7 @@ void InspectorDock::_build_theme_overrides_section(
     if (!any_visible) return;
 
     const String root_key = "ThemeOverrides";
-    _add_group_header(p_target_vbox, root_key, "Theme Overrides", p_row_w, false);
+    _add_group_header(p_target_vbox, root_key, "Theme Overrides", p_row_w, 0.0f, false);
     if (p_query.empty() && collapsed_sections.count(root_key) > 0) {
         return;
     }
@@ -333,7 +337,7 @@ void InspectorDock::_build_theme_overrides_section(
         if (group_items.empty()) continue;
 
         String sub_key = root_key + "::" + group_label;
-        _add_group_header(p_target_vbox, sub_key, group_label, p_row_w, true);
+        _add_group_header(p_target_vbox, sub_key, group_label, p_row_w, 0.0f, true);
         if (p_query.empty() && collapsed_sections.count(sub_key) > 0) {
             continue;
         }
@@ -375,7 +379,6 @@ void InspectorDock::_add_theme_override_row(
     row->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     row->set_size(Vector2(p_row_w, 26.0f));
 
-    // checkbox a la izquierda para activar o limpiar la sobreescritura local
     CheckBox* toggle_cb = new CheckBox("InspThemeCB_" + res_key);
     toggle_cb->set_text("");
     toggle_cb->set_box_size(14.0f);
@@ -588,18 +591,17 @@ void InspectorDock::_add_theme_override_row(
     if (editor) {
         row->add_child(editor);
         p_target_vbox->add_child(row);
+        layout_entries.push_back({ LayoutEntryKind::ThemeRow, row, name_lbl, editor, 0.0f, 0.0f, PropertyType::Nil });
 
-        // despliega el sub-inspector inline cuando el recurso de tema esta expandido
         if (resolved_res_obj && expanded_resources.count(res_key) > 0) {
-            _add_resource_sub_inspector(resolved_res_obj, p_target_vbox, std::max(140.0f, p_row_w - 6.0f), res_key + "::");
+            _add_resource_sub_inspector(resolved_res_obj, p_target_vbox, std::max(140.0f, p_row_w - 6.0f), 6.0f, res_key + "::");
         }
     } else {
         delete row;
     }
 }
 
-void InspectorDock::_add_class_header(VBoxContainer* p_target_vbox, const String& p_class_name, float p_row_w) {
-    // barra separadora fija de clase estilo godot (sin flecha ni colapso)
+void InspectorDock::_add_class_header(VBoxContainer* p_target_vbox, const String& p_class_name, float p_row_w, float p_margin_offset) {
     static Ref<StyleBox> class_banner_style = EditorTheme::make_flat(
         Color(0.15f, 0.18f, 0.24f, 1.0f),
         EditorTheme::BORDER_SUBTLE,
@@ -622,9 +624,10 @@ void InspectorDock::_add_class_header(VBoxContainer* p_target_vbox, const String
     banner->add_child(lbl);
 
     p_target_vbox->add_child(banner);
+    layout_entries.push_back({ LayoutEntryKind::ClassBanner, banner, lbl, nullptr, 0.0f, p_margin_offset, PropertyType::Nil });
 }
 
-void InspectorDock::_add_group_header(VBoxContainer* p_target_vbox, const String& p_key, const String& p_label, float p_row_w, bool p_is_subgroup) {
+void InspectorDock::_add_group_header(VBoxContainer* p_target_vbox, const String& p_key, const String& p_label, float p_row_w, float p_margin_offset, bool p_is_subgroup) {
     bool is_collapsed = (collapsed_sections.count(p_key) > 0);
 
     Button* grp_btn = new Button("InspGrp_" + p_key);
@@ -642,6 +645,7 @@ void InspectorDock::_add_group_header(VBoxContainer* p_target_vbox, const String
     });
 
     p_target_vbox->add_child(grp_btn);
+    layout_entries.push_back({ LayoutEntryKind::GroupButton, grp_btn, nullptr, nullptr, 0.0f, p_margin_offset, PropertyType::Nil });
 }
 
 void InspectorDock::_add_property_row(
@@ -649,6 +653,7 @@ void InspectorDock::_add_property_row(
     const PropertyInfo& p_prop,
     VBoxContainer* p_target_vbox,
     float p_row_w,
+    float p_margin_offset,
     float p_indent,
     const String& p_key_prefix
 ) {
@@ -678,14 +683,15 @@ void InspectorDock::_add_property_row(
 
     row->add_child(editor);
     p_target_vbox->add_child(row);
+    layout_entries.push_back({ LayoutEntryKind::PropertyRow, row, name_lbl, editor, p_indent, p_margin_offset, p_prop.type });
 
-    // despliega el sub-inspector inline debajo de la fila si este recurso esta expandido
     if (p_prop.type == PropertyType::Resource) {
         String res_key = p_key_prefix + p_prop.name;
         if (expanded_resources.count(res_key) > 0) {
             Object* res_obj = ClassDB::get_singleton().get_property_object(p_obj, p_obj->get_class_name(), p_prop.name);
             if (res_obj) {
-                _add_resource_sub_inspector(res_obj, p_target_vbox, std::max(140.0f, p_row_w - 6.0f), res_key + "::");
+                float next_margin = p_margin_offset + 6.0f;
+                _add_resource_sub_inspector(res_obj, p_target_vbox, std::max(140.0f, p_row_w - 6.0f), next_margin, res_key + "::");
             }
         }
     }
@@ -695,22 +701,31 @@ void InspectorDock::_add_resource_sub_inspector(
     Object* p_res_obj,
     VBoxContainer* p_target_vbox,
     float p_row_w,
+    float p_margin_offset,
     const String& p_key_prefix
 ) {
     if (!p_res_obj || !p_target_vbox) return;
 
+    static Ref<StyleBox> sub_panel_style = EditorTheme::make_flat(
+        Color(0.085f, 0.10f, 0.135f, 1.0f),
+        EditorTheme::ACCENT_MID,
+        1.0f,
+        6.0f
+    );
+
     PanelContainer* sub_panel = new PanelContainer("InspSubRes_" + p_key_prefix);
-    sub_panel->set_panel_style(EditorTheme::make_flat(Color(0.085f, 0.10f, 0.135f, 1.0f), EditorTheme::ACCENT_MID, 1.0f, 6.0f));
+    sub_panel->set_panel_style(sub_panel_style);
     sub_panel->set_custom_minimum_size(Vector2(p_row_w, 32.0f));
     p_target_vbox->add_child(sub_panel);
+    layout_entries.push_back({ LayoutEntryKind::SubPanel, sub_panel, nullptr, nullptr, 0.0f, p_margin_offset, PropertyType::Nil });
 
     VBoxContainer* sub_vbox = new VBoxContainer("InspSubResVBox_" + p_key_prefix);
     sub_vbox->set_separation(4.0f);
     sub_panel->add_child(sub_vbox);
 
+    float inner_margin = p_margin_offset + 16.0f;
     float inner_w = std::max(120.0f, p_row_w - 16.0f);
 
-    // muestra previsualizacion visual cuando el recurso es stylebox, texture o fontresource
     bool can_preview = Object::cast_to<StyleBox>(p_res_obj) != nullptr
                     || Object::cast_to<Texture>(p_res_obj) != nullptr
                     || Object::cast_to<FontResource>(p_res_obj) != nullptr;
@@ -720,10 +735,10 @@ void InspectorDock::_add_resource_sub_inspector(
         preview->set_custom_minimum_size(Vector2(inner_w, 64.0f));
         preview->set_size(Vector2(inner_w, 64.0f));
         sub_vbox->add_child(preview);
+        layout_entries.push_back({ LayoutEntryKind::Preview, preview, nullptr, nullptr, 0.0f, inner_margin, PropertyType::Nil });
     }
 
-    // construye recursivamente todas las propiedades editables del recurso
-    _build_object_sections(p_res_obj, sub_vbox, inner_w, p_key_prefix, "");
+    _build_object_sections(p_res_obj, sub_vbox, inner_w, inner_margin, p_key_prefix, "");
 
     sub_vbox->queue_sort();
     sub_panel->queue_sort();
@@ -971,14 +986,12 @@ Interface* InspectorDock::_create_editor_widget(
             rp->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
             rp->set_size(Vector2(p_editor_w, 26.0f));
 
-            // clic en el cuerpo del picker: despliega o colapsa el sub-inspector del recurso
             rp->set_on_inspect_requested([this, res_key]() {
                 if (expanded_resources.count(res_key)) expanded_resources.erase(res_key);
                 else                                   expanded_resources.insert(res_key);
                 _rebuild_inspector();
             });
 
-            // creacion de un nuevo recurso inline desde classdb y despliegue inmediato
             rp->set_on_resource_created([this, p_obj, prop_name, res_key](const String& p_res_cls) {
                 if (syncing_ui || !p_obj) return;
                 Object* inst = ClassDB::get_singleton().instantiate(p_res_cls);
@@ -993,7 +1006,6 @@ Interface* InspectorDock::_create_editor_widget(
                 }
             });
 
-            // opcion cargar: delega al callback externo o abre filedialog en res://
             rp->set_on_load_requested([this, p_obj, prop_name, base_type]() {
                 if (syncing_ui || !p_obj) return;
                 if (on_load_resource_requested_cb) {
@@ -1003,7 +1015,6 @@ Interface* InspectorDock::_create_editor_widget(
                 }
             });
 
-            // asignacion por ruta de archivo (drag & drop / filedialog) o limpieza del recurso
             rp->set_on_resource_changed([this, p_obj, prop_name, res_key](const String& p_path) {
                 if (syncing_ui || !p_obj) return;
                 if (p_path.empty()) {
@@ -1032,7 +1043,6 @@ void InspectorDock::_open_file_dialog_for_type(const String& p_base_type, std::f
     dlg->set_access(FileDialog::Access::Resources);
     dlg->clear_filters();
 
-    // registra primero los filtros especificos del tipo de recurso y al final todos los archivos
     std::vector<String> exts = ResourcePicker::get_extensions_for_type(p_base_type);
     if (!exts.empty()) {
         String combined;
@@ -1047,7 +1057,6 @@ void InspectorDock::_open_file_dialog_for_type(const String& p_base_type, std::f
     }
     dlg->add_filter("*.*", "Todos los archivos (*.*)");
 
-    // captura el nodo inspeccionado actual para ignorar la respuesta si cambio la seleccion
     Node* expected_target = target_node;
     dlg->set_on_file_selected([this, expected_target, cb = std::move(p_on_selected)](const String& p_selected_path) {
         if (!target_node || target_node != expected_target || p_selected_path.empty()) return;
@@ -1090,13 +1099,123 @@ void InspectorDock::_apply_property(Object* p_obj, const String& p_prop_name, co
     _notify_target_modified(p_prop_name);
 }
 
-/*layout adaptable y procesamiento*/
+/*layout adaptable y reflow en sitio (sin reconstruir widgets)*/
+
+void InspectorDock::_reflow_layout(float p_row_w) {
+    current_row_w = p_row_w;
+
+    Rect2 view_r = props_scroll ? props_scroll->get_global_rect() : get_global_rect();
+    const float view_top = view_r.position.y - 40.0f;
+    const float view_bot = view_r.position.y + view_r.size.y + 40.0f;
+
+    for (LayoutEntry& e : layout_entries) {
+        if (!e.root || e.last_width == p_row_w) continue;
+
+        // difiere el reflow de filas fuera de la vista hasta que entren al scroll
+        if (e.kind == LayoutEntryKind::PropertyRow || e.kind == LayoutEntryKind::ThemeRow) {
+            Rect2 rr = e.root->get_global_rect();
+            if (rr.position.y + rr.size.y < view_top || rr.position.y > view_bot) {
+                continue;
+            }
+        }
+
+        e.last_width = p_row_w;
+        float w = std::floor(std::max(120.0f, p_row_w - e.margin_offset));
+
+        switch (e.kind) {
+            case LayoutEntryKind::ClassBanner: {
+                e.root->set_custom_minimum_size(Vector2(w, 26.0f));
+                e.root->set_size(Vector2(w, 26.0f));
+                if (e.label) {
+                    e.label->set_custom_minimum_size(Vector2(std::max(80.0f, w - 8.0f), 22.0f));
+                }
+                break;
+            }
+
+            case LayoutEntryKind::GroupButton: {
+                e.root->set_size(Vector2(w, 22.0f));
+                break;
+            }
+
+            case LayoutEntryKind::SubPanel: {
+                e.root->set_custom_minimum_size(Vector2(w, 32.0f));
+                break;
+            }
+
+            case LayoutEntryKind::Preview: {
+                e.root->set_custom_minimum_size(Vector2(w, 64.0f));
+                e.root->set_size(Vector2(w, 64.0f));
+                break;
+            }
+
+            case LayoutEntryKind::ThemeRow: {
+                constexpr float CHECK_W = 22.0f;
+                float avail_w  = std::max(110.0f, w - CHECK_W - 12.0f);
+                float label_w  = std::floor(avail_w * 0.42f);
+                float editor_w = std::floor(std::max(80.0f, avail_w - label_w));
+
+                e.root->set_size(Vector2(w, 26.0f));
+                if (e.label) {
+                    e.label->set_custom_minimum_size(Vector2(label_w, 26.0f));
+                    e.label->set_size(Vector2(label_w, 26.0f));
+                }
+                if (e.editor) {
+                    e.editor->set_custom_minimum_size(Vector2(editor_w, 26.0f));
+                    e.editor->set_size(Vector2(editor_w, 26.0f));
+                }
+                break;
+            }
+
+            case LayoutEntryKind::PropertyRow: {
+                float avail_w  = std::max(120.0f, w - e.indent);
+                float label_w  = std::floor(avail_w * 0.42f);
+                float editor_w = std::floor(std::max(80.0f, avail_w - label_w - 6.0f));
+                float row_h    = e.root->get_custom_minimum_size().y;
+
+                e.root->set_size(Vector2(w, row_h));
+                if (e.label) {
+                    e.label->set_custom_minimum_size(Vector2(label_w + e.indent, row_h));
+                    e.label->set_size(Vector2(label_w + e.indent, row_h));
+                }
+                if (e.editor) {
+                    float ed_h = e.editor->get_custom_minimum_size().y;
+                    e.editor->set_custom_minimum_size(Vector2(editor_w, ed_h));
+                    e.editor->set_size(Vector2(editor_w, ed_h));
+
+                    // ajusta tambien los spinbox hijos en propiedades compuestas (vector2 y rect2)
+                    if (e.prop_type == PropertyType::Vector2 || e.prop_type == PropertyType::Vector2i) {
+                        for (size_t i = 0; i < e.editor->get_child_count(); ++i) {
+                            if (Interface* axis = Object::cast_to<Interface>(e.editor->get_child(i))) {
+                                axis->set_custom_minimum_size(Vector2(editor_w, 26.0f));
+                                axis->set_size(Vector2(editor_w, 26.0f));
+                            }
+                        }
+                    } else if (e.prop_type == PropertyType::Rect2) {
+                        float half_w = std::floor(std::max(44.0f, (editor_w - 4.0f) * 0.5f));
+                        for (size_t r = 0; r < e.editor->get_child_count(); ++r) {
+                            Node* sub_row = e.editor->get_child(r);
+                            for (size_t c = 0; c < sub_row->get_child_count(); ++c) {
+                                if (Interface* comp = Object::cast_to<Interface>(sub_row->get_child(c))) {
+                                    comp->set_custom_minimum_size(Vector2(half_w, 26.0f));
+                                    comp->set_size(Vector2(half_w, 26.0f));
+                                }
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+}
 
 void InspectorDock::_update_responsive_layout() {
     if (!lbl_header || !filter_edit || !props_scroll) return;
 
     Vector2 sz = get_size();
     if (sz.x <= 1.0f || sz.y <= 1.0f || sz == last_layout_size) return;
+
+    bool width_changed = (std::abs(sz.x - last_layout_size.x) > 0.5f);
     last_layout_size = sz;
 
     float inner_w  = std::floor(std::max(140.0f, sz.x - 20.0f));
@@ -1112,13 +1231,37 @@ void InspectorDock::_update_responsive_layout() {
     props_scroll->set_custom_minimum_size(Vector2(0.0f, scroll_h));
     props_scroll->set_size(Vector2(inner_w, scroll_h));
 
-    _rebuild_inspector();
+    // ajusta anchos en sitio sin destruir ni reinstanciar controles
+    if (width_changed && !layout_entries.empty()) {
+        float row_w = std::floor(std::max(160.0f, inner_w - 18.0f));
+        _reflow_layout(row_w);
+        if (props_vbox) props_vbox->queue_sort();
+    }
+
+    props_scroll->queue_sort();
     content_vbox->queue_sort();
 }
 
+void InspectorDock::_queue_rebuild() {
+    pending_rebuild = true;
+}
+
 void InspectorDock::_process(float p_delta) {
+    if (pending_rebuild) {
+        pending_rebuild = false;
+        _rebuild_inspector();
+    }
+
     EditorDock::_process(p_delta);
     _update_responsive_layout();
+
+    if (props_scroll && current_row_w > 0.0f) {
+        float sy = props_scroll->get_scroll_vertical();
+        if (sy != last_scroll_y) {
+            last_scroll_y = sy;
+            _reflow_layout(current_row_w);
+        }
+    }
 }
 
 /*utilidades de formato y estilo*/
@@ -1148,10 +1291,16 @@ double InspectorDock::_parse_double(const std::vector<String>& p_args, size_t p_
 
 void InspectorDock::_style_group_button(Button* p_btn, bool p_is_subgroup) {
     if (!p_btn) return;
-    Color bg = p_is_subgroup ? Color(0.10f, 0.12f, 0.16f, 1.0f) : Color(0.12f, 0.14f, 0.19f, 1.0f);
-    p_btn->set_style_normal(EditorTheme::make_flat(bg, EditorTheme::BORDER_SUBTLE, 1.0f, 2.0f));
-    p_btn->set_style_hover(EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::BORDER_SUBTLE, 1.0f, 2.0f));
-    p_btn->set_style_pressed(EditorTheme::make_flat(EditorTheme::SURFACE_ACTIVE, EditorTheme::ACCENT_MID, 1.0f, 2.0f));
+
+    // estilos compartidos para evitar asignaciones en heap por cada grupo del inspector
+    static Ref<StyleBox> s_grp_normal = EditorTheme::make_flat(Color(0.12f, 0.14f, 0.19f, 1.0f), EditorTheme::BORDER_SUBTLE, 1.0f, 2.0f);
+    static Ref<StyleBox> s_sub_normal = EditorTheme::make_flat(Color(0.10f, 0.12f, 0.16f, 1.0f), EditorTheme::BORDER_SUBTLE, 1.0f, 2.0f);
+    static Ref<StyleBox> s_grp_hover  = EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::BORDER_SUBTLE, 1.0f, 2.0f);
+    static Ref<StyleBox> s_grp_press  = EditorTheme::make_flat(EditorTheme::SURFACE_ACTIVE, EditorTheme::ACCENT_MID, 1.0f, 2.0f);
+
+    p_btn->set_style_normal(p_is_subgroup ? s_sub_normal : s_grp_normal);
+    p_btn->set_style_hover(s_grp_hover);
+    p_btn->set_style_pressed(s_grp_press);
     p_btn->set_style_focus(EditorTheme::button_focus());
 }
 

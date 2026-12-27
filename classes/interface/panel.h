@@ -19,16 +19,17 @@ public:
     Panel(const String& p_name = "Panel");
     virtual ~Panel() override = default;
 
-    /*estilo y render*/
+    /*atajos sobre theme overrides*/
     void set_panel_style(const Ref<StyleBox>& p_style);
-    const Ref<StyleBox>& get_panel_style() const { return panel_style; }
+    Ref<StyleBox> get_panel_style() const;
 
+    /*layout y render*/
     virtual Vector2 get_minimum_size() const override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
 
-private:
-    /*estado interno*/
-    Ref<StyleBox> panel_style;
+protected:
+    virtual void _on_theme_changed() override;
 
-    void _ensure_default_style() const;
+private:
+    Ref<StyleBox> _resolve_panel_style() const;
 };

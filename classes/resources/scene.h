@@ -95,6 +95,9 @@ private:
         std::unordered_map<const Object*, String>& r_packed_subresources
     );
 
+    // traduce nombres de propiedades de versiones anteriores al formato theme_override_*
+    static String _remap_legacy_property(const Interface* p_ui, const String& p_prop_name);
+
     // aplica una linea theme_override_* sobre un nodo interface al instanciar
     static bool _apply_theme_override(
         Interface* p_ui,

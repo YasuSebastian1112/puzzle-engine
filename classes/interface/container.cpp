@@ -26,7 +26,10 @@ void Container::_process(float p_delta) {
 
 void Container::_draw(RenderingGeometry* p_geometry) {
     (void)p_geometry;
-    _check_and_sort();
+    // solo reordena durante _draw si quedo un ordenamiento pendiente
+    if (pending_sort) {
+        _check_and_sort();
+    }
 }
 
 /*ordenamiento y layout*/
@@ -116,6 +119,13 @@ void Container::_sort_children() {
 void Container::_check_and_sort() {
     size_t current_children = get_child_count();
     bool count_changed = (current_children != last_child_count);
+    Vector2 current_size = get_global_rect().size;
+    bool size_changed = (current_size != last_layout_size);
+
+    // salida rapida en O(1) cuando nada cambio (evita llamadas recursivas a get_minimum_size)
+    if (!pending_sort && !count_changed && !size_changed) {
+        return;
+    }
 
     Vector2 min_sz = get_minimum_size();
     bool min_changed = (min_sz != last_min_size);
@@ -131,12 +141,7 @@ void Container::_check_and_sort() {
         }
     }
 
-    Vector2 current_size = get_global_rect().size;
-
-    // reordena unicamente cuando se solicito explicitamente o cambio el tamano/hijos
-    if (pending_sort || current_size != last_layout_size || count_changed || min_changed) {
-        sort_children();
-    }
+    sort_children();
 }
 
 /*registro de clase*/

@@ -46,7 +46,7 @@ void SplitContainer::set_collapsed(bool p_collapsed) {
     if (is_collapsed() != p_collapsed) {
         if (p_collapsed) {
             split_flags |= FLAG_COLLAPSED;
-            split_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
+            split_flags &= static_cast<uint8_t>(~(FLAG_DRAGGING | FLAG_PENDING_DRAG));
         } else {
             split_flags &= static_cast<uint8_t>(~FLAG_COLLAPSED);
         }
@@ -163,14 +163,24 @@ Vector2 SplitContainer::get_minimum_size() const {
     return min_sz;
 }
 
-/*entrada dirigida por eventos y render*/
+/*entrada dirigida por eventos, sincronizacion por frame y render*/
+
+void SplitContainer::_process(float p_delta) {
+    // aplica el ultimo offset arrastrado una sola vez por frame (evita reflows a 500-1000 hz del mouse)
+    if (split_flags & FLAG_PENDING_DRAG) {
+        split_flags &= static_cast<uint8_t>(~FLAG_PENDING_DRAG);
+        set_split_offset(pending_drag_offset);
+    }
+
+    Container::_process(p_delta);
+}
 
 void SplitContainer::_input(const Variant& p_event) {
     (void)p_event;
 
     if (is_collapsed() || dragger_visibility == DraggerVisibility::HiddenCollapsed || !is_visible_in_tree()) {
-        if (split_flags & (FLAG_DRAGGING | FLAG_HOVERING)) {
-            split_flags &= static_cast<uint8_t>(~(FLAG_DRAGGING | FLAG_HOVERING));
+        if (split_flags & (FLAG_DRAGGING | FLAG_HOVERING | FLAG_PENDING_DRAG)) {
+            split_flags &= static_cast<uint8_t>(~(FLAG_DRAGGING | FLAG_HOVERING | FLAG_PENDING_DRAG));
             queue_redraw();
         }
         return;
@@ -188,24 +198,15 @@ void SplitContainer::_input(const Variant& p_event) {
 
     if (ev.type == Input::EventType::MouseMotion) {
         if (dragging) {
-            Interface* first = nullptr;
-            Interface* second = nullptr;
-            _get_split_children(first, second);
-            if (!first || !second) {
-                split_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
-                return;
-            }
-
+            // calculo en o(1) usando los minimos cacheados al iniciar el arrastre
             bool vert = is_vertical();
             float curr_coord = vert ? mouse_pos.y : mouse_pos.x;
-            float raw_offset = drag_start_offset + (curr_coord - drag_start_coord);
-
+            float raw_offset = std::round(drag_start_offset + (curr_coord - drag_start_coord));
             float total = vert ? rect.size.y : rect.size.x;
-            float min_first = vert ? first->get_minimum_size().y : first->get_minimum_size().x;
-            float min_second = vert ? second->get_minimum_size().y : second->get_minimum_size().x;
-            float max_offset = std::max(min_first, total - dragger_thickness - min_second);
+            float max_offset = std::max(drag_min_first, total - dragger_thickness - drag_min_second);
 
-            set_split_offset(std::clamp(raw_offset, min_first, max_offset));
+            pending_drag_offset = std::clamp(raw_offset, drag_min_first, max_offset);
+            split_flags |= FLAG_PENDING_DRAG;
             return;
         }
 
@@ -227,14 +228,21 @@ void SplitContainer::_input(const Variant& p_event) {
             Interface* second = nullptr;
             _get_split_children(first, second);
             if (first && second) {
+                bool vert = is_vertical();
                 split_flags |= FLAG_DRAGGING;
-                drag_start_coord = is_vertical() ? mouse_pos.y : mouse_pos.x;
+                drag_start_coord = vert ? mouse_pos.y : mouse_pos.x;
                 drag_start_offset = cached_clamped_offset;
+                drag_min_first  = vert ? first->get_minimum_size().y  : first->get_minimum_size().x;
+                drag_min_second = vert ? second->get_minimum_size().y : second->get_minimum_size().x;
                 queue_redraw();
                 Input::set_input_as_handled();
             }
         }
     } else if (dragging) {
+        if (split_flags & FLAG_PENDING_DRAG) {
+            split_flags &= static_cast<uint8_t>(~FLAG_PENDING_DRAG);
+            set_split_offset(pending_drag_offset);
+        }
         split_flags &= static_cast<uint8_t>(~FLAG_DRAGGING);
         queue_redraw();
         Input::set_input_as_handled();

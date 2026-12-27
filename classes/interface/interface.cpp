@@ -366,16 +366,25 @@ void Interface::_notify_theme_changed(bool p_propagate_children) {
     }
 }
 
-void Interface::_collect_theme_lookup_types(const String& p_explicit_type, std::vector<String>& r_types) const {
-    // construye la cadena de herencia de clases para heredar estilos de clases base
-    String curr = p_explicit_type.empty() ? get_class_name() : p_explicit_type;
+const std::vector<String>& Interface::_get_cached_theme_types(const String& p_start_type) {
+    // cachea la cadena de herencia por clase para evitar reservas en heap en cada get_theme_*()
+    static std::unordered_map<String, std::vector<String>> s_type_cache;
+    auto it = s_type_cache.find(p_start_type);
+    if (it != s_type_cache.end()) {
+        return it->second;
+    }
+
+    std::vector<String> chain;
+    String curr = p_start_type;
     const auto& db = ClassDB::get_singleton();
 
     while (!curr.empty()) {
-        r_types.push_back(curr);
+        chain.push_back(curr);
         if (curr == "Interface") break;
         curr = db.get_parent_class(curr);
     }
+
+    return s_type_cache.emplace(p_start_type, std::move(chain)).first->second;
 }
 
 void Interface::set_theme(const Ref<Theme>& p_theme) {
@@ -481,8 +490,7 @@ Color Interface::get_theme_color(const String& p_name, const String& p_theme_typ
         if (it != theme_overrides->colors.end()) return it->second;
     }
 
-    std::vector<String> types;
-    _collect_theme_lookup_types(p_theme_type, types);
+    const std::vector<String>& types = _get_cached_theme_types(p_theme_type.empty() ? String(get_class_name()) : p_theme_type);
 
     // busca en cascada subiendo por los temas asignados en la jerarquia de padres
     const Node* curr = this;
@@ -516,8 +524,7 @@ int Interface::get_theme_constant(const String& p_name, const String& p_theme_ty
         if (it != theme_overrides->constants.end()) return it->second;
     }
 
-    std::vector<String> types;
-    _collect_theme_lookup_types(p_theme_type, types);
+    const std::vector<String>& types = _get_cached_theme_types(p_theme_type.empty() ? String(get_class_name()) : p_theme_type);
 
     const Node* curr = this;
     while (curr) {
@@ -545,48 +552,67 @@ int Interface::get_theme_constant(const String& p_name, const String& p_theme_ty
 }
 
 Ref<FontResource> Interface::get_theme_font(const String& p_name, const String& p_theme_type) const {
+    Ref<FontResource> resolved_font;
+
     if (theme_overrides) {
         auto it = theme_overrides->fonts.find(p_name);
         if (it != theme_overrides->fonts.end() && it->second.is_valid() && it->second->is_loaded()) {
-            return it->second;
+            resolved_font = it->second;
         }
     }
 
-    std::vector<String> types;
-    _collect_theme_lookup_types(p_theme_type, types);
+    if (!resolved_font.is_valid()) {
+        const std::vector<String>& types = _get_cached_theme_types(p_theme_type.empty() ? String(get_class_name()) : p_theme_type);
 
-    const Node* curr = this;
-    while (curr) {
-        if (const Interface* ui = Object::cast_to<Interface>(curr)) {
-            if (ui->theme.is_valid()) {
-                for (const String& t : types) {
-                    if (ui->theme->has_font(p_name, t)) {
-                        Ref<FontResource> f = ui->theme->get_font(p_name, t);
-                        if (f.is_valid() && f->is_loaded()) return f;
+        const Node* curr = this;
+        while (curr && !resolved_font.is_valid()) {
+            if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+                if (ui->theme.is_valid()) {
+                    for (const String& t : types) {
+                        if (ui->theme->has_font(p_name, t)) {
+                            Ref<FontResource> f = ui->theme->get_font(p_name, t);
+                            if (f.is_valid() && f->is_loaded()) { resolved_font = f; break; }
+                        }
+                    }
+                    if (!resolved_font.is_valid() && ui->theme->get_default_font().is_valid() && ui->theme->get_default_font()->is_loaded()) {
+                        resolved_font = ui->theme->get_default_font();
                     }
                 }
-                if (ui->theme->get_default_font().is_valid() && ui->theme->get_default_font()->is_loaded()) {
-                    return ui->theme->get_default_font();
+            }
+            curr = curr->get_parent();
+        }
+
+        if (!resolved_font.is_valid()) {
+            Ref<Theme> def = Theme::get_default();
+            if (def.is_valid()) {
+                for (const String& t : types) {
+                    if (def->has_font(p_name, t)) {
+                        Ref<FontResource> f = def->get_font(p_name, t);
+                        if (f.is_valid() && f->is_loaded()) { resolved_font = f; break; }
+                    }
+                }
+                if (!resolved_font.is_valid() && def->get_default_font().is_valid() && def->get_default_font()->is_loaded()) {
+                    resolved_font = def->get_default_font();
                 }
             }
         }
-        curr = curr->get_parent();
     }
 
-    Ref<Theme> def = Theme::get_default();
-    if (def.is_valid()) {
-        for (const String& t : types) {
-            if (def->has_font(p_name, t)) {
-                Ref<FontResource> f = def->get_font(p_name, t);
-                if (f.is_valid() && f->is_loaded()) return f;
-            }
+    // aplica el font_size activo (de override o tema) sobre la fuente resuelta
+    uint32_t target_size = static_cast<uint32_t>(std::max(1, get_theme_font_size("font_size", p_theme_type)));
+
+    if (resolved_font.is_valid()) {
+        const String& fpath = resolved_font->get_path();
+        if (!fpath.empty()) {
+            Ref<FontResource> sized = FontResource::load_cached(fpath, target_size);
+            if (sized.is_valid() && sized->is_loaded()) return sized;
+        } else {
+            return FontResource::get_default_font(target_size);
         }
-        if (def->get_default_font().is_valid() && def->get_default_font()->is_loaded()) {
-            return def->get_default_font();
-        }
+        return resolved_font;
     }
 
-    return FontResource::get_default_font(static_cast<uint32_t>(get_theme_font_size("font_size", p_theme_type)));
+    return FontResource::get_default_font(target_size);
 }
 
 int Interface::get_theme_font_size(const String& p_name, const String& p_theme_type) const {
@@ -595,8 +621,7 @@ int Interface::get_theme_font_size(const String& p_name, const String& p_theme_t
         if (it != theme_overrides->font_sizes.end()) return it->second;
     }
 
-    std::vector<String> types;
-    _collect_theme_lookup_types(p_theme_type, types);
+    const std::vector<String>& types = _get_cached_theme_types(p_theme_type.empty() ? String(get_class_name()) : p_theme_type);
 
     const Node* curr = this;
     while (curr) {
@@ -631,8 +656,7 @@ Ref<Texture> Interface::get_theme_icon(const String& p_name, const String& p_the
         if (it != theme_overrides->icons.end()) return it->second;
     }
 
-    std::vector<String> types;
-    _collect_theme_lookup_types(p_theme_type, types);
+    const std::vector<String>& types = _get_cached_theme_types(p_theme_type.empty() ? String(get_class_name()) : p_theme_type);
 
     const Node* curr = this;
     while (curr) {
@@ -665,8 +689,7 @@ Ref<StyleBox> Interface::get_theme_stylebox(const String& p_name, const String& 
         if (it != theme_overrides->styles.end()) return it->second;
     }
 
-    std::vector<String> types;
-    _collect_theme_lookup_types(p_theme_type, types);
+    const std::vector<String>& types = _get_cached_theme_types(p_theme_type.empty() ? String(get_class_name()) : p_theme_type);
 
     const Node* curr = this;
     while (curr) {
@@ -1049,20 +1072,21 @@ void Interface::_process(float p_delta) {
     if (!is_visible_in_tree()) {
         if (was_hovered) {
             ui_flags &= static_cast<uint16_t>(~FLAG_MOUSE_HOVERED);
-            queue_redraw();
+            if (focus_mode != FocusMode::None) queue_redraw();
             emit_signal("mouse_exited");
         }
         return;
     }
 
+    // solo solicita redibujado por hover en controles interactivos (evita redibujar al pasar por labels o contenedores)
     bool now_hovered = (current_hovered == this);
     if (now_hovered && !was_hovered) {
         ui_flags |= FLAG_MOUSE_HOVERED;
-        queue_redraw();
+        if (focus_mode != FocusMode::None) queue_redraw();
         emit_signal("mouse_entered");
     } else if (!now_hovered && was_hovered) {
         ui_flags &= static_cast<uint16_t>(~FLAG_MOUSE_HOVERED);
-        queue_redraw();
+        if (focus_mode != FocusMode::None) queue_redraw();
         emit_signal("mouse_exited");
     }
 }

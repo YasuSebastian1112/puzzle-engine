@@ -9,6 +9,7 @@
 
 #include "editor/docks/editor_dock.h"
 #include "core/class_db.h"
+#include <cstdint>
 #include <functional>
 #include <unordered_set>
 #include <vector>
@@ -44,6 +45,27 @@ public:
     }
 
 private:
+    /*registro ligero para reflow perezoso sin reconstruir widgets*/
+    enum class LayoutEntryKind : uint8_t {
+        ClassBanner,
+        GroupButton,
+        PropertyRow,
+        ThemeRow,
+        SubPanel,
+        Preview
+    };
+
+    struct LayoutEntry {
+        LayoutEntryKind kind = LayoutEntryKind::PropertyRow;
+        Interface* root = nullptr;
+        Interface* label = nullptr;
+        Interface* editor = nullptr;
+        float indent = 0.0f;
+        float margin_offset = 0.0f;
+        PropertyType prop_type = PropertyType::Nil;
+        float last_width = -1.0f;
+    };
+
     /*nodos de interfaz*/
     Label* lbl_header = nullptr;
     LineEdit* filter_edit = nullptr;
@@ -53,7 +75,13 @@ private:
     /*estado interno*/
     Node* target_node = nullptr;
     bool syncing_ui = false;
+    bool pending_rebuild = false;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
+    float current_row_w = 0.0f;
+    float last_scroll_y = -1.0f;
+
+    // entradas activas para ajustar anchos solo en filas visibles al redimensionar o hacer scroll
+    std::vector<LayoutEntry> layout_entries;
 
     // claves de grupos ("Clase::Grupo") y subgrupos colapsados
     std::unordered_set<String> collapsed_sections;
@@ -65,17 +93,19 @@ private:
 
     /*metodos internos*/
     void _build_ui();
+    void _queue_rebuild();
     void _rebuild_inspector();
     void _update_responsive_layout();
+    void _reflow_layout(float p_row_w);
 
-    void _build_object_sections(Object* p_obj, VBoxContainer* p_target_vbox, float p_row_w, const String& p_key_prefix, const String& p_query);
+    void _build_object_sections(Object* p_obj, VBoxContainer* p_target_vbox, float p_row_w, float p_margin_offset, const String& p_key_prefix, const String& p_query);
     void _build_theme_overrides_section(Interface* p_ui, VBoxContainer* p_target_vbox, float p_row_w, const String& p_query);
     void _add_theme_override_row(Interface* p_ui, const ThemeItemInfo& p_item, VBoxContainer* p_target_vbox, float p_row_w);
 
-    void _add_class_header(VBoxContainer* p_target_vbox, const String& p_class_name, float p_row_w);
-    void _add_group_header(VBoxContainer* p_target_vbox, const String& p_key, const String& p_label, float p_row_w, bool p_is_subgroup);
-    void _add_property_row(Object* p_obj, const PropertyInfo& p_prop, VBoxContainer* p_target_vbox, float p_row_w, float p_indent, const String& p_key_prefix);
-    void _add_resource_sub_inspector(Object* p_res_obj, VBoxContainer* p_target_vbox, float p_row_w, const String& p_key_prefix);
+    void _add_class_header(VBoxContainer* p_target_vbox, const String& p_class_name, float p_row_w, float p_margin_offset);
+    void _add_group_header(VBoxContainer* p_target_vbox, const String& p_key, const String& p_label, float p_row_w, float p_margin_offset, bool p_is_subgroup);
+    void _add_property_row(Object* p_obj, const PropertyInfo& p_prop, VBoxContainer* p_target_vbox, float p_row_w, float p_margin_offset, float p_indent, const String& p_key_prefix);
+    void _add_resource_sub_inspector(Object* p_res_obj, VBoxContainer* p_target_vbox, float p_row_w, float p_margin_offset, const String& p_key_prefix);
     Interface* _create_editor_widget(Object* p_obj, const PropertyInfo& p_prop, float p_editor_w, const String& p_key_prefix);
 
     void _open_file_dialog_for_type(const String& p_base_type, std::function<void(const String&)> p_on_selected);

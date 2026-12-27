@@ -83,6 +83,7 @@ void TextureRect::_draw(RenderingGeometry* p_geometry) {
 
     Rect2 draw_rect = rect;
 
+    // ajusta el rectangulo de dibujo segun el modo de estiramiento configurado
     switch (stretch_mode) {
         case StretchMode::Keep: {
             draw_rect.size = Vector2(tex_w, tex_h);
@@ -109,6 +110,7 @@ void TextureRect::_draw(RenderingGeometry* p_geometry) {
             break;
     }
 
+    // resuelve uv desde atlastexture si corresponde y aplica espejado horizontal/vertical
     float u0 = 0.0f, v0_uv = 0.0f, u1 = 1.0f, v1_uv = 1.0f;
     if (const AtlasTexture* atlas = Object::cast_to<AtlasTexture>(texture.ptr())) {
         Rect2 uv = atlas->get_uv_rect();
