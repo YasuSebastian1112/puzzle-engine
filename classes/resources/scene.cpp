@@ -7,7 +7,11 @@
 
 #include "classes/resources/scene.h"
 #include "classes/node.h"
+#include "classes/interface/interface.h"
 #include "classes/file_access.h"
+#include "classes/resources/font_resource.h"
+#include "classes/resources/style_box.h"
+#include "classes/resources/texture.h"
 #include "core/class_db.h"
 #include <sstream>
 #include <cctype>
@@ -27,7 +31,7 @@ static String trim_whitespace(const String& p_str) {
 }
 
 String Scene::_escape_token(const String& p_token) {
-    // Envuelve en comillas si esta vacio o contiene espacios, comillas o caracteres de control
+    // envuelve en comillas si esta vacio o contiene espacios, comillas o caracteres de control
     bool needs_quotes = p_token.empty();
     if (!needs_quotes) {
         for (char c : p_token) {
@@ -68,7 +72,7 @@ std::vector<String> Scene::_tokenize_args(const String& p_raw) {
 
         String token;
         if (p_raw[i] == '"') {
-            // Lee cadena entrecomillada resolviendo secuencias de escape
+            // lee cadena entrecomillada resolviendo secuencias de escape
             i++;
             while (i < len && p_raw[i] != '"') {
                 if (p_raw[i] == '\\' && i + 1 < len) {
@@ -101,7 +105,7 @@ std::vector<String> Scene::_tokenize_args(const String& p_raw) {
 }
 
 bool Scene::_parse_node_header(const String& p_line, SceneNodeData& r_out) {
-    // Extrae el contenido interior de [node ...]
+    // extrae el contenido interior de [node ...]
     size_t inner_start = p_line.find(' ');
     size_t inner_end = p_line.rfind(']');
     if (inner_start == String::npos || inner_end == String::npos || inner_end <= inner_start) {
@@ -152,7 +156,7 @@ bool Scene::_parse_node_header(const String& p_line, SceneNodeData& r_out) {
 }
 
 bool Scene::_parse_sub_resource_header(const String& p_line, SceneSubResourceData& r_out) {
-    // Extrae atributos id y type de [sub_resource id=... type=...]
+    // extrae atributos id y type de [sub_resource id=... type=...]
     size_t inner_start = p_line.find(' ');
     size_t inner_end = p_line.rfind(']');
     if (inner_start == String::npos || inner_end == String::npos || inner_end <= inner_start) {
@@ -213,7 +217,7 @@ bool Scene::_extract_sub_resource_id(const std::vector<String>& p_args, String& 
 /*empaquetado e instanciacion*/
 
 bool Scene::_should_skip_property(const std::string& p_prop_name) {
-    // Omite nombre (guardado en cabecera) y propiedades globales derivadas
+    // omite nombre (guardado en cabecera) y propiedades globales derivadas
     return p_prop_name == "name"
         || p_prop_name == "global_position"
         || p_prop_name == "global_rotation";
@@ -234,7 +238,7 @@ String Scene::_pack_sub_resource(
     const auto& db = ClassDB::get_singleton();
     std::string res_class = p_res_obj->get_class_name();
 
-    // Registra el id antes de empaquetar propiedades para evitar ciclos infinitos
+    // registra el id antes de empaquetar propiedades para evitar ciclos infinitos
     String sub_id = "SubRes_" + std::to_string(sub_resources.size() + 1);
     r_packed_subresources[p_res_obj] = sub_id;
 
@@ -256,6 +260,145 @@ String Scene::_pack_sub_resource(
     return sub_id;
 }
 
+void Scene::_pack_theme_overrides(
+    const Interface* p_ui,
+    std::vector<ScenePropertyData>& r_out_props,
+    std::unordered_map<std::string, Object*>& r_defaults,
+    std::unordered_map<const Object*, String>& r_packed_subresources
+) {
+    if (!p_ui) return;
+    const Interface::ThemeOverrides* ov = p_ui->get_theme_overrides();
+    if (!ov || ov->empty()) return;
+
+    // colores
+    const String color_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::Color);
+    for (const auto& [name, col] : ov->colors) {
+        r_out_props.push_back({ color_prefix + name, PropertyConverter<Color>::to_args(col) });
+    }
+
+    // constantes enteras
+    const String const_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::Constant);
+    for (const auto& [name, val] : ov->constants) {
+        r_out_props.push_back({ const_prefix + name, PropertyConverter<int>::to_args(val) });
+    }
+
+    // tamanos de fuente
+    const String fsize_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::FontSize);
+    for (const auto& [name, val] : ov->font_sizes) {
+        r_out_props.push_back({ fsize_prefix + name, PropertyConverter<int>::to_args(val) });
+    }
+
+    // fuentes
+    const String font_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::Font);
+    for (const auto& [name, fnt] : ov->fonts) {
+        if (!fnt.is_valid() || !fnt->is_loaded()) continue;
+        r_out_props.push_back({ font_prefix + name, PropertyConverter<Ref<FontResource>>::to_args(fnt) });
+    }
+
+    // iconos (ruta externa o sub-recurso inline)
+    const String icon_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::Icon);
+    for (const auto& [name, tex] : ov->icons) {
+        if (!tex.is_valid()) continue;
+        if (tex->get_path().empty()) {
+            String sub_id = _pack_sub_resource(tex.ptr(), r_defaults, r_packed_subresources);
+            if (!sub_id.empty()) {
+                r_out_props.push_back({ icon_prefix + name, { "SubResource(" + sub_id + ")" } });
+            }
+        } else {
+            r_out_props.push_back({ icon_prefix + name, PropertyConverter<Ref<Texture>>::to_args(tex) });
+        }
+    }
+
+    // estilos (sub-recurso inline o ruta externa)
+    const String style_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::StyleBox);
+    for (const auto& [name, sb] : ov->styles) {
+        if (!sb.is_valid()) continue;
+        if (sb->get_path().empty()) {
+            String sub_id = _pack_sub_resource(sb.ptr(), r_defaults, r_packed_subresources);
+            if (!sub_id.empty()) {
+                r_out_props.push_back({ style_prefix + name, { "SubResource(" + sub_id + ")" } });
+            }
+        } else {
+            r_out_props.push_back({ style_prefix + name, { sb->get_path() } });
+        }
+    }
+}
+
+bool Scene::_apply_theme_override(
+    Interface* p_ui,
+    const String& p_prop_name,
+    const std::vector<String>& p_args,
+    const std::unordered_map<String, Ref<Resource>>& p_subresources
+) {
+    if (!p_ui || p_prop_name.rfind("theme_override_", 0) != 0) return false;
+
+    auto strip_prefix = [&](ThemeItemType p_type, String& r_item_name) -> bool {
+        const String prefix = ClassDB::get_theme_override_prefix(p_type);
+        if (p_prop_name.rfind(prefix, 0) == 0 && p_prop_name.size() > prefix.size()) {
+            r_item_name = p_prop_name.substr(prefix.size());
+            return true;
+        }
+        return false;
+    };
+
+    String item_name;
+    if (strip_prefix(ThemeItemType::Color, item_name)) {
+        p_ui->add_theme_color_override(item_name, PropertyConverter<Color>::from_args(p_args));
+        return true;
+    }
+
+    if (strip_prefix(ThemeItemType::Constant, item_name)) {
+        p_ui->add_theme_constant_override(item_name, PropertyConverter<int>::from_args(p_args));
+        return true;
+    }
+
+    if (strip_prefix(ThemeItemType::FontSize, item_name)) {
+        p_ui->add_theme_font_size_override(item_name, PropertyConverter<int>::from_args(p_args));
+        return true;
+    }
+
+    if (strip_prefix(ThemeItemType::Font, item_name)) {
+        Ref<FontResource> fnt = PropertyConverter<Ref<FontResource>>::from_args(p_args);
+        if (fnt.is_valid() && fnt->is_loaded()) {
+            p_ui->add_theme_font_override(item_name, fnt);
+        }
+        return true;
+    }
+
+    if (strip_prefix(ThemeItemType::Icon, item_name)) {
+        String ref_id;
+        if (_extract_sub_resource_id(p_args, ref_id)) {
+            auto it = p_subresources.find(ref_id);
+            if (it != p_subresources.end() && it->second.is_valid()) {
+                if (Texture* tex = Object::cast_to<Texture>(it->second.ptr())) {
+                    p_ui->add_theme_icon_override(item_name, Ref<Texture>(tex));
+                }
+            }
+        } else {
+            Ref<Texture> tex = PropertyConverter<Ref<Texture>>::from_args(p_args);
+            if (tex.is_valid()) {
+                p_ui->add_theme_icon_override(item_name, tex);
+            }
+        }
+        return true;
+    }
+
+    if (strip_prefix(ThemeItemType::StyleBox, item_name)) {
+        String ref_id;
+        if (_extract_sub_resource_id(p_args, ref_id)) {
+            auto it = p_subresources.find(ref_id);
+            if (it != p_subresources.end() && it->second.is_valid()) {
+                if (StyleBox* sb = Object::cast_to<StyleBox>(it->second.ptr())) {
+                    p_ui->add_theme_stylebox_override(item_name, Ref<StyleBox>(sb));
+                }
+            }
+        }
+        return true;
+    }
+
+    return false;
+}
+
 void Scene::_pack_object_properties(
     const Object* p_obj,
     const std::string& p_class_name,
@@ -269,22 +412,22 @@ void Scene::_pack_object_properties(
 
     for (const auto& [_, props] : groups) {
         for (const auto& prop : props) {
-            // Omite propiedades que no se persisten en disco o que se derivan del arbol
+            // omite propiedades que no se persisten en disco o que se derivan del arbol
             if (!has_usage(prop.usage, PropertyUsage::Storage)) continue;
             if (_should_skip_property(prop.name)) continue;
 
-            // Manejo especial para propiedades de tipo Resource
+            // manejo especial para propiedades de tipo resource
             if (prop.type == PropertyType::Resource) {
                 Object* res_obj = db.get_property_object(p_obj, p_class_name, prop.name);
                 if (res_obj) {
-                    // Ignora fuentes embebidas en memoria (default) o sin cargar para no guardar SubResources vacios
+                    // ignora fuentes embebidas en memoria o sin cargar para no guardar subresources vacios
                     if (const FontResource* fnt = Object::cast_to<FontResource>(res_obj)) {
                         if (fnt->is_from_memory() || !fnt->is_loaded()) {
                             continue;
                         }
                     }
 
-                    // Si el recurso vive solo en memoria (sin ruta en disco), se empaqueta como SubResource(id)
+                    // si el recurso vive solo en memoria (sin ruta en disco), se empaqueta como subresource(id)
                     const Resource* res = Object::cast_to<Resource>(res_obj);
                     if (res && res->get_path().empty()) {
                         String sub_id = _pack_sub_resource(res_obj, r_defaults, r_packed_subresources);
@@ -299,22 +442,27 @@ void Scene::_pack_object_properties(
                 }
             }
 
-            // Obtiene el valor serializado actual de la propiedad
+            // obtiene el valor serializado actual de la propiedad
             std::vector<std::string> current_args = db.get_property_args(p_obj, p_class_name, prop.name);
             if (current_args.empty()) continue;
 
-            // Serializacion delta: omite la propiedad si coincide con el valor por defecto de la clase
+            // serializacion delta: omite la propiedad si coincide con el valor por defecto de la clase
             if (p_default_obj) {
                 std::vector<std::string> default_args = db.get_property_args(p_default_obj, p_class_name, prop.name);
                 if (current_args == default_args) continue;
             }
 
-            // Registra la propiedad modificada en la lista de salida
+            // registra la propiedad modificada en la lista de salida
             ScenePropertyData prop_data;
             prop_data.name = prop.name;
             prop_data.args = std::move(current_args);
             r_out_props.push_back(std::move(prop_data));
         }
+    }
+
+    // serializa sobreescrituras locales de tema si el objeto es un nodo interface
+    if (const Interface* ui = Object::cast_to<Interface>(p_obj)) {
+        _pack_theme_overrides(ui, r_out_props, r_defaults, r_packed_subresources);
     }
 }
 
@@ -329,7 +477,7 @@ void Scene::_pack_recursive(
     const auto& db = ClassDB::get_singleton();
     std::string class_name = p_node->get_class_name();
 
-    // Reutiliza una instancia por defecto por clase para serializacion delta
+    // reutiliza una instancia por defecto por clase para serializacion delta
     Object* default_obj = nullptr;
     auto def_it = r_defaults.find(class_name);
     if (def_it != r_defaults.end()) {
@@ -376,7 +524,7 @@ Node* Scene::instantiate() const {
 
     auto& db = ClassDB::get_singleton();
 
-    // 1. Instancia todos los sub-recursos embebidos y los mantiene vivos con Ref<Resource>
+    // 1. instancia todos los sub-recursos embebidos y los mantiene vivos con ref<resource>
     std::unordered_map<String, Ref<Resource>> created_subresources;
     for (const auto& sub : sub_resources) {
         Object* raw_res = db.instantiate(sub.type);
@@ -390,7 +538,7 @@ Node* Scene::instantiate() const {
         created_subresources[sub.id] = Ref<Resource>(res);
     }
 
-    // 2. Aplica propiedades a cada sub-recurso (incluyendo referencias anidadas SubResource)
+    // 2. aplica propiedades a cada sub-recurso (incluyendo referencias anidadas subresource)
     for (const auto& sub : sub_resources) {
         auto it = created_subresources.find(sub.id);
         if (it == created_subresources.end() || !it->second.is_valid()) continue;
@@ -409,7 +557,7 @@ Node* Scene::instantiate() const {
         }
     }
 
-    // 3. Instancia nodos y asigna tanto propiedades escalares como sub-recursos vivos
+    // 3. instancia nodos y asigna propiedades escalares, sub-recursos y sobreescrituras de tema
     std::vector<Node*> created(nodes.size(), nullptr);
     for (size_t i = 0; i < nodes.size(); ++i) {
         const SceneNodeData& data = nodes[i];
@@ -424,8 +572,13 @@ Node* Scene::instantiate() const {
         }
 
         node->set_name(data.name);
+        Interface* ui_node = Object::cast_to<Interface>(node);
 
         for (const auto& prop : data.properties) {
+            if (ui_node && _apply_theme_override(ui_node, prop.name, prop.args, created_subresources)) {
+                continue;
+            }
+
             String ref_id;
             if (_extract_sub_resource_id(prop.args, ref_id)) {
                 auto ref_it = created_subresources.find(ref_id);
@@ -456,7 +609,7 @@ String Scene::_serialize_to_string() const {
     std::ostringstream out;
     out << "[pzs_scene format=" << FORMAT_VERSION << "]\n";
 
-    // Escribe primero los sub-recursos inline para mantener referencias claras
+    // escribe primero los sub-recursos inline para mantener referencias claras
     for (const auto& sub : sub_resources) {
         out << "\n[sub_resource id=" << _escape_token(sub.id)
             << " type=" << _escape_token(sub.type) << "]\n";
@@ -470,7 +623,7 @@ String Scene::_serialize_to_string() const {
         }
     }
 
-    // Escribe el arbol de nodos
+    // escribe el arbol de nodos
     for (const auto& node : nodes) {
         out << "\n[node name=" << _escape_token(node.name)
             << " type=" << _escape_token(node.type);
@@ -539,7 +692,7 @@ bool Scene::_deserialize_from_string(const String& p_content) {
             continue;
         }
 
-        // Parsea lineas de propiedad con formato "clave = arg1 arg2 ..."
+        // parsea lineas de propiedad con formato "clave = arg1 arg2 ..."
         if (current_props) {
             size_t eq = line.find('=');
             if (eq == String::npos) continue;

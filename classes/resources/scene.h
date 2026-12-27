@@ -7,13 +7,13 @@
 
 #pragma once
 
-#include "classes/resources/font_resource.h"
 #include "classes/resource.h"
 #include <vector>
 #include <unordered_map>
 #include <cstdint>
 
 class Node;
+class Interface;
 
 /*estructuras de escena*/
 
@@ -70,14 +70,14 @@ private:
     std::vector<SceneNodeData> nodes;
     String last_error;
 
-    // Empaqueta un sub-recurso inline (sin ruta en disco) y devuelve su id unico
+    // empaqueta un sub-recurso inline (sin ruta en disco) y devuelve su id unico
     String _pack_sub_resource(
         const Object* p_res_obj,
         std::unordered_map<std::string, Object*>& r_defaults,
         std::unordered_map<const Object*, String>& r_packed_subresources
     );
 
-    // Extrae las propiedades modificadas (delta) de un nodo o sub-recurso
+    // extrae las propiedades modificadas (delta) de un nodo o sub-recurso
     void _pack_object_properties(
         const Object* p_obj,
         const std::string& p_class_name,
@@ -85,6 +85,22 @@ private:
         std::vector<ScenePropertyData>& r_out_props,
         std::unordered_map<std::string, Object*>& r_defaults,
         std::unordered_map<const Object*, String>& r_packed_subresources
+    );
+
+    // serializa las sobreescrituras de tema locales de un nodo interface
+    void _pack_theme_overrides(
+        const Interface* p_ui,
+        std::vector<ScenePropertyData>& r_out_props,
+        std::unordered_map<std::string, Object*>& r_defaults,
+        std::unordered_map<const Object*, String>& r_packed_subresources
+    );
+
+    // aplica una linea theme_override_* sobre un nodo interface al instanciar
+    static bool _apply_theme_override(
+        Interface* p_ui,
+        const String& p_prop_name,
+        const std::vector<String>& p_args,
+        const std::unordered_map<String, Ref<Resource>>& p_subresources
     );
 
     void _pack_recursive(

@@ -25,6 +25,7 @@
 #include "classes/resources/noise_texture_2d.h"
 #include "classes/resources/style_box.h"
 #include "classes/resources/scene.h"
+#include "classes/resources/theme.h"
 
 /*clases 2d*/
 #include "classes/spatial_2d.h"
@@ -58,6 +59,7 @@
 #include "classes/interface/text_edit.h"
 #include "classes/interface/popup_menu.h"
 #include "classes/interface/color_picker_button.h"
+#include "classes/interface/resource_picker.h"
 
 /*Extras y Utilidades*/
 #include "classes/extra/file_dialog.h"
@@ -86,6 +88,7 @@ void register_core_classes() {
     ClassDB::register_class<StyleBoxLine>();
     ClassDB::register_class<StyleBoxTexture>();
     ClassDB::register_class<Scene>();
+    ClassDB::register_class<Theme>();
 
     // Nodos principales
     ClassDB::register_class<Node>();
@@ -119,6 +122,7 @@ void register_core_classes() {
     ClassDB::register_class<PopupMenu>();
     ClassDB::register_class<MenuBar>();
     ClassDB::register_class<ColorPickerButton>();
+    ClassDB::register_class<ResourcePicker>();
 
     // Contenedores de interfaz
     ClassDB::register_class<Container>();

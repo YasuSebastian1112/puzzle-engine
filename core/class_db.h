@@ -44,7 +44,24 @@ struct EnumConstantInfo {
     int64_t value = 0;
 };
 
-// Descriptor completo de propiedad: tipo, pista visual, grupo/subgrupo y callbacks
+// categorias de elementos de tema declarables por cada clase de interfaz
+enum class ThemeItemType : uint8_t {
+    Color,
+    Constant,
+    Font,
+    FontSize,
+    Icon,
+    StyleBox
+};
+
+// descriptor de un elemento de tema consumido por una clase
+struct ThemeItemInfo {
+    ThemeItemType type = ThemeItemType::Color;
+    std::string name;
+    std::string owner_class;
+};
+
+// descriptor completo de propiedad: tipo, pista visual, grupo/subgrupo y callbacks
 struct PropertyInfo {
     std::string name;
     std::string group;
@@ -65,16 +82,17 @@ struct ClassInfo {
     std::string parent_class;
     std::function<Object*()> creator;
 
-    // Contexto activo al registrar propiedades en _bind_methods()
+    // contexto activo al registrar propiedades en _bind_methods()
     std::string active_group;
     std::string active_subgroup;
 
-    // Orden de declaracion para que el Inspector respete grupos y subgrupos como en Godot
+    // orden de declaracion para que el inspector respete grupos y subgrupos como en godot
     std::vector<std::string> property_order;
     std::unordered_map<std::string, PropertyInfo> properties;
     std::unordered_map<std::string, SignalInfo> signals;
     std::unordered_map<std::string, MethodInfo> methods;
     std::unordered_map<std::string, std::vector<EnumConstantInfo>> enums;
+    std::vector<ThemeItemInfo> theme_items;
 };
 
 class ClassDB {
@@ -101,13 +119,13 @@ public:
         T::_bind_methods();
     }
 
-    // Abre un grupo desplegable en el Inspector (ej. "Layout", "Theme", "Visibility")
+    // abre un grupo desplegable en el inspector (ej. layout, theme, visibility)
     template <typename T>
     static void add_property_group(const std::string& p_group_name) {
         get_singleton().set_active_group_internal(T::get_class_static(), p_group_name);
     }
 
-    // Abre un subgrupo dentro del grupo actual (ej. "Transform" dentro de "Layout")
+    // abre un subgrupo dentro del grupo actual (ej. transform dentro de layout)
     template <typename T>
     static void add_property_subgroup(const std::string& p_subgroup_name) {
         get_singleton().set_active_subgroup_internal(T::get_class_static(), p_subgroup_name);
@@ -154,6 +172,20 @@ public:
             p_usage
         );
     }
+
+    /*registro de elementos de tema*/
+
+    template <typename T>
+    static void bind_theme_item(ThemeItemType p_type, const std::string& p_name) {
+        get_singleton().add_theme_item_internal(T::get_class_static(), p_type, p_name);
+    }
+
+    template <typename T> static void bind_theme_color(const std::string& p_name)     { bind_theme_item<T>(ThemeItemType::Color,    p_name); }
+    template <typename T> static void bind_theme_constant(const std::string& p_name)  { bind_theme_item<T>(ThemeItemType::Constant, p_name); }
+    template <typename T> static void bind_theme_font(const std::string& p_name)      { bind_theme_item<T>(ThemeItemType::Font,     p_name); }
+    template <typename T> static void bind_theme_font_size(const std::string& p_name) { bind_theme_item<T>(ThemeItemType::FontSize, p_name); }
+    template <typename T> static void bind_theme_icon(const std::string& p_name)      { bind_theme_item<T>(ThemeItemType::Icon,     p_name); }
+    template <typename T> static void bind_theme_stylebox(const std::string& p_name)  { bind_theme_item<T>(ThemeItemType::StyleBox, p_name); }
 
     /*registro de enums, senales y metodos clasificados*/
 
@@ -237,11 +269,13 @@ public:
     bool class_exists(const std::string& p_class_name) const;
     std::string get_parent_class(const std::string& p_class_name) const;
     bool is_parent_class(const std::string& p_class_name, const std::string& p_inherits) const;
+    std::vector<std::string> get_inheritance_chain(const std::string& p_class_name) const;
     std::vector<std::string> get_registered_classes() const;
     std::vector<std::string> get_inheriters_from_class(const std::string& p_base_class) const;
     const ClassInfo* get_class_info(const std::string& p_class_name) const;
 
     /*propiedades*/
+    bool has_property(const std::string& p_class_name, const std::string& p_prop_name) const;
     bool set_property(Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name, const std::vector<std::string>& p_args);
     std::string get_property(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const;
     std::vector<std::string> get_property_args(const Object* p_obj, const std::string& p_class_name, const std::string& p_prop_name) const;
@@ -250,6 +284,13 @@ public:
     std::vector<std::pair<std::string, std::vector<std::string>>> get_property_list(const std::string& p_class_name) const;
     std::vector<std::pair<std::string, std::vector<PropertyInfo>>> get_property_info_list(const std::string& p_class_name) const;
     const PropertyInfo* get_property_info(const std::string& p_class_name, const std::string& p_prop_name) const;
+
+    /*elementos de tema*/
+    bool has_theme_item(const std::string& p_class_name, ThemeItemType p_type, const std::string& p_name) const;
+    std::vector<ThemeItemInfo> get_theme_item_list(const std::string& p_class_name) const;
+    std::vector<ThemeItemInfo> get_theme_items_by_type(const std::string& p_class_name, ThemeItemType p_type) const;
+    static const char* get_theme_item_group_name(ThemeItemType p_type);
+    static const char* get_theme_override_prefix(ThemeItemType p_type);
 
     /*enums*/
     std::vector<std::string> get_enum_list(const std::string& p_class_name) const;
@@ -270,14 +311,14 @@ private:
     ClassDB() = default;
     ~ClassDB() = default;
 
-    // Detector SFINAE para extraer automaticamente el nombre de clase de Ref<Resource>
+    // detector sfinae para extraer automaticamente el nombre de clase de ref<resource>
     template <typename C, typename = void>
     struct HasResourceClassName : std::false_type {};
 
     template <typename C>
     struct HasResourceClassName<C, std::void_t<decltype(C::get_resource_class_name())>> : std::true_type {};
 
-    // Detector SFINAE para propiedades de tipo Ref<Resource> (exponen .ptr())
+    // detector sfinae para propiedades de tipo ref<resource> (exponen .ptr())
     template <typename C, typename = void>
     struct IsResourceRef : std::false_type {};
 
@@ -300,7 +341,7 @@ private:
         prop.type  = PropertyConverter<CleanType>::get_type();
         prop.usage = p_usage;
 
-        // Deduce automaticamente PropertyHint::Enum o PropertyHint::ResourceType si no se especifico
+        // deduce automaticamente propertyhint::enum o propertyhint::resourcetype si no se especifico
         if (p_hint == PropertyHint::None && prop.type == PropertyType::Enum) {
             prop.hint = PropertyHint::Enum;
             prop.hint_string = p_hint_string;
@@ -336,7 +377,7 @@ private:
             return {};
         };
 
-        // Acceso directo al puntero vivo de propiedades Ref<Resource> para sub-inspector y serializacion
+        // acceso directo al puntero vivo de propiedades ref<resource> para sub-inspector y serializacion
         if constexpr (IsResourceRef<CleanType>::value) {
             using ResType = typename IsResourceRef<CleanType>::ValueType;
             prop.getter_object = [p_getter](const Object* p_obj) -> Object* {
@@ -367,6 +408,7 @@ private:
     void set_active_group_internal(const std::string& p_class_name, const std::string& p_group_name);
     void set_active_subgroup_internal(const std::string& p_class_name, const std::string& p_subgroup_name);
     void add_property_internal(const std::string& p_class_name, PropertyInfo p_prop);
+    void add_theme_item_internal(const std::string& p_class_name, ThemeItemType p_type, const std::string& p_name);
     void add_enum_constant_internal(const std::string& p_class_name, const std::string& p_enum_name, const std::string& p_const_name, int64_t p_value);
     void add_signal_internal(const std::string& p_class_name, SignalInfo p_sig);
     void add_method_internal(const std::string& p_class_name, MethodInfo p_method);
