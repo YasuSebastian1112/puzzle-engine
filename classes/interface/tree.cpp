@@ -410,8 +410,11 @@ void Tree::_process(float p_delta) {
     Interface::_process(p_delta);
 
     if (!is_visible_in_tree() || !root_item) {
-        hovered_item = nullptr;
-        hovered_button_id = -1;
+        if (hovered_item != nullptr || hovered_button_id != -1) {
+            hovered_item = nullptr;
+            hovered_button_id = -1;
+            queue_redraw();
+        }
         cancel_rename();
         return;
     }
@@ -438,9 +441,13 @@ void Tree::_process(float p_delta) {
     max_scroll_y = std::max(0.0f, total_h - rect.size.y);
     scroll_y = std::clamp(scroll_y, 0.0f, max_scroll_y);
 
-    Vector2 mouse_pos = Input::get_mouse_position();
-    hovered_item = nullptr;
+    TreeItem* prev_hovered = hovered_item;
+    int prev_hovered_btn   = hovered_button_id;
+    hovered_item      = nullptr;
     hovered_button_id = -1;
+
+    Vector2 mouse_pos = Input::get_mouse_position();
+    int hovered_row_idx = -1;
 
     if (rect.has_point(mouse_pos)) {
         float wheel = Input::get_mouse_scroll().y;
@@ -451,55 +458,62 @@ void Tree::_process(float p_delta) {
 
         int row_idx = static_cast<int>((mouse_pos.y - rect.position.y + scroll_y) / row_height);
         if (row_idx >= 0 && row_idx < static_cast<int>(visible_rows.size())) {
+            hovered_row_idx = row_idx;
             const VisibleRow& row = visible_rows[static_cast<size_t>(row_idx)];
             float row_y = rect.position.y + static_cast<float>(row_idx) * row_height - scroll_y;
             Rect2 row_r(rect.position.x + 1.0f, row_y, rect.size.x - 2.0f, row_height);
 
             hovered_item = row.item;
             hovered_button_id = _hit_test_row_button(row.item, row_r, mouse_pos);
+        }
+    }
 
-            if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
-                grab_focus();
+    // solicita redibujado unicamente cuando cambia la fila o boton bajo el cursor
+    if (hovered_item != prev_hovered || hovered_button_id != prev_hovered_btn) {
+        queue_redraw();
+    }
 
-                // prioridad 1: botones de accion de la fila
-                if (hovered_button_id >= 0) {
-                    emit_signal("button_clicked");
-                    if (on_button_clicked_cb) on_button_clicked_cb(row.item, hovered_button_id);
-                    return;
-                }
+    if (hovered_row_idx >= 0 && Input::is_mouse_button_just_pressed(MouseButton::Left)) {
+        const VisibleRow& row = visible_rows[static_cast<size_t>(hovered_row_idx)];
+        grab_focus();
 
-                // prioridad 2: flecha de colapsado
-                float arrow_x = rect.position.x + 6.0f + static_cast<float>(row.depth) * indent_size;
-                if (row.item->has_children() && mouse_pos.x >= arrow_x && mouse_pos.x <= arrow_x + 16.0f) {
-                    row.item->set_collapsed(!row.item->is_collapsed());
-                    emit_signal("item_collapsed");
-                    queue_redraw();
-                    return;
-                }
+        // prioridad 1: botones de accion de la fila
+        if (hovered_button_id >= 0) {
+            emit_signal("button_clicked");
+            if (on_button_clicked_cb) on_button_clicked_cb(row.item, hovered_button_id);
+            return;
+        }
 
-                // prioridad 3: doble clic para renombrar o activar
-                if (last_click_item == row.item && double_click_timer > 0.0f) {
-                    double_click_timer = 0.0f;
-                    last_click_item = nullptr;
-                    if (is_rename_allowed() && row.item->is_editable()) {
-                        begin_rename(row.item);
-                    } else {
-                        emit_signal("item_activated");
-                        if (on_item_activated_cb) on_item_activated_cb(row.item);
-                    }
-                    return;
-                }
+        // prioridad 2: flecha de colapsado
+        float arrow_x = rect.position.x + 6.0f + static_cast<float>(row.depth) * indent_size;
+        if (row.item->has_children() && mouse_pos.x >= arrow_x && mouse_pos.x <= arrow_x + 16.0f) {
+            row.item->set_collapsed(!row.item->is_collapsed());
+            emit_signal("item_collapsed");
+            queue_redraw();
+            return;
+        }
 
-                last_click_item = row.item;
-                double_click_timer = 0.35f;
-                select_item(row.item);
-
-                if (is_rearrange_allowed() && row.item != root_item) {
-                    drag_item = row.item;
-                    drag_start_pos = mouse_pos;
-                    _set_flag(FLAG_DRAGGING, false);
-                }
+        // prioridad 3: doble clic para renombrar o activar
+        if (last_click_item == row.item && double_click_timer > 0.0f) {
+            double_click_timer = 0.0f;
+            last_click_item = nullptr;
+            if (is_rename_allowed() && row.item->is_editable()) {
+                begin_rename(row.item);
+            } else {
+                emit_signal("item_activated");
+                if (on_item_activated_cb) on_item_activated_cb(row.item);
             }
+            return;
+        }
+
+        last_click_item = row.item;
+        double_click_timer = 0.35f;
+        select_item(row.item);
+
+        if (is_rearrange_allowed() && row.item != root_item) {
+            drag_item = row.item;
+            drag_start_pos = mouse_pos;
+            _set_flag(FLAG_DRAGGING, false);
         }
     }
 

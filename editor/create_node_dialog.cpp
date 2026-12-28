@@ -218,6 +218,9 @@ void CreateNodeDialog::_build_ui() {
     class_tree = new Tree("CNDClassTree");
     class_tree->set_font(FontResource::get_default_font(13));
     class_tree->set_row_height(24.0f);
+    class_tree->set_allow_rename(false);
+    class_tree->set_allow_delete(false);
+    class_tree->set_allow_rearrange(false);
     right_vbox->add_child(class_tree);
 
     // Etiqueta compacta con la procedencia y cadena de herencia del nodo seleccionado
