@@ -5,6 +5,8 @@
 // All rights reserved.
 // ========================================================================= //
 
+#include "window.h"
+
 #if defined(__linux__)
 // aisla tipos globales de xlib para evitar colisiones con las clases del motor
 #define Window X11Window
@@ -62,7 +64,6 @@ static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
 #undef Button5
 #endif
 
-#include "window.h"
 #include <GLFW/glfw3.h>
 #include "classes/interface/interface.h"
 #include "globals/input/input.h"
