@@ -38,6 +38,12 @@ option(PUZZLE_HIDE_CONSOLE     "Oculta la consola de Windows en Release"        
 add_library(puzzle_options INTERFACE)
 target_compile_features(puzzle_options INTERFACE cxx_std_20)
 
+# expone la raiz del motor y external/stb a todos los modulos aunque se compile como subproyecto
+target_include_directories(puzzle_options INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/stb"
+)
+
 # macros globales segun configuracion y ruta raiz del motor para el sdk
 target_compile_definitions(puzzle_options INTERFACE
     PUZZLE_ENGINE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
@@ -45,6 +51,14 @@ target_compile_definitions(puzzle_options INTERFACE
     $<$<CONFIG:Release>:PUZZLE_RELEASE=1;NDEBUG>
     $<$<CONFIG:RelWithDebInfo>:PUZZLE_RELEASE=1;NDEBUG>
 )
+
+# evita que <windows.h> defina las macros min/max y rompa std::min/std::max en MSVC
+if(WIN32)
+    target_compile_definitions(puzzle_options INTERFACE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+    )
+endif()
 
 if(MSVC)
     target_compile_options(puzzle_options INTERFACE

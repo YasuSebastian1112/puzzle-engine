@@ -54,7 +54,7 @@ bool ProjectBuilder::is_directory_empty(const String& p_dir_path) {
 /*generadores de plantillas base*/
 
 String ProjectBuilder::_build_main_cpp(const String& p_project_name, const String& p_author) {
-    // genera el punto de entrada C++ con encabezado de proyecto y autor(es)
+    // genera el punto de entrada del runtime con soporte para --project y --scene
     std::ostringstream out;
     out << "// ========================================================================= //\n";
     out << "// " << p_project_name << "\n";
@@ -63,11 +63,62 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
         out << "// Autor(es): " << p_author << "\n";
     }
     out << "// ========================================================================= //\n\n";
-    out << "#include <iostream>\n\n";
-    out << "int main() {\n";
-    out << "    // punto de entrada inicial generado por Puzzle Engine\n";
-    out << "    std::cout << \"Iniciando " << p_project_name << "...\" << std::endl;\n";
-    out << "    return 0;\n";
+    out << "#include \"globals/rendering_global/rendering_global.h\"\n";
+    out << "#include \"core/project_settings.h\"\n";
+    out << "#include \"core/scene_tree.h\"\n";
+    out << "#include \"classes/register_class_types.h\"\n";
+    out << "#include \"classes/resources/scene.h\"\n";
+    out << "#include \"classes/resources/texture_2d.h\"\n";
+    out << "#include \"platform/logger.h\"\n";
+    out << "#include <filesystem>\n";
+    out << "#include <string>\n\n";
+    out << "namespace fs = std::filesystem;\n\n";
+    out << "int main(int argc, char** argv) {\n";
+    out << "    register_core_classes();\n\n";
+    out << "    // parsea argumentos opcionales enviados desde el editor\n";
+    out << "    std::string project_dir;\n";
+    out << "    std::string override_scene;\n";
+    out << "    for (int i = 1; i < argc; ++i) {\n";
+    out << "        std::string arg = argv[i];\n";
+    out << "        if (arg == \"--project\" && i + 1 < argc) {\n";
+    out << "            project_dir = argv[++i];\n";
+    out << "        } else if (arg == \"--scene\" && i + 1 < argc) {\n";
+    out << "            override_scene = argv[++i];\n";
+    out << "        }\n";
+    out << "    }\n\n";
+    out << "    // localiza project.pzl desde --project o desde el directorio actual\n";
+    out << "    fs::path pzl_path = project_dir.empty()\n";
+    out << "        ? (fs::current_path() / \"project.pzl\")\n";
+    out << "        : (fs::path(project_dir) / \"project.pzl\");\n\n";
+    out << "    if (!ProjectSettings::get().load_from_file(pzl_path.generic_string())) {\n";
+    out << "        PZ_LOG_ERROR(\"No se pudo cargar project.pzl en: \" + pzl_path.generic_string());\n";
+    out << "        return -1;\n";
+    out << "    }\n\n";
+    out << "    const auto& settings = ProjectSettings::get();\n";
+    out << "    auto window = RenderingGlobal::get().create_window(\n";
+    out << "        settings.get_window_size(),\n";
+    out << "        settings.get_project_name(),\n";
+    out << "        Point2i(100, 80),\n";
+    out << "        Window::Type::Game\n";
+    out << "    );\n";
+    out << "    if (!window) return -1;\n\n";
+    out << "    // determina la escena inicial (argumento --scene o main_scene de project.pzl)\n";
+    out << "    String target_scene = override_scene.empty() ? settings.get_main_scene() : override_scene;\n";
+    out << "    String resolved_scene = settings.resolve_path(target_scene);\n";
+    out << "    Ref<Scene> scene = Scene::load(resolved_scene);\n";
+    out << "    if (!scene.is_valid() || !scene->can_instantiate()) {\n";
+    out << "        PZ_LOG_ERROR(\"No se pudo cargar la escena: \" + resolved_scene);\n";
+    out << "        return -1;\n";
+    out << "    }\n\n";
+    out << "    Node* root = scene->instantiate();\n";
+    out << "    if (!root) return -1;\n";
+    out << "    root->set_scene_file_path(target_scene);\n";
+    out << "    SceneTree::get().set_root(root);\n\n";
+    out << "    // ejecuta el bucle principal del juego\n";
+    out << "    RenderingGlobal::get().run(nullptr, RenderingGlobal::ClosePolicy::WhenPrimaryClosed);\n\n";
+    out << "    Texture2D::clear_cache();\n";
+    out << "    SceneTree::get().shutdown();\n";
+    out << "    return SceneTree::get().get_exit_code();\n";
     out << "}\n";
     return out.str();
 }

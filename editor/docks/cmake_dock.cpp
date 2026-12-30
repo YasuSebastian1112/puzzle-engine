@@ -7,6 +7,7 @@
 
 #include "editor/docks/cmake_dock.h"
 #include "editor/editor_theme.h"
+#include "editor/cmake_generator.h"
 #include "core/project_settings.h"
 #include "core/class_db.h"
 #include "classes/interface/box_container.h"
@@ -106,7 +107,7 @@ public:
                 font->draw_text(
                     p_geometry,
                     Vector2(std::floor(inner.position.x + 8.0f), std::floor(inner.position.y + 8.0f)),
-                    "Sin salida de compilacion. Usa 'Configurar' o 'Compilar' para ejecutar CMake.",
+                    "Sin salida de compilacion. Usa 'Configurar', 'Compilar' o 'Ejecutar'.",
                     EditorTheme::TEXT_DISABLED * mod
                 );
             } else {
@@ -240,6 +241,7 @@ void CMakeDock::_build_ui() {
 
     btn_configure  = make_btn("CMakeBtnConfigure",  "Configurar",  84.0f);
     btn_build      = make_btn("CMakeBtnBuild",      "Compilar",    76.0f);
+    btn_run        = make_btn("CMakeBtnRun",        "Ejecutar",    74.0f);
     btn_clean      = make_btn("CMakeBtnClean",      "Limpiar",     68.0f);
     btn_autoscroll = make_btn("CMakeBtnAutoScroll", "Auto-scroll", 86.0f);
     btn_clear      = make_btn("CMakeBtnClear",      "Vaciar",      60.0f);
@@ -264,6 +266,7 @@ void CMakeDock::_build_ui() {
 
     btn_configure->set_on_pressed([this]() { run_configure(); });
     btn_build->set_on_pressed([this]()     { run_build(); });
+    btn_run->set_on_pressed([this]()       { run_build_and_run(); });
     btn_clean->set_on_pressed([this]()     { run_clean(); });
     btn_clear->set_on_pressed([this]()     { clear_output(); });
 
@@ -276,7 +279,31 @@ void CMakeDock::_build_ui() {
     _update_buttons_state();
 }
 
-/*acciones de compilacion*/
+/*acciones de compilacion y ejecucion*/
+
+String CMakeDock::get_project_executable_path() {
+    const auto& settings = ProjectSettings::get();
+    const String& proj_dir = settings.get_project_dir();
+    if (proj_dir.empty()) return "";
+
+    String target = settings.get_string("build", "target_name", "PuzzleGame");
+#ifdef _WIN32
+    target += ".exe";
+#endif
+
+    // busca primero en build/bin/<target> y luego en subcarpetas multi-config (Debug/Release)
+    fs::path base_bin = fs::path(proj_dir) / "build" / "bin";
+    fs::path direct = base_bin / target;
+    if (fs::exists(direct)) return direct.generic_string();
+
+    fs::path debug_bin = base_bin / "Debug" / target;
+    if (fs::exists(debug_bin)) return debug_bin.generic_string();
+
+    fs::path release_bin = base_bin / "Release" / target;
+    if (fs::exists(release_bin)) return release_bin.generic_string();
+
+    return direct.generic_string();
+}
 
 void CMakeDock::run_configure() {
     const String& proj_dir = ProjectSettings::get().get_project_dir();
@@ -286,9 +313,17 @@ void CMakeDock::run_configure() {
         return;
     }
 
+    // asegura que el sdk reservado este actualizado antes de configurar
+    String sdk_err;
+    if (!CMakeGenerator::ensure_sdk_files(proj_dir, sdk_err)) {
+        PZ_LOG_CMAKE(LogLevel::Error, sdk_err);
+        _set_status("Error SDK", EditorTheme::DETAIL_RED);
+        return;
+    }
+
     String build_dir = (fs::path(proj_dir) / "build").generic_string();
     String cmd = "cmake -S \"" + proj_dir + "\" -B \"" + build_dir + "\"";
-    run_custom_command(cmd, "Configurando CMake...");
+    run_custom_command(cmd, "Configurando CMake...", LogChannel::CMake);
 }
 
 void CMakeDock::run_build() {
@@ -301,7 +336,7 @@ void CMakeDock::run_build() {
 
     String build_dir = (fs::path(proj_dir) / "build").generic_string();
     String cmd = "cmake --build \"" + build_dir + "\"";
-    run_custom_command(cmd, "Compilando proyecto...");
+    run_custom_command(cmd, "Compilando proyecto...", LogChannel::CMake);
 }
 
 void CMakeDock::run_clean() {
@@ -314,12 +349,63 @@ void CMakeDock::run_clean() {
 
     String build_dir = (fs::path(proj_dir) / "build").generic_string();
     String cmd = "cmake --build \"" + build_dir + "\" --target clean";
-    run_custom_command(cmd, "Limpiando build...");
+    run_custom_command(cmd, "Limpiando build...", LogChannel::CMake);
 }
 
-void CMakeDock::run_custom_command(const String& p_command, const String& p_task_label) {
+void CMakeDock::run_build_and_run(const String& p_scene_res_path) {
+    const String& proj_dir = ProjectSettings::get().get_project_dir();
+    if (proj_dir.empty()) {
+        PZ_LOG_CMAKE(LogLevel::Error, "No hay ningun proyecto activo cargado.");
+        _set_status("Sin proyecto", EditorTheme::DETAIL_RED);
+        return;
+    }
+
+    // asegura que el sdk reservado (.puzzle/cmake/PuzzleSDK.cmake) este actualizado
+    String sdk_err;
+    if (!CMakeGenerator::ensure_sdk_files(proj_dir, sdk_err)) {
+        PZ_LOG_CMAKE(LogLevel::Error, sdk_err);
+        _set_status("Error SDK", EditorTheme::DETAIL_RED);
+        return;
+    }
+
+    pending_launch_after_build = true;
+    pending_launch_scene = p_scene_res_path;
+
+    fs::path build_dir = fs::path(proj_dir) / "build";
+    String cmd;
+    if (!fs::exists(build_dir / "CMakeCache.txt")) {
+        // configura y compila en un solo paso si es la primera vez
+        cmd = "cmake -S \"" + proj_dir + "\" -B \"" + build_dir.generic_string() +
+              "\" && cmake --build \"" + build_dir.generic_string() + "\"";
+    } else {
+        cmd = "cmake --build \"" + build_dir.generic_string() + "\"";
+    }
+
+    run_custom_command(cmd, "Compilando para ejecutar...", LogChannel::CMake);
+}
+
+void CMakeDock::launch_project(const String& p_scene_res_path) {
+    const String& proj_dir = ProjectSettings::get().get_project_dir();
+    String exe_path = get_project_executable_path();
+
+    if (exe_path.empty() || !fs::exists(fs::path(exe_path))) {
+        PZ_LOG_CMAKE(LogLevel::Error, "Ejecutable no encontrado: " + exe_path);
+        _set_status("Sin ejecutable", EditorTheme::DETAIL_RED);
+        return;
+    }
+
+    String cmd = "\"" + exe_path + "\" --project \"" + proj_dir + "\"";
+    if (!p_scene_res_path.empty()) {
+        cmd += " --scene \"" + p_scene_res_path + "\"";
+    }
+
+    // redirige la salida del juego al canal Debugger para verla en el Depurador
+    run_custom_command(cmd, "Ejecutando juego...", LogChannel::Debugger);
+}
+
+void CMakeDock::run_custom_command(const String& p_command, const String& p_task_label, LogChannel p_channel) {
     if (running.load()) {
-        PZ_LOG_CMAKE(LogLevel::Warning, "Ya hay un proceso de CMake en ejecucion.");
+        Logger::get().log(LogLevel::Warning, p_channel, "Ya hay un proceso en ejecucion.");
         return;
     }
 
@@ -331,17 +417,23 @@ void CMakeDock::run_custom_command(const String& p_command, const String& p_task
     _set_status(p_task_label, EditorTheme::DETAIL_YELLOW);
     _update_buttons_state();
 
-    PZ_LOG_CMAKE(LogLevel::Info, ">> " + p_command);
+    Logger::get().log(LogLevel::Info, p_channel, ">> " + p_command);
 
+#ifdef _WIN32
+    // cmd.exe /c elimina la primera y ultima comilla si hay varios argumentos entrecomillados
+    std::string full_cmd = "\"" + p_command + " 2>&1\"";
+#else
     std::string full_cmd = p_command + " 2>&1";
-    worker_thread = std::thread([this, full_cmd]() {
+#endif
+
+    worker_thread = std::thread([this, full_cmd, p_channel]() {
 #ifdef _WIN32
         FILE* pipe = _popen(full_cmd.c_str(), "r");
 #else
         FILE* pipe = popen(full_cmd.c_str(), "r");
 #endif
         if (!pipe) {
-            PZ_LOG_CMAKE(LogLevel::Error, "No se pudo iniciar el proceso externo de CMake.");
+            Logger::get().log(LogLevel::Error, p_channel, "No se pudo iniciar el proceso externo.");
             last_exit_code.store(-1);
             running.store(false);
             task_finished_flag.store(true);
@@ -358,14 +450,16 @@ void CMakeDock::run_custom_command(const String& p_command, const String& p_task
                 if (!line.empty() && line.back() == '\r') line.pop_back();
                 line_acc.erase(0, nl + 1);
                 if (!line.empty()) {
-                    PZ_LOG_CMAKE(_classify_cmake_line(line), line);
+                    LogLevel lvl = (p_channel == LogChannel::CMake) ? _classify_cmake_line(line) : LogLevel::Info;
+                    Logger::get().log(lvl, p_channel, line);
                 }
             }
         }
         if (!line_acc.empty()) {
             if (line_acc.back() == '\r') line_acc.pop_back();
             if (!line_acc.empty()) {
-                PZ_LOG_CMAKE(_classify_cmake_line(line_acc), line_acc);
+                LogLevel lvl = (p_channel == LogChannel::CMake) ? _classify_cmake_line(line_acc) : LogLevel::Info;
+                Logger::get().log(lvl, p_channel, line_acc);
             }
         }
 
@@ -376,9 +470,9 @@ void CMakeDock::run_custom_command(const String& p_command, const String& p_task
 #endif
         last_exit_code.store(exit_code);
         if (exit_code == 0) {
-            PZ_LOG_CMAKE(LogLevel::Success, "Proceso CMake finalizado correctamente (codigo 0).");
+            Logger::get().log(LogLevel::Success, p_channel, "Proceso finalizado correctamente (codigo 0).");
         } else {
-            PZ_LOG_CMAKE(LogLevel::Error, "Proceso CMake finalizado con error (codigo " + std::to_string(exit_code) + ").");
+            Logger::get().log(LogLevel::Error, p_channel, "Proceso finalizado con error (codigo " + std::to_string(exit_code) + ").");
         }
 
         running.store(false);
@@ -417,12 +511,28 @@ void CMakeDock::_process(float p_delta) {
 
     if (task_finished_flag.exchange(false)) {
         _join_worker_if_needed();
-        if (last_exit_code.load() == 0) {
-            _set_status("Compilacion OK", EditorTheme::DETAIL_GREEN);
+        bool ok = (last_exit_code.load() == 0);
+
+        if (ok) {
+            _set_status("Proceso OK", EditorTheme::DETAIL_GREEN);
         } else {
             _set_status("Error (" + std::to_string(last_exit_code.load()) + ")", EditorTheme::DETAIL_RED);
         }
         _update_buttons_state();
+
+        if (on_build_finished_cb) {
+            on_build_finished_cb(ok);
+        }
+
+        // si venia de "Ejecutar" o "Play", lanza el binario recien compilado
+        if (pending_launch_after_build) {
+            pending_launch_after_build = false;
+            String scene_to_run = std::move(pending_launch_scene);
+            pending_launch_scene.clear();
+            if (ok) {
+                launch_project(scene_to_run);
+            }
+        }
     }
 }
 
@@ -448,6 +558,7 @@ void CMakeDock::_update_buttons_state() {
     bool busy = running.load();
     if (btn_configure)  { btn_configure->set_disabled(busy);  _apply_toolbar_btn(btn_configure, false, false); }
     if (btn_build)      { btn_build->set_disabled(busy);      _apply_toolbar_btn(btn_build, false, true); }
+    if (btn_run)        { btn_run->set_disabled(busy);        _apply_toolbar_btn(btn_run, false, true); }
     if (btn_clean)      { btn_clean->set_disabled(busy);      _apply_toolbar_btn(btn_clean, false, false); }
     if (btn_autoscroll) { _apply_toolbar_btn(btn_autoscroll, auto_scroll, false); }
     if (btn_clear)      { _apply_toolbar_btn(btn_clear, false, false); }
