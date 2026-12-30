@@ -8,6 +8,7 @@
 #pragma once
 
 #include "classes/interface/interface.h"
+#include "editor/editor_commands.h"
 
 class MarginContainer;
 class VBoxContainer;
@@ -23,6 +24,7 @@ class ScriptEditorDock;
 class Viewport2DDock;
 class SceneTreeDock;
 class InspectorDock;
+class HistoryDock;
 class CMakeDock;
 class DebuggerDock;
 
@@ -59,6 +61,7 @@ public:
     SceneTreeDock* get_scene_tree_dock() const  { return dock_scene_tree; }
     FileSystemDock* get_filesystem_dock() const { return dock_filesystem; }
     InspectorDock* get_inspector_dock() const   { return dock_inspector; }
+    HistoryDock* get_history_dock() const       { return dock_history; }
     CMakeDock* get_output_dock() const          { return dock_output; }
     DebuggerDock* get_debugger_dock() const     { return dock_debugger; }
     Viewport2DDock* get_viewport_2d() const     { return workspace_2d; }
@@ -112,6 +115,7 @@ private:
 
     InspectorDock* dock_inspector = nullptr;
     EditorDock* dock_signals = nullptr;
+    HistoryDock* dock_history = nullptr;
 
     CMakeDock* dock_output = nullptr;
     DebuggerDock* dock_debugger = nullptr;
@@ -119,6 +123,7 @@ private:
     /*estado interno*/
     WorkspaceMode current_mode = WorkspaceMode::Mode2D;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
+    EditorCommands global_commands;
 
     // dimensiones preservadas de los docks perifericos al redimensionar la ventana
     float right_dock_width   = 300.0f;

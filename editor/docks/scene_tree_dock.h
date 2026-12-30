@@ -13,11 +13,17 @@
 #include <memory>
 
 class HBoxContainer;
+class VBoxContainer;
 class LineEdit;
 class Button;
+class Label;
 class Tree;
 class TreeItem;
 class CreateNodeDialog;
+class FileDialog;
+class AcceptDialog;
+class EditorUndoRedo;
+class Scene;
 
 class SceneTreeDock : public EditorDock {
     CLASS_TYPE(SceneTreeDock, EditorDock);
@@ -30,12 +36,18 @@ public:
     virtual void _process(float p_delta) override;
 
     /*gestion de escena y nodos*/
+    void set_undo_redo(EditorUndoRedo* p_undo_redo) { undo_redo = p_undo_redo; }
+    void set_scene_context(Node* p_root, Node* p_selected, const String& p_res_path, bool p_dirty);
     void new_empty_scene();
     bool load_scene(const String& p_res_path);
     bool save_scene();
+    void open_save_scene_dialog();
 
     void open_create_node_dialog();
     void add_node_of_class(const String& p_class_name);
+    void duplicate_selected_node();
+    void copy_selected_node();
+    void paste_node();
     void delete_selected_node();
     void delete_node(Node* p_node);
 
@@ -65,6 +77,13 @@ private:
     LineEdit* filter_edit = nullptr;
     Tree* scene_tree = nullptr;
 
+    // panel rapido estilo godot visible unicamente cuando la escena esta vacia
+    VBoxContainer* empty_root_box = nullptr;
+    Label* lbl_empty_root = nullptr;
+    Button* btn_root_2d = nullptr;
+    Button* btn_root_ui = nullptr;
+    Button* btn_root_other = nullptr;
+
     /*estado de la escena editada*/
     Node* scene_root = nullptr;
     Node* selected_node = nullptr;
@@ -73,7 +92,13 @@ private:
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
 
     EditorCommands commands;
+    EditorUndoRedo* undo_redo = nullptr;
     std::shared_ptr<CreateNodeDialog> active_create_dialog;
+    std::shared_ptr<FileDialog> active_save_dialog;
+    std::shared_ptr<AcceptDialog> active_confirm_dialog;
+
+    // portapapeles compartido de ramas de nodos (permite copiar y pegar entre pestanas)
+    static std::shared_ptr<Scene> s_node_clipboard;
 
     std::function<void(Node*)> on_node_selected_cb;
     std::function<void()> on_scene_modified_cb;
@@ -83,11 +108,18 @@ private:
     void _register_commands();
     void _update_responsive_layout();
     void _update_toolbar_state();
+    void _update_empty_root_visibility();
     void _rebuild_tree();
     void _populate_tree_recursive(Node* p_node, TreeItem* p_parent_item, const String& p_filter);
     void _on_tree_button_clicked(TreeItem* p_item, int p_btn_id);
-    void _close_dialog();
 
+    bool _save_scene_to_res_path(const String& p_res_path);
+    void _delete_node_immediate(Node* p_node);
+    void _show_info_dialog(const String& p_title, const String& p_message);
+    void _close_dialogs();
+
+    static bool _is_node_in_subtree(Node* p_root, Node* p_target);
+    static size_t _count_descendants(Node* p_node);
     static String _make_unique_child_name(Node* p_parent, const String& p_base_name);
     static void _apply_toolbar_btn(Button* p_btn);
 };

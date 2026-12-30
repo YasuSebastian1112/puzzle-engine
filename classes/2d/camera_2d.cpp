@@ -12,7 +12,7 @@
 
 /*ciclo de vida*/
 
-Camera2D::Camera2D() {
+Camera2D::Camera2D(const String& p_name) : Node2D(p_name) {
     m_smoothed_position = get_global_position();
 }
 

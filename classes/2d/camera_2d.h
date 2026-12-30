@@ -27,7 +27,7 @@ public:
     };
 
     /*ciclo de vida*/
-    Camera2D();
+    Camera2D(const String& p_name = "Camera2D");
     virtual ~Camera2D() override = default;
 
     /*propiedades*/

@@ -66,6 +66,8 @@ static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
 
 #include <GLFW/glfw3.h>
 #include "classes/interface/interface.h"
+#include "classes/spatial_2d.h"
+#include "classes/2d/camera_2d.h"
 #include "globals/input/input.h"
 #include "core/time/engine_time.h"
 #include "licenses_generated/logo.h"
@@ -73,6 +75,7 @@ static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
 #include "core/class_db.h"
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #if defined(_WIN32)
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -83,7 +86,39 @@ static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
 
 /*utilidades internas de renderizado de escenas*/
 
-// recorre el arbol para dibujar interfaces aunque el nodo raiz sea un Node generico
+// busca la primera Camera2D habilitada y visible dentro del arbol de escena
+static Camera2D* find_active_camera_2d(Node* p_node) {
+    if (!p_node) return nullptr;
+
+    if (Camera2D* cam = Object::cast_to<Camera2D>(p_node)) {
+        if (cam->is_enabled() && cam->is_visible_in_tree()) {
+            return cam;
+        }
+    }
+
+    for (Node* child : p_node->get_children()) {
+        if (Camera2D* found = find_active_camera_2d(child)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+// recolecta nodos Spatial2D visibles respetando ramas ocultas para ordenarlos por z_index
+static void collect_spatial_2d_nodes(Node* p_node, std::vector<Spatial2D*>& r_out) {
+    if (!p_node) return;
+
+    if (Spatial2D* sp = Object::cast_to<Spatial2D>(p_node)) {
+        if (!sp->is_visible()) return;
+        r_out.push_back(sp);
+    }
+
+    for (Node* child : p_node->get_children()) {
+        collect_spatial_2d_nodes(child, r_out);
+    }
+}
+
+// recorre el arbol para dibujar interfaces aunque el nodo raiz sea un Node o Node2D
 static void draw_scene_interfaces(Node* p_node, RenderingGeometry* p_geometry) {
     if (!p_node || !p_geometry) return;
 
@@ -1065,7 +1100,71 @@ void Window::render_frame_passes(const FrameCallback& p_frame_callback, double p
     } else if (p_frame_callback) {
         p_frame_callback(p_delta);
     } else if (Node* root_node = SceneTree::get().get_root()) {
-        // dibuja la raiz ui o cualquier interfaz hija aunque la raiz sea un Node generico
+        Vector2 vp_sz = get_viewport_size();
+        Size2i vp_sz_i(static_cast<int>(vp_sz.x), static_cast<int>(vp_sz.y));
+
+        // pase 1: mundo 2D (Spatial2D / Sprite2D) ordenado por z_index y con Camera2D activa
+        std::vector<Spatial2D*> spatial_nodes;
+        collect_spatial_2d_nodes(root_node, spatial_nodes);
+
+        if (!spatial_nodes.empty()) {
+            std::stable_sort(spatial_nodes.begin(), spatial_nodes.end(),
+                [](const Spatial2D* a, const Spatial2D* b) {
+                    return a->get_z_index() < b->get_z_index();
+                });
+
+            Camera2D* active_cam = m_game_viewport.get_current_camera();
+            if (!active_cam || !active_cam->is_enabled()) {
+                active_cam = find_active_camera_2d(root_node);
+            }
+
+            bool custom_cam_proj = false;
+            bool pushed_cam_rot  = false;
+
+            if (active_cam && vp_sz.x > 1.0f && vp_sz.y > 1.0f) {
+                active_cam->update_camera(p_delta, vp_sz_i);
+                Vector2 center = active_cam->get_camera_screen_center(vp_sz_i);
+                Vector2 zoom   = active_cam->get_zoom();
+                float view_w   = vp_sz.x / zoom.x;
+                float view_h   = vp_sz.y / zoom.y;
+
+                float left = 0.0f, right = 0.0f, top = 0.0f, bottom = 0.0f;
+                if (active_cam->get_anchor_mode() == Camera2D::AnchorMode::DragCenter) {
+                    left   = center.x - view_w * 0.5f;
+                    right  = center.x + view_w * 0.5f;
+                    top    = center.y - view_h * 0.5f;
+                    bottom = center.y + view_h * 0.5f;
+                } else {
+                    left   = center.x;
+                    right  = center.x + view_w;
+                    top    = center.y;
+                    bottom = center.y + view_h;
+                }
+
+                rendering_device.set_orthographic_projection(left, right, bottom, top);
+                custom_cam_proj = true;
+
+                float cam_rot = active_cam->get_global_rotation();
+                if (std::abs(cam_rot) > 0.0001f) {
+                    m_geometry.push_rotation_around(center, -cam_rot);
+                    pushed_cam_rot = true;
+                }
+            }
+
+            for (Spatial2D* sp : spatial_nodes) {
+                sp->_draw(&m_geometry);
+            }
+
+            if (pushed_cam_rot) {
+                m_geometry.pop_transform();
+            }
+            if (custom_cam_proj) {
+                m_geometry.flush();
+                rendering_device.set_orthographic_projection(0.0f, vp_sz.x, vp_sz.y, 0.0f);
+            }
+        }
+
+        // pase 2: capa de interfaz (UI) siempre en coordenadas de pantalla encima del mundo 2D
         draw_scene_interfaces(root_node, &m_geometry);
     }
 

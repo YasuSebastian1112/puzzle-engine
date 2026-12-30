@@ -7,6 +7,7 @@
 
 #include "editor/docks/inspector_dock.h"
 #include "editor/editor_theme.h"
+#include "editor/editor_undo_redo.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/panel_container.h"
 #include "classes/interface/scroll_container.h"
@@ -132,12 +133,31 @@ void InspectorDock::_build_ui() {
     lbl_header->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     content_vbox->add_child(lbl_header);
 
+    // barra de filtro con controles rapidos para expandir o colapsar todas las secciones
+    filter_hbox = new HBoxContainer("InspFilterHBox");
+    filter_hbox->set_separation(4.0f);
+    content_vbox->add_child(filter_hbox);
+
     filter_edit = new LineEdit("InspFilterEdit");
     filter_edit->set_placeholder_text("Filtrar propiedades...");
     filter_edit->set_style_normal(EditorTheme::input_normal());
     filter_edit->set_style_focus(EditorTheme::input_focus());
     filter_edit->set_custom_minimum_size(Vector2(0.0f, 26.0f));
-    content_vbox->add_child(filter_edit);
+    filter_hbox->add_child(filter_edit);
+
+    btn_expand_all = new Button("InspBtnExpandAll");
+    btn_expand_all->set_font(FontResource::get_default_font(12));
+    btn_expand_all->set_text("+");
+    btn_expand_all->set_custom_minimum_size(Vector2(24.0f, 26.0f));
+    _style_small_button(btn_expand_all);
+    filter_hbox->add_child(btn_expand_all);
+
+    btn_collapse_all = new Button("InspBtnCollapseAll");
+    btn_collapse_all->set_font(FontResource::get_default_font(12));
+    btn_collapse_all->set_text("-");
+    btn_collapse_all->set_custom_minimum_size(Vector2(24.0f, 26.0f));
+    _style_small_button(btn_collapse_all);
+    filter_hbox->add_child(btn_collapse_all);
 
     props_scroll = new ScrollContainer("InspPropsScroll");
     props_scroll->set_horizontal_scroll_mode(ScrollContainer::ScrollMode::Disabled);
@@ -147,9 +167,14 @@ void InspectorDock::_build_ui() {
     props_vbox->set_separation(4.0f);
     props_scroll->add_child(props_vbox);
 
+    /*eventos*/
+
     filter_edit->connect("text_changed", [this](const std::vector<Variant>&) {
         _rebuild_inspector();
     });
+
+    btn_expand_all->set_on_pressed([this]()   { expand_all_sections(); });
+    btn_collapse_all->set_on_pressed([this]() { collapse_all_sections(); });
 }
 
 /*inspeccion de nodos*/
@@ -165,10 +190,25 @@ void InspectorDock::refresh() {
     _rebuild_inspector();
 }
 
+void InspectorDock::expand_all_sections() {
+    if (collapsed_sections.empty()) return;
+    collapsed_sections.clear();
+    _rebuild_inspector();
+}
+
+void InspectorDock::collapse_all_sections() {
+    if (all_section_keys.empty()) return;
+    for (const String& k : all_section_keys) {
+        collapsed_sections.insert(k);
+    }
+    _rebuild_inspector();
+}
+
 /*construccion dinamica por clase, grupo y subgrupo desde classdb*/
 
 void InspectorDock::_rebuild_inspector() {
     layout_entries.clear();
+    all_section_keys.clear();
     clear_container_children(props_vbox);
     if (!props_vbox || !lbl_header) return;
 
@@ -448,11 +488,30 @@ void InspectorDock::_add_theme_override_row(
             cpb->set_pick_color(p_ui->get_theme_color(item_name));
             cpb->set_custom_minimum_size(Vector2(editor_w, 26.0f));
             cpb->set_size(Vector2(editor_w, 26.0f));
-            cpb->set_on_color_changed([this, p_ui, item_name, has_override](Color p_c) {
+            cpb->set_on_color_changed([this, p_ui, item_name](Color p_c) {
                 if (syncing_ui || !p_ui) return;
-                p_ui->add_theme_color_override(item_name, p_c);
-                _notify_target_modified(item_name);
-                if (!has_override) _rebuild_inspector();
+                bool had_ov = p_ui->has_theme_color_override(item_name);
+                Color old_c = p_ui->get_theme_color(item_name);
+                if (had_ov && old_c == p_c) return;
+
+                auto apply_col = [this, p_ui, item_name](bool p_set, Color p_val, bool p_rebuild) {
+                    if (p_set) p_ui->add_theme_color_override(item_name, p_val);
+                    else       p_ui->remove_theme_color_override(item_name);
+                    _notify_target_modified(item_name);
+                    if (p_rebuild) _queue_rebuild();
+                };
+
+                if (undo_redo && !undo_redo->is_executing()) {
+                    apply_col(true, p_c, !had_ov);
+                    undo_redo->commit_action(
+                        "Override Color " + _prettify_name(item_name),
+                        [=]() { apply_col(true, p_c, true); },
+                        [=]() { apply_col(had_ov, old_c, true); },
+                        false
+                    );
+                } else {
+                    apply_col(true, p_c, !had_ov);
+                }
             });
             editor = cpb;
             break;
@@ -470,13 +529,36 @@ void InspectorDock::_add_theme_override_row(
             sb->set_value(is_font_size ? p_ui->get_theme_font_size(item_name) : p_ui->get_theme_constant(item_name));
             sb->set_custom_minimum_size(Vector2(editor_w, 26.0f));
             sb->set_size(Vector2(editor_w, 26.0f));
-            sb->set_on_value_changed([this, p_ui, item_name, is_font_size, has_override](double p_val) {
+            sb->set_on_value_changed([this, p_ui, item_name, is_font_size](double p_val) {
                 if (syncing_ui || !p_ui) return;
                 int v = static_cast<int>(std::round(p_val));
-                if (is_font_size) p_ui->add_theme_font_size_override(item_name, v);
-                else              p_ui->add_theme_constant_override(item_name, v);
-                _notify_target_modified(item_name);
-                if (!has_override) _rebuild_inspector();
+                bool had_ov = is_font_size ? p_ui->has_theme_font_size_override(item_name) : p_ui->has_theme_constant_override(item_name);
+                int old_v   = is_font_size ? p_ui->get_theme_font_size(item_name) : p_ui->get_theme_constant(item_name);
+                if (had_ov && old_v == v) return;
+
+                auto apply_int = [this, p_ui, item_name, is_font_size](bool p_set, int p_v, bool p_rebuild) {
+                    if (p_set) {
+                        if (is_font_size) p_ui->add_theme_font_size_override(item_name, p_v);
+                        else              p_ui->add_theme_constant_override(item_name, p_v);
+                    } else {
+                        if (is_font_size) p_ui->remove_theme_font_size_override(item_name);
+                        else              p_ui->remove_theme_constant_override(item_name);
+                    }
+                    _notify_target_modified(item_name);
+                    if (p_rebuild) _queue_rebuild();
+                };
+
+                if (undo_redo && !undo_redo->is_executing()) {
+                    apply_int(true, v, !had_ov);
+                    undo_redo->commit_action(
+                        "Override " + _prettify_name(item_name),
+                        [=]() { apply_int(true, v, true); },
+                        [=]() { apply_int(had_ov, old_v, true); },
+                        false
+                    );
+                } else {
+                    apply_int(true, v, !had_ov);
+                }
             });
             editor = sb;
             break;
@@ -556,7 +638,7 @@ void InspectorDock::_add_theme_override_row(
                 if (syncing_ui || !p_ui) return;
 
                 if (p_path.empty()) {
-                    if (p_item.type == ThemeItemType::Font)     p_ui->remove_theme_font_override(item_name);
+                    if (p_item.type == ThemeItemType::Font)      p_ui->remove_theme_font_override(item_name);
                     else if (p_item.type == ThemeItemType::Icon) p_ui->remove_theme_icon_override(item_name);
                     else                                         p_ui->remove_theme_stylebox_override(item_name);
                     expanded_resources.erase(res_key);
@@ -628,6 +710,7 @@ void InspectorDock::_add_class_header(VBoxContainer* p_target_vbox, const String
 }
 
 void InspectorDock::_add_group_header(VBoxContainer* p_target_vbox, const String& p_key, const String& p_label, float p_row_w, float p_margin_offset, bool p_is_subgroup) {
+    all_section_keys.push_back(p_key);
     bool is_collapsed = (collapsed_sections.count(p_key) > 0);
 
     Button* grp_btn = new Button("InspGrp_" + p_key);
@@ -804,15 +887,33 @@ Interface* InspectorDock::_create_editor_widget(
             le->set_style_normal(EditorTheme::input_normal());
             le->set_style_focus(EditorTheme::input_focus());
             le->set_editable(!read_only);
-            le->set_text(args.empty() ? "" : args[0]);
+            String initial_text = args.empty() ? "" : args[0];
+            le->set_text(initial_text);
             le->set_custom_minimum_size(Vector2(p_editor_w, 26.0f));
             le->set_size(Vector2(p_editor_w, 26.0f));
 
+            // agrupa la edicion de texto en un unico paso del historial al confirmar o salir del campo
+            auto committed_text = std::make_shared<String>(initial_text);
+
             le->connect("text_changed", [this, p_obj, prop_name, le](const std::vector<Variant>&) {
-                _apply_property(p_obj, prop_name, { le->get_text() });
+                _apply_property(p_obj, prop_name, { le->get_text() }, false);
             });
-            le->connect("text_submitted", [this, p_obj, prop_name, le](const std::vector<Variant>&) {
-                _apply_property(p_obj, prop_name, { le->get_text() });
+
+            auto commit_text_edit = [this, p_obj, prop_name, le, committed_text]() {
+                if (syncing_ui || !p_obj) return;
+                String current = le->get_text();
+                if (current == *committed_text) return;
+                String prev = *committed_text;
+                *committed_text = current;
+                _apply_property(p_obj, prop_name, { current }, false);
+                _commit_property_undo(p_obj, prop_name, { prev }, { current });
+            };
+
+            le->connect("text_submitted", [commit_text_edit](const std::vector<Variant>&) {
+                commit_text_edit();
+            });
+            le->connect("focus_exited", [commit_text_edit](const std::vector<Variant>&) {
+                commit_text_edit();
             });
             return le;
         }
@@ -1087,16 +1188,52 @@ void InspectorDock::_notify_target_modified(const String& p_prop_name) {
     }
 }
 
-void InspectorDock::_apply_property(Object* p_obj, const String& p_prop_name, const std::vector<String>& p_args) {
+void InspectorDock::_commit_property_undo(
+    Object* p_obj,
+    const String& p_prop_name,
+    const std::vector<String>& p_old_args,
+    const std::vector<String>& p_new_args
+) {
+    if (!undo_redo || undo_redo->is_executing() || !p_obj || p_old_args == p_new_args) return;
+
+    String cls = p_obj->get_class_name();
+    auto apply_vals = [this, p_obj, cls, p_prop_name](const std::vector<String>& p_vals) {
+        ClassDB::get_singleton().set_property(p_obj, cls, p_prop_name, p_vals);
+        if (p_obj == target_node && p_prop_name == "name" && lbl_header) {
+            lbl_header->set_text(target_node->get_name() + "  (" + target_node->get_class_name() + ")");
+        }
+        _notify_target_modified(p_prop_name);
+        _queue_rebuild();
+    };
+
+    // p_execute_now = false porque el cambio ya fue aplicado sobre el objeto
+    undo_redo->commit_action(
+        "Editar " + _prettify_name(p_prop_name),
+        [=]() { apply_vals(p_new_args); },
+        [=]() { apply_vals(p_old_args); },
+        false
+    );
+}
+
+void InspectorDock::_apply_property(Object* p_obj, const String& p_prop_name, const std::vector<String>& p_args, bool p_record_undo) {
     if (syncing_ui || !p_obj) return;
 
-    ClassDB::get_singleton().set_property(p_obj, p_obj->get_class_name(), p_prop_name, p_args);
+    auto& db = ClassDB::get_singleton();
+    String cls = p_obj->get_class_name();
+    std::vector<String> old_args = p_record_undo ? db.get_property_args(p_obj, cls, p_prop_name) : std::vector<String>{};
+    if (p_record_undo && old_args == p_args) return;
+
+    db.set_property(p_obj, cls, p_prop_name, p_args);
 
     if (p_obj == target_node && p_prop_name == "name" && lbl_header) {
         lbl_header->set_text(target_node->get_name() + "  (" + target_node->get_class_name() + ")");
     }
 
     _notify_target_modified(p_prop_name);
+
+    if (p_record_undo) {
+        _commit_property_undo(p_obj, p_prop_name, old_args, p_args);
+    }
 }
 
 /*layout adaptable y reflow en sitio (sin reconstruir widgets)*/
@@ -1210,7 +1347,7 @@ void InspectorDock::_reflow_layout(float p_row_w) {
 }
 
 void InspectorDock::_update_responsive_layout() {
-    if (!lbl_header || !filter_edit || !props_scroll) return;
+    if (!lbl_header || !filter_hbox || !filter_edit || !props_scroll) return;
 
     Vector2 sz = get_size();
     if (sz.x <= 1.0f || sz.y <= 1.0f || sz == last_layout_size) return;
@@ -1221,12 +1358,16 @@ void InspectorDock::_update_responsive_layout() {
     float inner_w  = std::floor(std::max(140.0f, sz.x - 20.0f));
     float inner_h  = std::floor(std::max(100.0f, sz.y - 20.0f));
     float scroll_h = std::floor(std::max(40.0f,  inner_h - 26.0f - 26.0f - 12.0f));
+    float filter_w = std::floor(std::max(80.0f,  inner_w - 56.0f));
 
     lbl_header->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     lbl_header->set_size(Vector2(inner_w, 26.0f));
 
-    filter_edit->set_custom_minimum_size(Vector2(0.0f, 26.0f));
-    filter_edit->set_size(Vector2(inner_w, 26.0f));
+    filter_hbox->set_custom_minimum_size(Vector2(0.0f, 26.0f));
+    filter_hbox->set_size(Vector2(inner_w, 26.0f));
+    filter_edit->set_custom_minimum_size(Vector2(filter_w, 26.0f));
+    filter_edit->set_size(Vector2(filter_w, 26.0f));
+    filter_hbox->queue_sort();
 
     props_scroll->set_custom_minimum_size(Vector2(0.0f, scroll_h));
     props_scroll->set_size(Vector2(inner_w, scroll_h));
@@ -1301,6 +1442,14 @@ void InspectorDock::_style_group_button(Button* p_btn, bool p_is_subgroup) {
     p_btn->set_style_normal(p_is_subgroup ? s_sub_normal : s_grp_normal);
     p_btn->set_style_hover(s_grp_hover);
     p_btn->set_style_pressed(s_grp_press);
+    p_btn->set_style_focus(EditorTheme::button_focus());
+}
+
+void InspectorDock::_style_small_button(Button* p_btn) {
+    if (!p_btn) return;
+    p_btn->set_style_normal(EditorTheme::button_normal());
+    p_btn->set_style_hover(EditorTheme::button_hover());
+    p_btn->set_style_pressed(EditorTheme::button_pressed());
     p_btn->set_style_focus(EditorTheme::button_focus());
 }
 

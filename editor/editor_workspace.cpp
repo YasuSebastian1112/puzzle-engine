@@ -14,6 +14,7 @@
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/docks/viewport_2d_dock.h"
 #include "editor/docks/inspector_dock.h"
+#include "editor/docks/history_dock.h"
 #include "editor/docks/cmake_dock.h"
 #include "editor/docks/debbuger_dock.h"
 #include "classes/interface/margin_container.h"
@@ -22,6 +23,7 @@
 #include "classes/interface/tab_container.h"
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
+#include "classes/interface/line_edit.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include "classes/interface/resource_picker.h"
 #include "classes/resources/font_resource.h"
@@ -216,7 +218,7 @@ void EditorWorkspace::_build_dock_layout() {
     dock_debugger = new DebuggerDock("Depurador");
     bottom_tabs->add_child(dock_debugger);
 
-    /*columna derecha: Inspector y Senales*/
+    /*columna derecha: Inspector, Senales e Historial*/
 
     right_tabs = new TabContainer("EWRightTabs");
     right_tabs->set_custom_minimum_size(Vector2(210.0f, 200.0f));
@@ -227,6 +229,9 @@ void EditorWorkspace::_build_dock_layout() {
 
     dock_signals = new EditorDock("Senales", "Conexiones de senales del nodo");
     right_tabs->add_child(dock_signals);
+
+    dock_history = new HistoryDock("Historial");
+    right_tabs->add_child(dock_history);
 
     /*eventos de arrastre manual*/
 
@@ -242,12 +247,9 @@ void EditorWorkspace::_build_dock_layout() {
 }
 
 void EditorWorkspace::_connect_docks() {
-    // abre escenas (.pzs) en Viewport 2D + SceneTreeDock, y codigo/config en ScriptEditorDock
+    // abre escenas (.pzs) como pestanas independientes en Viewport 2D, y codigo/config en ScriptEditorDock
     dock_filesystem->set_on_file_activated([this](const String& p_res_path) {
         if (p_res_path.size() >= 4 && p_res_path.substr(p_res_path.size() - 4) == ".pzs") {
-            if (dock_scene_tree) {
-                dock_scene_tree->load_scene(p_res_path);
-            }
             if (workspace_2d && workspace_2d->open_scene(p_res_path)) {
                 set_workspace_mode(WorkspaceMode::Mode2D);
             }
@@ -256,14 +258,24 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
-    // sincroniza el cambio de pestana de escena en el Viewport 2D con el arbol de escena
-    workspace_2d->set_on_scene_tab_selected([this](const String& p_res_path) {
-        if (dock_scene_tree && dock_scene_tree->get_scene_res_path() != p_res_path) {
-            dock_scene_tree->load_scene(p_res_path);
+    // al cambiar de pestana en el Viewport 2D, actualiza SceneTreeDock, Inspector e Historial
+    workspace_2d->set_on_active_scene_changed([this](Node* p_root, Node* p_selected, const String& p_res_path, bool p_dirty) {
+        EditorUndoRedo* active_ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr;
+
+        if (dock_scene_tree) {
+            dock_scene_tree->set_undo_redo(active_ur);
+            dock_scene_tree->set_scene_context(p_root, p_selected, p_res_path, p_dirty);
+        }
+        if (dock_inspector) {
+            dock_inspector->set_undo_redo(active_ur);
+            dock_inspector->inspect_node(p_selected);
+        }
+        if (dock_history) {
+            dock_history->set_undo_redo(active_ur);
         }
     });
 
-    // sincroniza el nodo seleccionado con Viewport 2D e Inspector
+    // sincroniza el nodo seleccionado con la pestana activa del Viewport 2D e Inspector
     dock_scene_tree->set_on_node_selected([this](Node* p_node) {
         if (workspace_2d) {
             workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
@@ -274,25 +286,40 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
-    // refresca Viewport e Inspector al renombrar, mover, bloquear o cambiar visibilidad desde el arbol
+    // sincroniza raiz, ruta y estado dirty con la pestana activa del Viewport e Inspector
     dock_scene_tree->set_on_scene_modified([this]() {
-        if (workspace_2d) {
-            workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
-            workspace_2d->refresh_canvas();
+        if (workspace_2d && dock_scene_tree) {
+            workspace_2d->sync_active_scene_state(
+                dock_scene_tree->get_scene_root(),
+                dock_scene_tree->get_selected_node(),
+                dock_scene_tree->get_scene_res_path(),
+                dock_scene_tree->is_scene_dirty()
+            );
         }
         if (dock_inspector) {
             dock_inspector->refresh();
         }
+        // actualiza el explorador de archivos al guardar una escena nueva o modificada
+        if (dock_filesystem && dock_scene_tree && !dock_scene_tree->is_scene_dirty()) {
+            dock_filesystem->refresh();
+        }
     });
 
-    // al editar propiedades en el Inspector: repinta el Viewport y refresca el arbol si cambio el nombre
+    // al editar propiedades en el Inspector: repinta el Viewport y marca la escena como modificada
     dock_inspector->set_on_property_changed([this](Node*, const String& p_prop_name) {
-        if (workspace_2d) {
-            workspace_2d->refresh_canvas();
-        }
-        if (dock_scene_tree && p_prop_name == "name") {
+        if (dock_scene_tree) {
             dock_scene_tree->refresh_tree(true);
         }
+        if (workspace_2d && dock_scene_tree) {
+            workspace_2d->sync_active_scene_state(
+                dock_scene_tree->get_scene_root(),
+                dock_scene_tree->get_selected_node(),
+                dock_scene_tree->get_scene_res_path(),
+                dock_scene_tree->is_scene_dirty()
+            );
+            workspace_2d->refresh_canvas();
+        }
+        (void)p_prop_name;
     });
 
     // seleccionar un nodo con clic en el Viewport actualiza el arbol de escena y el Inspector
@@ -309,6 +336,19 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
+    // al finalizar una transformacion (o deshacerla/rehacerla), marca la escena como modificada
+    workspace_2d->set_on_transform_committed([this]() {
+        if (dock_scene_tree && workspace_2d) {
+            dock_scene_tree->refresh_tree(true);
+            workspace_2d->sync_active_scene_state(
+                dock_scene_tree->get_scene_root(),
+                dock_scene_tree->get_selected_node(),
+                dock_scene_tree->get_scene_res_path(),
+                dock_scene_tree->is_scene_dirty()
+            );
+        }
+    });
+
     // cambia a la pestana Depurador cuando termina bien una compilacion que lanzara el juego
     if (dock_output) {
         dock_output->set_on_build_finished([this](bool p_ok) {
@@ -317,6 +357,23 @@ void EditorWorkspace::_connect_docks() {
             }
         });
     }
+
+    // atajos globales de deshacer y rehacer sobre la pestana de escena activa
+    global_commands.register_command("undo", Key::Z, true, false, false, [this]() {
+        if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
+            ur->undo();
+        }
+    });
+    global_commands.register_command("redo", Key::Y, true, false, false, [this]() {
+        if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
+            ur->redo();
+        }
+    });
+    global_commands.register_command("redo_alt", Key::Z, true, true, false, [this]() {
+        if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
+            ur->redo();
+        }
+    });
 }
 
 /*proyecto, ejecucion y navegacion de workspaces*/
@@ -334,37 +391,49 @@ void EditorWorkspace::open_active_project() {
         dock_filesystem->refresh();
     }
 
-    // carga la escena principal definida en project.pzl o crea una vacia si no existe
-    if (dock_scene_tree) {
+    // limpia pestanas previas y abre unicamente main_scene de project.pzl
+    if (workspace_2d) {
+        workspace_2d->clear_all_scenes();
+
         String main_scene = ProjectSettings::get().get_main_scene();
         if (main_scene.empty()) {
             main_scene = "res://scenes/main.pzs";
         }
 
-        if (dock_scene_tree->load_scene(main_scene)) {
-            if (workspace_2d) {
-                workspace_2d->open_scene(main_scene);
-                workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
-                workspace_2d->set_selected_node(dock_scene_tree->get_selected_node());
-            }
-        } else {
-            dock_scene_tree->new_empty_scene();
+        if (!workspace_2d->open_scene(main_scene)) {
+            workspace_2d->new_scene();
         }
     }
 }
 
 void EditorWorkspace::run_project() {
     if (!dock_output) return;
+
+    // auto-guarda la escena activa si ya tiene archivo y cambios pendientes
+    if (dock_scene_tree && dock_scene_tree->is_scene_dirty() && !dock_scene_tree->get_scene_res_path().empty()) {
+        dock_scene_tree->save_scene();
+    }
+
     if (bottom_tabs) bottom_tabs->set_current_tab(0);
     // cadena vacia indica al runtime usar main_scene de project.pzl
     dock_output->run_build_and_run("");
 }
 
 void EditorWorkspace::run_current_scene() {
-    if (!dock_output) return;
-    if (bottom_tabs) bottom_tabs->set_current_tab(0);
+    if (!dock_output || !dock_scene_tree) return;
 
-    String active_scene = dock_scene_tree ? dock_scene_tree->get_scene_res_path() : "";
+    String active_scene = dock_scene_tree->get_scene_res_path();
+    // si la escena esta vacia o sin guardar en disco, solicita guardarla antes de ejecutarla
+    if (active_scene.empty()) {
+        dock_scene_tree->save_scene();
+        return;
+    }
+
+    if (dock_scene_tree->is_scene_dirty()) {
+        dock_scene_tree->save_scene();
+    }
+
+    if (bottom_tabs) bottom_tabs->set_current_tab(0);
     dock_output->run_build_and_run(active_scene);
 }
 
@@ -509,6 +578,13 @@ void EditorWorkspace::_apply_button_theme(Button* p_btn, bool p_accent, bool p_p
 void EditorWorkspace::_process(float p_delta) {
     Interface::_process(p_delta);
     _update_responsive_layout();
+
+    if (is_visible_in_tree()) {
+        Interface* focused = Interface::get_focused_node();
+        if (!focused || !Object::cast_to<LineEdit>(focused)) {
+            global_commands.poll_shortcuts();
+        }
+    }
 }
 
 void EditorWorkspace::_draw(RenderingGeometry* p_geometry) {

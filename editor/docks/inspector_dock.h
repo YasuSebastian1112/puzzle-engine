@@ -20,6 +20,7 @@ class ScrollContainer;
 class LineEdit;
 class Label;
 class Button;
+class EditorUndoRedo;
 
 class InspectorDock : public EditorDock {
     CLASS_TYPE(InspectorDock, EditorDock);
@@ -32,9 +33,13 @@ public:
     virtual void _process(float p_delta) override;
 
     /*inspeccion de nodos*/
+    void set_undo_redo(EditorUndoRedo* p_undo_redo) { undo_redo = p_undo_redo; }
     void inspect_node(Node* p_node);
     void refresh();
     Node* get_inspected_node() const { return target_node; }
+
+    void expand_all_sections();
+    void collapse_all_sections();
 
     /*callbacks*/
     void set_on_property_changed(std::function<void(Node*, const String&)> p_cb) {
@@ -68,12 +73,16 @@ private:
 
     /*nodos de interfaz*/
     Label* lbl_header = nullptr;
+    HBoxContainer* filter_hbox = nullptr;
     LineEdit* filter_edit = nullptr;
+    Button* btn_expand_all = nullptr;
+    Button* btn_collapse_all = nullptr;
     ScrollContainer* props_scroll = nullptr;
     VBoxContainer* props_vbox = nullptr;
 
     /*estado interno*/
     Node* target_node = nullptr;
+    EditorUndoRedo* undo_redo = nullptr;
     bool syncing_ui = false;
     bool pending_rebuild = false;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
@@ -82,6 +91,8 @@ private:
 
     // entradas activas para ajustar anchos solo en filas visibles al redimensionar o hacer scroll
     std::vector<LayoutEntry> layout_entries;
+    // registro de todas las claves de secciones visibles para soportar Colapsar Todo
+    std::vector<String> all_section_keys;
 
     // claves de grupos ("Clase::Grupo") y subgrupos colapsados
     std::unordered_set<String> collapsed_sections;
@@ -110,10 +121,12 @@ private:
 
     void _open_file_dialog_for_type(const String& p_base_type, std::function<void(const String&)> p_on_selected);
     void _open_resource_file_dialog(Object* p_obj, const String& p_prop_name, const String& p_base_type);
-    void _apply_property(Object* p_obj, const String& p_prop_name, const std::vector<String>& p_args);
+    void _apply_property(Object* p_obj, const String& p_prop_name, const std::vector<String>& p_args, bool p_record_undo = true);
+    void _commit_property_undo(Object* p_obj, const String& p_prop_name, const std::vector<String>& p_old_args, const std::vector<String>& p_new_args);
     void _notify_target_modified(const String& p_prop_name);
 
     static String _prettify_name(const String& p_snake);
     static double _parse_double(const std::vector<String>& p_args, size_t p_idx, double p_default = 0.0);
     static void _style_group_button(Button* p_btn, bool p_is_subgroup);
+    static void _style_small_button(Button* p_btn);
 };

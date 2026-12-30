@@ -8,10 +8,12 @@
 #pragma once
 
 #include "editor/docks/editor_dock.h"
+#include "editor/editor_undo_redo.h"
 #include "editor/viewport/editor_camera_2d_controller.h"
 #include "editor/viewport/viewport_2d_guides.h"
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 class HBoxContainer;
@@ -33,15 +35,20 @@ public:
 
     /*ciclo de vida*/
     Viewport2DDock(const String& p_title = "2D");
-    virtual ~Viewport2DDock() override = default;
+    virtual ~Viewport2DDock() override;
 
+    virtual void _input(const Variant& p_event) override;
     virtual void _process(float p_delta) override;
 
     /*gestion de escenas activas*/
+    void clear_all_scenes();
     void new_scene(const String& p_name = "");
     bool open_scene(const String& p_res_path);
     void close_scene(int p_index);
     void select_scene(int p_index);
+    void sync_active_scene_state(Node* p_root, Node* p_selected, const String& p_res_path, bool p_dirty);
+
+    EditorUndoRedo* get_active_undo_redo() const;
 
     /*enlace con el arbol de escena*/
     void set_scene_root(Node* p_root);
@@ -55,17 +62,22 @@ public:
     EditorCamera2DController* get_camera_controller() const;
 
     /*callbacks*/
-    void set_on_scene_tab_selected(std::function<void(const String&)> p_cb) { on_scene_tab_selected_cb = std::move(p_cb); }
+    using ActiveSceneCallback = std::function<void(Node* p_root, Node* p_selected, const String& p_res_path, bool p_dirty)>;
+    void set_on_active_scene_changed(ActiveSceneCallback p_cb) { on_active_scene_changed_cb = std::move(p_cb); }
     void set_on_node_selected(std::function<void(Node*)> p_cb);
     void set_on_node_transformed(std::function<void(Node*)> p_cb);
+    void set_on_transform_committed(std::function<void()> p_cb);
 
 private:
     /*datos de cada pestana de escena abierta*/
     struct SceneTab {
         String title;
         String res_path;
+        Node* root = nullptr;
+        Node* selected_node = nullptr;
         bool dirty = false;
         EditorCamera2DController::CameraState camera_state;
+        std::unique_ptr<EditorUndoRedo> undo_redo;
     };
 
     /*barra de pestanas de escenas (envuelta en clip para no forzar ancho minimo)*/
@@ -98,7 +110,6 @@ private:
     /*estado interno*/
     std::vector<SceneTab> scene_tabs;
     int active_scene_index = -1;
-    int untitled_counter = 1;
 
     ToolMode current_tool = ToolMode::Select;
     bool snap_enabled = false;
@@ -112,7 +123,7 @@ private:
     float coords_update_timer = 0.0f;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
 
-    std::function<void(const String&)> on_scene_tab_selected_cb;
+    ActiveSceneCallback on_active_scene_changed_cb;
 
     /*metodos internos*/
     void _build_ui();

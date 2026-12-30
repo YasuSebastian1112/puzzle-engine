@@ -21,6 +21,7 @@
 #include "editor/docks/script_editor_dock.h"
 #include "editor/docks/viewport_2d_dock.h"
 #include "editor/docks/inspector_dock.h"
+#include "editor/docks/history_dock.h"
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/docks/cmake_dock.h"
 #include "editor/docks/debbuger_dock.h"
@@ -43,6 +44,7 @@ static void register_editor_classes() {
     ClassDB::register_class<InspectorDock>();
     ClassDB::register_class<CMakeDock>();
     ClassDB::register_class<DebuggerDock>();
+    ClassDB::register_class<HistoryDock>();
 }
 
 /*punto de entrada*/
