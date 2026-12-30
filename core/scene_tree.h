@@ -1,9 +1,9 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #pragma once
 
@@ -32,12 +32,22 @@ public:
     /*escena y raiz*/
     void set_root(Node* p_root);
     Node* get_root() const { return root; }
+    Node* get_current_scene() const { return root; }
     const String& get_current_scene_path() const { return current_scene_path; }
 
     void change_scene_to_node(Node* p_new_scene);
     bool change_scene_to_packed(const Ref<Scene>& p_scene);
     bool change_scene_to_file(const String& p_path);
     bool reload_current_scene();
+
+    // notifica al editor, cli o sistemas externos cuando cambia la escena activa
+    void set_on_scene_changed(std::function<void(Node*)> p_cb) { on_scene_changed_cb = std::move(p_cb); }
+
+    /*control de salida del juego*/
+    void quit(int p_exit_code = 0);
+    bool is_quit_requested() const { return quit_requested; }
+    int get_exit_code() const      { return exit_code; }
+    void set_on_quit_callback(std::function<void(int)> p_cb) { on_quit_cb = std::move(p_cb); }
 
     /*control global de procesos y pausa*/
     void set_process(bool p_enabled) { processing = p_enabled; }
@@ -50,6 +60,9 @@ public:
     void set_physics_ticks_per_second(int p_tps);
     int get_physics_ticks_per_second() const { return physics_tps; }
     float get_physics_delta() const          { return 1.0f / static_cast<float>(physics_tps); }
+
+    uint64_t get_frame_count() const { return frame_count; }
+    double get_elapsed_time() const  { return elapsed_time; }
 
     /*bucles y despacho de eventos*/
     void iteration(float p_delta);
@@ -70,6 +83,9 @@ public:
     void remove_node_from_group(Node* p_node, const String& p_group);
     void remove_node_from_all_groups(Node* p_node);
     bool is_node_in_group(const Node* p_node, const String& p_group) const;
+    bool has_group(const String& p_group) const;
+    size_t get_node_count_in_group(const String& p_group) const;
+    Node* get_first_node_in_group(const String& p_group) const;
     std::vector<Node*> get_nodes_in_group(const String& p_group) const;
     void call_group(const String& p_group, const String& p_method, const std::vector<Variant>& p_args = {});
 
@@ -91,8 +107,16 @@ private:
 
     int physics_tps = 60;
     float physics_accumulator = 0.0f;
+    uint64_t frame_count = 0;
+    double elapsed_time = 0.0;
+
     bool processing = true;
     bool paused = false;
+    bool quit_requested = false;
+    int exit_code = 0;
+
+    std::function<void(Node*)> on_scene_changed_cb;
+    std::function<void(int)> on_quit_cb;
 
     std::vector<Node*> input_listeners;
     std::vector<Node*> active_input_targets;

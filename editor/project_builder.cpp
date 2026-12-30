@@ -19,7 +19,7 @@ namespace fs = std::filesystem;
 /*utilidades de validacion*/
 
 String ProjectBuilder::sanitize_target_name(const String& p_name) {
-    // Convierte el nombre libre del proyecto en un identificador valido para CMake y carpetas
+    // convierte el nombre libre del proyecto en un identificador valido para CMake y carpetas
     String out;
     out.reserve(p_name.size());
 
@@ -36,7 +36,7 @@ String ProjectBuilder::sanitize_target_name(const String& p_name) {
         return "PuzzleGame";
     }
 
-    // Evita iniciar un identificador de CMake con un digito
+    // evita iniciar un identificador de CMake con un digito
     if (std::isdigit(static_cast<unsigned char>(out[0]))) {
         out.insert(out.begin(), '_');
     }
@@ -54,7 +54,7 @@ bool ProjectBuilder::is_directory_empty(const String& p_dir_path) {
 /*generadores de plantillas base*/
 
 String ProjectBuilder::_build_main_cpp(const String& p_project_name, const String& p_author) {
-    // Genera el punto de entrada C++ con encabezado de proyecto y autor(es)
+    // genera el punto de entrada C++ con encabezado de proyecto y autor(es)
     std::ostringstream out;
     out << "// ========================================================================= //\n";
     out << "// " << p_project_name << "\n";
@@ -65,7 +65,7 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
     out << "// ========================================================================= //\n\n";
     out << "#include <iostream>\n\n";
     out << "int main() {\n";
-    out << "    // Punto de entrada inicial generado por Puzzle Engine\n";
+    out << "    // punto de entrada inicial generado por Puzzle Engine\n";
     out << "    std::cout << \"Iniciando " << p_project_name << "...\" << std::endl;\n";
     out << "    return 0;\n";
     out << "}\n";
@@ -73,7 +73,7 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
 }
 
 String ProjectBuilder::_build_main_scene_pzs() {
-    // Crea una escena minima valida con un nodo raiz generico
+    // crea una escena minima valida con un nodo raiz generico
     std::ostringstream out;
     out << "[pzs_scene format=1]\n\n";
     out << "[node name=Main type=Node]\n";
@@ -81,7 +81,8 @@ String ProjectBuilder::_build_main_scene_pzs() {
 }
 
 String ProjectBuilder::_build_gitignore() {
-    return "build/\n*.tmp\n.vscode/\n*.user\n";
+    // ignora carpetas de compilacion, sdk reservado y archivos temporales del editor
+    return "build/\n.puzzle/\n*.tmp\n.vscode/\n*.user\n";
 }
 
 /*operaciones principales*/
@@ -117,7 +118,7 @@ bool ProjectBuilder::create_project(
         return false;
     }
 
-    // Crea la jerarquia modular base del proyecto (assets, scenes, scripts y classes)
+    // crea la jerarquia modular base del proyecto (assets, scenes, scripts y classes)
     if (!FileAccess::make_dir_recursive(root_str) ||
         !FileAccess::make_dir_recursive((project_root / "assets").generic_string()) ||
         !FileAccess::make_dir_recursive((project_root / "scenes").generic_string()) ||
@@ -127,7 +128,7 @@ bool ProjectBuilder::create_project(
         return false;
     }
 
-    // Genera la escena inicial y el script principal en C++
+    // genera la escena inicial y el script principal en C++
     String main_scene_path = (project_root / "scenes" / "main.pzs").generic_string();
     if (!FileAccess::store_string_atomic(main_scene_path, _build_main_scene_pzs())) {
         r_out_error = "No se pudo crear la escena principal main.pzs.";
@@ -140,7 +141,7 @@ bool ProjectBuilder::create_project(
         return false;
     }
 
-    // Delega la generacion de CMakeLists.txt al modulo CMakeGenerator
+    // delega la generacion de CMakeLists.txt y .puzzle/cmake/PuzzleSDK.cmake a CMakeGenerator
     if (p_options.generate_cmake) {
         if (!CMakeGenerator::generate_project_cmake_files(root_str, p_options.name, p_options.author, target_name, r_out_error)) {
             return false;
@@ -151,7 +152,7 @@ bool ProjectBuilder::create_project(
         FileAccess::store_string_atomic((project_root / ".gitignore").generic_string(), _build_gitignore());
     }
 
-    // Guarda el manifiesto project.pzl con los metadatos y rutas iniciales
+    // guarda el manifiesto project.pzl con los metadatos y rutas iniciales
     ProjectSettings& settings = ProjectSettings::get();
     settings.load_defaults();
     settings.set_setting("application", "name", p_options.name);
@@ -167,7 +168,7 @@ bool ProjectBuilder::create_project(
         return false;
     }
 
-    // Registra el proyecto recien creado en el indice global del editor
+    // registra el proyecto recien creado en el indice global del editor
     r_out_pzl_path = settings.get_project_file();
     ProjectRegistry::get().register_project(r_out_pzl_path);
     return true;
@@ -226,14 +227,17 @@ bool ProjectBuilder::duplicate_project(
         return false;
     }
 
-    // Copia recursivamente el contenido del proyecto omitiendo carpetas temporales de compilacion
+    // copia recursivamente el contenido del proyecto omitiendo build/ y .puzzle/
     for (const auto& entry : fs::recursive_directory_iterator(src_dir, ec)) {
         if (ec) break;
         fs::path rel = fs::relative(entry.path(), src_dir, ec);
         if (ec) continue;
 
         String rel_str = rel.generic_string();
-        if (rel_str == "build" || rel_str.rfind("build/", 0) == 0) continue;
+        if (rel_str == "build" || rel_str.rfind("build/", 0) == 0 ||
+            rel_str == ".puzzle" || rel_str.rfind(".puzzle/", 0) == 0) {
+            continue;
+        }
 
         fs::path target = dst_dir / rel;
         if (entry.is_directory(ec)) {
@@ -248,6 +252,9 @@ bool ProjectBuilder::duplicate_project(
         r_out_error = "Error al duplicar archivos del proyecto: " + ec.message();
         return false;
     }
+
+    // regenera el sdk reservado para la copia nueva
+    CMakeGenerator::ensure_sdk_files(dst_dir.generic_string(), r_out_error);
 
     String new_pzl = (dst_dir / "project.pzl").generic_string();
     if (!p_new_name.empty()) {
@@ -306,7 +313,7 @@ bool ProjectBuilder::create_directory_module(
     }
 
     if (p_create_cmake) {
-        // Genera el CMakeLists modular usando el nombre y autor del proyecto activo
+        // genera el CMakeLists modular usando el nombre y autor del proyecto activo
         String safe_target = sanitize_target_name(p_target_name);
         const ProjectSettings& settings = ProjectSettings::get();
         return CMakeGenerator::generate_module_cmake(

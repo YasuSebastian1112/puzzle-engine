@@ -1,12 +1,13 @@
-// =============================================================================
-// PUZZLE ENGINE — 2D/3D GAME ENGINE
-// -----------------------------------------------------------------------------
+// ========================================================================= //
+// PUZZLE ENGINE - 2D/3D GAME ENGINE
+// ------------------------------------------------------------------------- //
 // Copyright (c) 2026 Sebastian Alonso Sanchez (Billilol / Yatagarasu)
 // All rights reserved.
-// =============================================================================
+// ========================================================================= //
 
 #include "core/scene_tree.h"
 #include "core/class_db.h"
+#include "core/project_settings.h"
 #include "classes/object.h"
 #include "classes/node.h"
 #include "classes/resources/scene.h"
@@ -37,7 +38,16 @@ void SceneTree::shutdown() {
     deletion_queue.clear();
     active_deletion_batch.clear();
     current_scene_path.clear();
+    on_scene_changed_cb = nullptr;
+    on_quit_cb = nullptr;
+
     physics_accumulator = 0.0f;
+    frame_count = 0;
+    elapsed_time = 0.0;
+    paused = false;
+    processing = true;
+    quit_requested = false;
+    exit_code = 0;
 }
 
 /*escena y raiz*/
@@ -57,12 +67,16 @@ void SceneTree::set_root(Node* p_root) {
         root->propagate_enter_tree();
         root->propagate_ready();
     }
+
+    if (on_scene_changed_cb) {
+        on_scene_changed_cb(root);
+    }
 }
 
 void SceneTree::change_scene_to_node(Node* p_new_scene) {
     if (!p_new_scene || p_new_scene == root) return;
 
-    // Envia la raiz previa a la cola diferida para no invalidar iteraciones en curso
+    // envia la raiz previa a la cola diferida para no invalidar iteraciones en curso
     if (root) {
         queue_delete(root);
         root = nullptr;
@@ -77,22 +91,52 @@ bool SceneTree::change_scene_to_packed(const Ref<Scene>& p_scene) {
     Node* instance = p_scene->instantiate();
     if (!instance) return false;
 
-    current_scene_path = p_scene->get_path();
-    call_deferred([this, instance]() {
+    String scene_path = p_scene->get_path();
+    if (!scene_path.empty()) {
+        instance->set_scene_file_path(scene_path);
+    }
+
+    call_deferred([this, instance, scene_path]() {
+        current_scene_path = scene_path;
         change_scene_to_node(instance);
     });
     return true;
 }
 
 bool SceneTree::change_scene_to_file(const String& p_path) {
-    Ref<Scene> scene = Scene::load(p_path);
-    if (!scene.is_valid()) return false;
-    return change_scene_to_packed(scene);
+    if (p_path.empty()) return false;
+
+    // resuelve rutas virtuales res:// y user:// antes de leer desde disco
+    String resolved = ProjectSettings::get().resolve_path(p_path);
+    Ref<Scene> scene = Scene::load(resolved);
+    if (!scene.is_valid() || !scene->can_instantiate()) return false;
+
+    Node* instance = scene->instantiate();
+    if (!instance) return false;
+
+    instance->set_scene_file_path(p_path);
+
+    call_deferred([this, instance, logical_path = p_path]() {
+        current_scene_path = logical_path;
+        change_scene_to_node(instance);
+    });
+    return true;
 }
 
 bool SceneTree::reload_current_scene() {
     if (current_scene_path.empty()) return false;
     return change_scene_to_file(current_scene_path);
+}
+
+/*control de salida del juego*/
+
+void SceneTree::quit(int p_exit_code) {
+    quit_requested = true;
+    exit_code = p_exit_code;
+
+    if (on_quit_cb) {
+        on_quit_cb(exit_code);
+    }
 }
 
 /*control global de procesos y fisicas*/
@@ -102,7 +146,10 @@ void SceneTree::set_physics_ticks_per_second(int p_tps) {
 }
 
 void SceneTree::iteration(float p_delta) {
-    // Despacha eventos de entrada acumulados antes de ejecutar _process() en el arbol
+    frame_count++;
+    elapsed_time += static_cast<double>(p_delta);
+
+    // despacha eventos de entrada acumulados antes de ejecutar _process() en el arbol
     Input::dispatch_pending_events();
 
     if (root) {
@@ -115,7 +162,7 @@ void SceneTree::iteration(float p_delta) {
 void SceneTree::physics_iteration(float p_delta) {
     if (!root) return;
 
-    // Acumulador de paso fijo acotado para evitar espirales de lag
+    // acumulador de paso fijo acotado para evitar espirales de lag
     float fixed_dt = get_physics_delta();
     physics_accumulator += std::min(p_delta, fixed_dt * 4.0f);
 
@@ -145,7 +192,7 @@ void SceneTree::remove_input_listener(Node* p_node) {
         }
     }
 
-    // Invalida el puntero si el nodo se destruye o desuscribe mientras dispatch_input() esta iterando
+    // invalida el puntero si el nodo se destruye o desuscribe mientras dispatch_input() itera
     for (Node*& target : active_input_targets) {
         if (target == p_node) {
             target = nullptr;
@@ -156,7 +203,7 @@ void SceneTree::remove_input_listener(Node* p_node) {
 void SceneTree::dispatch_input(const Variant& p_event) {
     if (input_listeners.empty()) return;
 
-    // Reutiliza el buffer miembro y tolera destrucciones sincronas de nodos durante _input()
+    // reutiliza el buffer miembro y tolera destrucciones sincronas durante _input()
     active_input_targets = input_listeners;
     for (size_t i = 0; i < active_input_targets.size(); ++i) {
         Node* node = active_input_targets[i];
@@ -226,7 +273,7 @@ void SceneTree::remove_node_from_group(Node* p_node, const String& p_group) {
 void SceneTree::remove_node_from_all_groups(Node* p_node) {
     if (!p_node) return;
 
-    // Limpia cualquier referencia en iteraciones activas o colas de borrado para evitar use-after-free/double-free
+    // limpia cualquier referencia en iteraciones activas o colas de borrado para evitar use-after-free
     for (Node*& target : active_group_targets) {
         if (target == p_node) target = nullptr;
     }
@@ -257,6 +304,22 @@ bool SceneTree::is_node_in_group(const Node* p_node, const String& p_group) cons
     return std::find(it->second.begin(), it->second.end(), p_node) != it->second.end();
 }
 
+bool SceneTree::has_group(const String& p_group) const {
+    auto it = groups.find(p_group);
+    return it != groups.end() && !it->second.empty();
+}
+
+size_t SceneTree::get_node_count_in_group(const String& p_group) const {
+    auto it = groups.find(p_group);
+    return (it != groups.end()) ? it->second.size() : 0;
+}
+
+Node* SceneTree::get_first_node_in_group(const String& p_group) const {
+    auto it = groups.find(p_group);
+    if (it == groups.end() || it->second.empty()) return nullptr;
+    return it->second.front();
+}
+
 std::vector<Node*> SceneTree::get_nodes_in_group(const String& p_group) const {
     auto it = groups.find(p_group);
     return (it != groups.end()) ? it->second : std::vector<Node*>{};
@@ -266,7 +329,7 @@ void SceneTree::call_group(const String& p_group, const String& p_method, const 
     auto it = groups.find(p_group);
     if (it == groups.end() || it->second.empty()) return;
 
-    // Tolera inserciones o destrucciones sincronas durante la llamada al grupo
+    // tolera inserciones o destrucciones sincronas durante la llamada al grupo
     active_group_targets = it->second;
     const auto& db = ClassDB::get_singleton();
     for (size_t i = 0; i < active_group_targets.size(); ++i) {

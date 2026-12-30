@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-project(PuzzleEngine VERSION 0.1.0 LANGUAGES C CXX)
+project(PuzzleEngine VERSION 0.1.5 LANGUAGES C CXX)
 
 # ========================================================================= #
-# Configuracion general y tipo de compilacion por defecto
+# configuracion general y tipo de compilacion por defecto
 # ========================================================================= #
 
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
@@ -15,34 +15,37 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Directorios de salida
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}/bin")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/bin")
+# directorios de salida para el editor cuando se compila como proyecto raiz
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin")
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}/bin")
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/bin")
+endif()
 
 # ========================================================================= #
-# Opciones configurables del motor
+# opciones configurables del motor
 # ========================================================================= #
 
+option(PUZZLE_BUILD_EDITOR     "Compila el editor de Puzzle Engine"                ON)
 option(PUZZLE_ENABLE_WARNINGS  "Habilita advertencias recomendadas del compilador" OFF)
 option(PUZZLE_ENABLE_LTO       "Habilita Link-Time Optimization en Release"         OFF)
 option(PUZZLE_HIDE_CONSOLE     "Oculta la consola de Windows en Release"           OFF)
 
 # ========================================================================= #
-# Target central de banderas compartidas (todos los modulos se enlazan aqui)
+# target central de banderas compartidas
 # ========================================================================= #
 
 add_library(puzzle_options INTERFACE)
 target_compile_features(puzzle_options INTERFACE cxx_std_20)
 
-# Macros globales segun configuracion
+# macros globales segun configuracion y ruta raiz del motor para el sdk
 target_compile_definitions(puzzle_options INTERFACE
+    PUZZLE_ENGINE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
     $<$<CONFIG:Debug>:PUZZLE_DEBUG=1>
     $<$<CONFIG:Release>:PUZZLE_RELEASE=1;NDEBUG>
     $<$<CONFIG:RelWithDebInfo>:PUZZLE_RELEASE=1;NDEBUG>
 )
 
-# Banderas de compilacion por compilador y configuracion
 if(MSVC)
     target_compile_options(puzzle_options INTERFACE
         $<$<CONFIG:Debug>:/Od /Zi>
@@ -50,7 +53,7 @@ if(MSVC)
         $<$<BOOL:${PUZZLE_ENABLE_WARNINGS}>:/W4>
     )
 else()
-    # GCC / MinGW / Clang
+    # gcc / mingw / clang
     target_compile_options(puzzle_options INTERFACE
         $<$<CONFIG:Debug>:-O0 -g>
         $<$<CONFIG:Release>:-O3>
@@ -59,7 +62,6 @@ else()
     )
 endif()
 
-# Link-Time Optimization opcional en Release
 if(PUZZLE_ENABLE_LTO)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT _ipo_supported OUTPUT _ipo_error)
@@ -71,7 +73,7 @@ if(PUZZLE_ENABLE_LTO)
 endif()
 
 # ========================================================================= #
-# Dependencias externas
+# dependencias externas
 # ========================================================================= #
 
 include(FetchContent)
@@ -95,11 +97,11 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(glm)
 
-add_library(glad STATIC external/glad/src/glad.c)
-target_include_directories(glad PUBLIC external/glad/include)
+add_library(glad STATIC "${CMAKE_CURRENT_SOURCE_DIR}/external/glad/src/glad.c")
+target_include_directories(glad PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/external/glad/include")
 
 # ========================================================================= #
-# Subdirectorios del motor
+# subdirectorios del runtime (siempre disponibles para juegos y editor)
 # ========================================================================= #
 
 add_subdirectory(core)
@@ -108,29 +110,55 @@ add_subdirectory(classes)
 add_subdirectory(script)
 add_subdirectory(modules)
 add_subdirectory(platform)
-add_subdirectory(editor)
-add_subdirectory(main)
 
-# ========================================================================= #
-# Enlace final del ejecutable PuzzleEngine
-# ========================================================================= #
+# target unificado que consumen los proyectos de juego via PuzzleSDK.cmake
+add_library(puzzle_runtime INTERFACE)
+target_link_libraries(puzzle_runtime INTERFACE
+    puzzle_core
+    puzzle_globals
+    puzzle_classes
+    puzzle_script
+    puzzle_modules
+    puzzle_platform
+    glfw
+    glm::glm
+    glad
+    OpenGL::GL
+    puzzle_options
+)
 
 if(TARGET Freetype::Freetype)
-    target_link_libraries(${PROJECT_NAME} PRIVATE Freetype::Freetype)
+    target_link_libraries(puzzle_runtime INTERFACE Freetype::Freetype)
 elseif(FREETYPE_FOUND OR FREETYPE_LIBRARIES)
-    target_include_directories(${PROJECT_NAME} PRIVATE ${FREETYPE_INCLUDE_DIRS})
-    target_link_libraries(${PROJECT_NAME} PRIVATE ${FREETYPE_LIBRARIES})
+    target_include_directories(puzzle_runtime INTERFACE ${FREETYPE_INCLUDE_DIRS})
+    target_link_libraries(puzzle_runtime INTERFACE ${FREETYPE_LIBRARIES})
 endif()
 
-if(WIN32 AND NOT MSVC)
-    # Incrusta libgcc, libstdc++ y winpthreads dentro del ejecutable
-    target_link_options(${PROJECT_NAME} PRIVATE
-        -static
-        -static-libgcc
-        -static-libstdc++
-        $<$<CONFIG:Release>:-s>
-    )
-    if(PUZZLE_HIDE_CONSOLE)
-        target_link_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-mwindows>)
+# ========================================================================= #
+# editor y ejecutable principal (solo cuando PUZZLE_BUILD_EDITOR=ON)
+# ========================================================================= #
+
+if(PUZZLE_BUILD_EDITOR)
+    add_subdirectory(editor)
+    add_subdirectory(main)
+
+    if(TARGET Freetype::Freetype)
+        target_link_libraries(${PROJECT_NAME} PRIVATE Freetype::Freetype)
+    elseif(FREETYPE_FOUND OR FREETYPE_LIBRARIES)
+        target_include_directories(${PROJECT_NAME} PRIVATE ${FREETYPE_INCLUDE_DIRS})
+        target_link_libraries(${PROJECT_NAME} PRIVATE ${FREETYPE_LIBRARIES})
+    endif()
+
+    if(WIN32 AND NOT MSVC)
+        # incrusta libgcc, libstdc++ y winpthreads dentro del ejecutable
+        target_link_options(${PROJECT_NAME} PRIVATE
+            -static
+            -static-libgcc
+            -static-libstdc++
+            $<$<CONFIG:Release>:-s>
+        )
+        if(PUZZLE_HIDE_CONSOLE)
+            target_link_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-mwindows>)
+        endif()
     endif()
 endif()

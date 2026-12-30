@@ -21,7 +21,7 @@ Node::Node(const String& p_node_name)
 }
 
 Node::~Node() {
-    // Limpia la pertenencia a grupos y listeners de entrada antes de destruir el nodo
+    // limpia la pertenencia a grupos y listeners de entrada antes de destruir el nodo
     SceneTree::get().remove_node_from_all_groups(this);
     SceneTree::get().remove_input_listener(this);
 
@@ -55,6 +55,14 @@ Viewport* Node::get_viewport() const {
         curr = curr->parent;
     }
     return nullptr;
+}
+
+void Node::queue_free() {
+    SceneTree::get().queue_delete(this);
+}
+
+bool Node::is_queued_for_deletion() const {
+    return SceneTree::get().is_queued_for_deletion(this);
 }
 
 /*control de procesos*/
@@ -140,7 +148,7 @@ void Node::add_child(Node* p_child) {
     p_child->propagate_enter_tree();
     emit_signal("child_entered_tree");
 
-    // Inicializa al hijo de inmediato si el padre ya paso por _ready
+    // inicializa al hijo de inmediato si el padre ya paso por _ready
     if ((flags & FLAG_READY) && !(p_child->flags & FLAG_READY)) {
         p_child->propagate_ready();
     }
@@ -158,21 +166,59 @@ void Node::remove_child(Node* p_child) {
     }
 }
 
+void Node::move_child(Node* p_child, size_t p_to_index) {
+    if (!p_child || p_child->parent != this || children.empty()) return;
+
+    auto it = std::find(children.begin(), children.end(), p_child);
+    if (it == children.end()) return;
+
+    size_t target = std::min(p_to_index, children.size() - 1);
+    children.erase(it);
+    children.insert(children.begin() + static_cast<ptrdiff_t>(target), p_child);
+}
+
 void Node::reparent(Node* p_new_parent) {
     if (!p_new_parent || p_new_parent == this || p_new_parent == parent) return;
     p_new_parent->add_child(this);
+}
+
+bool Node::is_ancestor_of(const Node* p_node) const {
+    const Node* curr = p_node;
+    while (curr) {
+        if (curr == this) return true;
+        curr = curr->parent;
+    }
+    return false;
+}
+
+int Node::get_index() const {
+    if (!parent) return -1;
+    const auto& siblings = parent->children;
+    for (size_t i = 0; i < siblings.size(); ++i) {
+        if (siblings[i] == this) return static_cast<int>(i);
+    }
+    return -1;
 }
 
 Node* Node::get_child(size_t p_index) const {
     return (p_index < children.size()) ? children[p_index] : nullptr;
 }
 
-/*rutas y busqueda*/
+/*rutas, escena y busqueda*/
 
-Node* Node::find_child(std::string_view p_child_name) const {
+Node* Node::find_child(std::string_view p_child_name, bool p_recursive) const {
     for (Node* child : children) {
         if (child && child->name == p_child_name) {
             return child;
+        }
+    }
+
+    if (p_recursive) {
+        for (Node* child : children) {
+            if (!child) continue;
+            if (Node* found = child->find_child(p_child_name, true)) {
+                return found;
+            }
         }
     }
     return nullptr;
@@ -201,7 +247,7 @@ Node* Node::get_node(std::string_view p_path) const {
                 current = current->parent;
                 if (!current) return nullptr;
             } else {
-                current = current->find_child(segment);
+                current = current->find_child(segment, false);
                 if (!current) return nullptr;
             }
         }
@@ -280,7 +326,7 @@ void Node::propagate_ready() {
 }
 
 void Node::propagate_process(float p_delta, ProcessMode p_inherited, bool p_tree_active, bool p_tree_paused) {
-    // Resuelve el modo efectivo hacia abajo en O(1) sin subir por los padres
+    // resuelve el modo efectivo hacia abajo en O(1) sin subir por los padres
     ProcessMode effective = (process_mode == ProcessMode::Inherit) ? p_inherited : process_mode;
     if (effective == ProcessMode::Disabled) return;
 
@@ -362,6 +408,8 @@ void Node::_bind_methods() {
     ClassDB::bind_enum_constant<Node>("ProcessMode", "WhenPaused", ProcessMode::WhenPaused);
     ClassDB::bind_enum_constant<Node>("ProcessMode", "Always",     ProcessMode::Always);
     ClassDB::bind_enum_constant<Node>("ProcessMode", "Disabled",   ProcessMode::Disabled);
+
+    ClassDB::bind_method("queue_free", &Node::queue_free, "Lifecycle");
 
     ClassDB::add_signal<Node>("ready",              {}, "Lifecycle");
     ClassDB::add_signal<Node>("tree_entered",       {}, "Lifecycle");

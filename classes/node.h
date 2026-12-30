@@ -22,13 +22,13 @@ class Node : public Object {
 public:
     /*tipos y enums*/
 
-    // Politica local de ejecucion del nodo frente a la pausa o detencion global del arbol
+    // politica local de ejecucion del nodo frente a la pausa o detencion global del arbol
     enum class ProcessMode : uint8_t {
-        Inherit,    // Hereda el modo de su padre (en la raiz equivale a Pausable)
-        Pausable,   // Flujo regular: se ejecuta mientras el arbol este activo y sin pausa
-        WhenPaused, // Se ejecuta unicamente cuando el arbol esta pausado
-        Always,     // Se ejecuta siempre, sin importar pausa ni set_process(false) global
-        Disabled    // Nunca se procesa ni propaga procesos a sus hijos
+        Inherit,    // hereda el modo de su padre (en la raiz equivale a Pausable)
+        Pausable,   // flujo regular: se ejecuta mientras el arbol este activo y sin pausa
+        WhenPaused, // se ejecuta unicamente cuando el arbol esta pausado
+        Always,     // se ejecuta siempre, sin importar pausa ni set_process(false) global
+        Disabled    // nunca se procesa ni propaga procesos a sus hijos
     };
 
     /*ciclo de vida*/
@@ -38,6 +38,11 @@ public:
     SceneTree* get_tree() const;
     Viewport* get_viewport() const;
     bool is_inside_tree() const { return (flags & FLAG_INSIDE_TREE) != 0; }
+    bool is_node_ready() const  { return (flags & FLAG_READY) != 0; }
+
+    // encola este nodo para eliminacion segura al final del frame
+    void queue_free();
+    bool is_queued_for_deletion() const;
 
     virtual void _enter_tree() {}
     virtual void _ready() {}
@@ -57,7 +62,7 @@ public:
     void set_physics_process(bool p_enable)   { _set_flag(FLAG_PHYSICS_PROCESS, p_enable); }
     bool is_physics_processing() const        { return (flags & FLAG_PHYSICS_PROCESS) != 0; }
 
-    // Activa o desactiva _input() y registra/desregistra el nodo en SceneTree::input_listeners
+    // activa o desactiva _input() y registra/desregistra el nodo en SceneTree::input_listeners
     void set_process_input(bool p_enable);
     bool is_processing_input() const          { return (flags & FLAG_PROCESS_INPUT) != 0; }
 
@@ -72,19 +77,33 @@ public:
     /*jerarquia*/
     void add_child(Node* p_child);
     void remove_child(Node* p_child);
+    void move_child(Node* p_child, size_t p_to_index);
     void reparent(Node* p_new_parent);
+    bool is_ancestor_of(const Node* p_node) const;
+
     Node* get_parent() const { return parent; }
+    int get_index() const;
     const std::vector<Node*>& get_children() const { return children; }
     size_t get_child_count() const { return children.size(); }
     Node* get_child(size_t p_index) const;
 
-    /*rutas y busqueda*/
-    Node* find_child(std::string_view p_child_name) const;
+    /*rutas, escena y busqueda*/
+    Node* find_child(std::string_view p_child_name, bool p_recursive = false) const;
     Node* get_node(std::string_view p_path) const;
+    bool has_node(std::string_view p_path) const { return get_node(p_path) != nullptr; }
+
+    template <typename T>
+    T* get_node_as(std::string_view p_path) const {
+        return Object::cast_to<T>(get_node(p_path));
+    }
 
     const String& get_name() const { return name; }
     void set_name(const String& p_new_name);
     String get_path() const;
+
+    // ruta res:// del archivo .pzs del que fue instanciado este nodo raiz de escena
+    void set_scene_file_path(const String& p_path) { scene_file_path = p_path; }
+    const String& get_scene_file_path() const      { return scene_file_path; }
 
     /*propagacion*/
     void propagate_enter_tree();
@@ -114,6 +133,7 @@ private:
 
     /*estado interno*/
     String name;
+    String scene_file_path;
     Node* parent = nullptr;
     std::vector<Node*> children;
     ProcessMode process_mode = ProcessMode::Inherit;
