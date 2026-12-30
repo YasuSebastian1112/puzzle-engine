@@ -7,6 +7,7 @@
 
 #include "editor/editor_workspace.h"
 #include "editor/editor_theme.h"
+#include "editor/cmake_generator.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/script_editor_dock.h"
@@ -25,6 +26,7 @@
 #include "classes/interface/resource_picker.h"
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
+#include "core/project_settings.h"
 #include "core/class_db.h"
 #include <algorithm>
 #include <cmath>
@@ -35,7 +37,7 @@
 EditorWorkspace::EditorWorkspace(const String& p_name) : Interface(p_name) {
     set_anchors_preset(LayoutPreset::FullRect);
 
-    // Margen exterior sutil para separar barra superior y docks de los bordes de la ventana
+    // margen exterior sutil para separar barra superior y docks de los bordes de la ventana
     root_margin = new MarginContainer("EWRootMargin");
     root_margin->set_anchors_preset(LayoutPreset::FullRect);
     root_margin->set_margins(8.0f, 6.0f, 8.0f, 6.0f);
@@ -60,7 +62,7 @@ void EditorWorkspace::_build_topbar() {
     topbar_hbox->set_separation(12.0f);
     root_vbox->add_child(topbar_hbox);
 
-    // Menus principales a la izquierda
+    // menus principales a la izquierda
     menu_hbox = new HBoxContainer("EWMenuHBox");
     menu_hbox->set_separation(4.0f);
     topbar_hbox->add_child(menu_hbox);
@@ -83,7 +85,7 @@ void EditorWorkspace::_build_topbar() {
     _apply_button_theme(btn_menu_editor, false, false);
     menu_hbox->add_child(btn_menu_editor);
 
-    // Selector de espacio de trabajo centrado (2D, 3D oculto internamente, Script)
+    // selector de espacio de trabajo centrado (2D, 3D oculto internamente, Script)
     mode_hbox = new HBoxContainer("EWModeHBox");
     mode_hbox->set_separation(8.0f);
     mode_hbox->set_alignment(BoxContainer::AlignmentMode::Center);
@@ -94,7 +96,7 @@ void EditorWorkspace::_build_topbar() {
     btn_mode_2d->set_custom_minimum_size(Vector2(76.0f, 30.0f));
     mode_hbox->add_child(btn_mode_2d);
 
-    // El boton 3D existe internamente pero queda oculto y desactivado para la fase futura
+    // el boton 3D existe internamente pero queda oculto y desactivado para la fase futura
     btn_mode_3d = new Button("BtnMode3D");
     btn_mode_3d->set_text("3D");
     btn_mode_3d->set_custom_minimum_size(Vector2(76.0f, 30.0f));
@@ -107,9 +109,10 @@ void EditorWorkspace::_build_topbar() {
     btn_mode_script->set_custom_minimum_size(Vector2(88.0f, 30.0f));
     mode_hbox->add_child(btn_mode_script);
 
-    // Controles de ejecucion y retorno al gestor a la derecha
+    // controles de ejecucion de proyecto y escena activa a la derecha
     play_hbox = new HBoxContainer("EWPlayHBox");
     play_hbox->set_separation(6.0f);
+    play_hbox->set_alignment(BoxContainer::AlignmentMode::End);
     topbar_hbox->add_child(play_hbox);
 
     btn_play = new Button("BtnPlay");
@@ -118,6 +121,12 @@ void EditorWorkspace::_build_topbar() {
     _apply_button_theme(btn_play, false, true);
     play_hbox->add_child(btn_play);
 
+    btn_play_scene = new Button("BtnPlayScene");
+    btn_play_scene->set_text("Escena");
+    btn_play_scene->set_custom_minimum_size(Vector2(76.0f, 30.0f));
+    _apply_button_theme(btn_play_scene, true, false);
+    play_hbox->add_child(btn_play_scene);
+
     btn_stop = new Button("BtnStop");
     btn_stop->set_text("Stop");
     btn_stop->set_custom_minimum_size(Vector2(64.0f, 30.0f));
@@ -125,21 +134,16 @@ void EditorWorkspace::_build_topbar() {
     _apply_button_theme(btn_stop, false, false);
     play_hbox->add_child(btn_stop);
 
-    btn_back_pm = new Button("BtnBackPM");
-    btn_back_pm->set_text("Proyectos");
-    btn_back_pm->set_custom_minimum_size(Vector2(92.0f, 30.0f));
-    _apply_button_theme(btn_back_pm, false, false);
-    play_hbox->add_child(btn_back_pm);
-
     /*eventos de barra superior*/
 
     btn_mode_2d->set_on_pressed([this]()     { set_workspace_mode(WorkspaceMode::Mode2D); });
     btn_mode_script->set_on_pressed([this]() { set_workspace_mode(WorkspaceMode::Script); });
-    btn_back_pm->set_on_pressed([this]()     { emit_signal("return_to_project_manager"); });
+    btn_play->set_on_pressed([this]()        { run_project(); });
+    btn_play_scene->set_on_pressed([this]()  { run_current_scene(); });
 }
 
 void EditorWorkspace::_build_dock_layout() {
-    // Divisor principal: columna izquierda fija en X | resto del editor
+    // divisor principal: columna izquierda fija en X | resto del editor
     main_hsplit = new HSplitContainer("EWMainHSplit");
     main_hsplit->set_split_offset(260.0f);
     main_hsplit->set_dragger_thickness(8.0f);
@@ -186,7 +190,7 @@ void EditorWorkspace::_build_dock_layout() {
     center_vsplit->set_custom_minimum_size(Vector2(280.0f, 200.0f));
     right_hsplit->add_child(center_vsplit);
 
-    // Contenedor central sin pestanas visibles (se controla desde los botones 2D / Script)
+    // contenedor central sin pestanas visibles (se controla desde los botones 2D / Script)
     center_tabs = new TabContainer("EWCenterTabs");
     center_tabs->set_tabs_visible(false);
     center_tabs->set_custom_minimum_size(Vector2(280.0f, 180.0f));
@@ -198,7 +202,7 @@ void EditorWorkspace::_build_dock_layout() {
     workspace_script = new ScriptEditorDock("Script");
     center_tabs->add_child(workspace_script);
 
-    // Workspace 3D instanciado internamente pero desconectado de las pestanas visibles
+    // workspace 3D instanciado internamente pero desconectado de las pestanas visibles
     workspace_3d = new EditorDock("3D", "");
     workspace_3d->set_visible(false);
 
@@ -210,7 +214,7 @@ void EditorWorkspace::_build_dock_layout() {
     bottom_tabs->add_child(dock_output);
 
     dock_debugger = new DebuggerDock("Depurador");
-    bottom_tabs->add_child(dock_debugger);  
+    bottom_tabs->add_child(dock_debugger);
 
     /*columna derecha: Inspector y Senales*/
 
@@ -226,7 +230,7 @@ void EditorWorkspace::_build_dock_layout() {
 
     /*eventos de arrastre manual*/
 
-    // Recuerda el nuevo tamano elegido por el usuario al arrastrar los divisores
+    // recuerda el nuevo tamano elegido por el usuario al arrastrar los divisores
     right_hsplit->connect("dragged",  [this](const std::vector<Variant>&) { _sync_dock_sizes_from_splits(); });
     center_vsplit->connect("dragged", [this](const std::vector<Variant>&) { _sync_dock_sizes_from_splits(); });
     left_vsplit->connect("dragged", [this](const std::vector<Variant>&) {
@@ -238,7 +242,7 @@ void EditorWorkspace::_build_dock_layout() {
 }
 
 void EditorWorkspace::_connect_docks() {
-    // Abre escenas (.pzs) en Viewport 2D + SceneTreeDock, y codigo/config en ScriptEditorDock
+    // abre escenas (.pzs) en Viewport 2D + SceneTreeDock, y codigo/config en ScriptEditorDock
     dock_filesystem->set_on_file_activated([this](const String& p_res_path) {
         if (p_res_path.size() >= 4 && p_res_path.substr(p_res_path.size() - 4) == ".pzs") {
             if (dock_scene_tree) {
@@ -252,14 +256,14 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
-    // Sincroniza el cambio de pestana de escena en el Viewport 2D con el arbol de escena
+    // sincroniza el cambio de pestana de escena en el Viewport 2D con el arbol de escena
     workspace_2d->set_on_scene_tab_selected([this](const String& p_res_path) {
         if (dock_scene_tree && dock_scene_tree->get_scene_res_path() != p_res_path) {
             dock_scene_tree->load_scene(p_res_path);
         }
     });
 
-    // Sincroniza el nodo seleccionado con Viewport 2D e Inspector
+    // sincroniza el nodo seleccionado con Viewport 2D e Inspector
     dock_scene_tree->set_on_node_selected([this](Node* p_node) {
         if (workspace_2d) {
             workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
@@ -270,7 +274,7 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
-    // Refresca Viewport e Inspector al renombrar, mover, bloquear o cambiar visibilidad desde el arbol
+    // refresca Viewport e Inspector al renombrar, mover, bloquear o cambiar visibilidad desde el arbol
     dock_scene_tree->set_on_scene_modified([this]() {
         if (workspace_2d) {
             workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
@@ -281,7 +285,7 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
-    // Al editar propiedades en el Inspector: repinta el Viewport y refresca el arbol si cambio el nombre
+    // al editar propiedades en el Inspector: repinta el Viewport y refresca el arbol si cambio el nombre
     dock_inspector->set_on_property_changed([this](Node*, const String& p_prop_name) {
         if (workspace_2d) {
             workspace_2d->refresh_canvas();
@@ -291,32 +295,52 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
-    // Seleccionar un nodo con clic en el Viewport actualiza el arbol de escena y el Inspector
+    // seleccionar un nodo con clic en el Viewport actualiza el arbol de escena y el Inspector
     workspace_2d->set_on_node_selected([this](Node* p_node) {
         if (dock_scene_tree) {
             dock_scene_tree->select_node(p_node);
         }
     });
 
-    // Mover/rotar/escalar un nodo en el Viewport refresca sus valores en el Inspector
+    // mover/rotar/escalar un nodo en el Viewport refresca sus valores en el Inspector
     workspace_2d->set_on_node_transformed([this](Node*) {
         if (dock_inspector) {
             dock_inspector->refresh();
         }
     });
+
+    // cambia a la pestana Depurador cuando termina bien una compilacion que lanzara el juego
+    if (dock_output) {
+        dock_output->set_on_build_finished([this](bool p_ok) {
+            if (p_ok && bottom_tabs) {
+                bottom_tabs->set_current_tab(1);
+            }
+        });
+    }
 }
 
-/*proyecto y navegacion de workspaces*/
+/*proyecto, ejecucion y navegacion de workspaces*/
 
 void EditorWorkspace::open_active_project() {
-    // Sincroniza el explorador con la carpeta del proyecto cargado en ProjectSettings
+    // asegura que el sdk reservado (.puzzle/cmake/PuzzleSDK.cmake) este actualizado
+    const String& proj_dir = ProjectSettings::get().get_project_dir();
+    if (!proj_dir.empty()) {
+        String sdk_err;
+        CMakeGenerator::ensure_sdk_files(proj_dir, sdk_err);
+    }
+
+    // sincroniza el explorador con la carpeta del proyecto cargado en ProjectSettings
     if (dock_filesystem) {
         dock_filesystem->refresh();
     }
 
-    // Carga la escena principal del proyecto o limpia la anterior si no existe
+    // carga la escena principal definida en project.pzl o crea una vacia si no existe
     if (dock_scene_tree) {
-        const String main_scene = "res://scenes/main.pzs";
+        String main_scene = ProjectSettings::get().get_main_scene();
+        if (main_scene.empty()) {
+            main_scene = "res://scenes/main.pzs";
+        }
+
         if (dock_scene_tree->load_scene(main_scene)) {
             if (workspace_2d) {
                 workspace_2d->open_scene(main_scene);
@@ -329,8 +353,23 @@ void EditorWorkspace::open_active_project() {
     }
 }
 
+void EditorWorkspace::run_project() {
+    if (!dock_output) return;
+    if (bottom_tabs) bottom_tabs->set_current_tab(0);
+    // cadena vacia indica al runtime usar main_scene de project.pzl
+    dock_output->run_build_and_run("");
+}
+
+void EditorWorkspace::run_current_scene() {
+    if (!dock_output) return;
+    if (bottom_tabs) bottom_tabs->set_current_tab(0);
+
+    String active_scene = dock_scene_tree ? dock_scene_tree->get_scene_res_path() : "";
+    dock_output->run_build_and_run(active_scene);
+}
+
 void EditorWorkspace::set_workspace_mode(WorkspaceMode p_mode) {
-    // Bloquea el acceso visual al modo 3D mientras permanezca desactivado
+    // bloquea el acceso visual al modo 3D mientras permanezca desactivado
     if (p_mode == WorkspaceMode::Mode3D) return;
 
     current_mode = p_mode;
@@ -401,12 +440,12 @@ void EditorWorkspace::_update_responsive_layout() {
     root_margin->set_size(sz);
     root_vbox->set_size(Vector2(content_w, content_h));
 
-    // Distribuye la barra superior: menus izquierda, modos centrados y controles derecha
+    // distribuye la barra superior: menus izquierda, modos centrados y ejecucion derecha
     topbar_hbox->set_custom_minimum_size(Vector2(content_w, TOPBAR_H));
     topbar_hbox->set_size(Vector2(content_w, TOPBAR_H));
 
     float left_w  = 240.0f;
-    float right_w = 240.0f;
+    float right_w = 224.0f;
     float mid_w   = std::floor(std::max(180.0f, content_w - left_w - right_w - 24.0f));
 
     menu_hbox->set_custom_minimum_size(Vector2(left_w, 30.0f));
@@ -416,11 +455,11 @@ void EditorWorkspace::_update_responsive_layout() {
     play_hbox->set_custom_minimum_size(Vector2(right_w, 30.0f));
     play_hbox->set_size(Vector2(right_w, 30.0f));
 
-    // El arbol de SplitContainers ocupa todo el alto restante dentro del margen
+    // el arbol de SplitContainers ocupa todo el alto restante dentro del margen
     main_hsplit->set_custom_minimum_size(Vector2(content_w, body_h));
     main_hsplit->set_size(Vector2(content_w, body_h));
 
-    // Recalcula los divisores para que los docks perifericos mantengan su tamano y solo crezca el centro
+    // recalcula los divisores para que los docks perifericos mantengan su tamano y solo crezca el centro
     float main_sep     = main_hsplit->get_dragger_thickness();
     float left_col_w   = main_hsplit->get_clamped_split_offset();
     float right_area_w = std::max(420.0f, content_w - left_col_w - main_sep);
