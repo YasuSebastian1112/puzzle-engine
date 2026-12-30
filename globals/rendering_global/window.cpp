@@ -81,6 +81,22 @@ static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
 #include "platform/windows/os_windows.h"
 #endif
 
+/*utilidades internas de renderizado de escenas*/
+
+// recorre el arbol para dibujar interfaces aunque el nodo raiz sea un Node generico
+static void draw_scene_interfaces(Node* p_node, RenderingGeometry* p_geometry) {
+    if (!p_node || !p_geometry) return;
+
+    if (Interface* ui = Object::cast_to<Interface>(p_node)) {
+        ui->propagate_draw(p_geometry);
+        return;
+    }
+
+    for (Node* child : p_node->get_children()) {
+        draw_scene_interfaces(child, p_geometry);
+    }
+}
+
 /*hooks de plataforma*/
 
 void Window::enable_native_windows_snap(void* p_native_window_handle) {
@@ -146,7 +162,7 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
 
     m_game_viewport.set_base_size(p_size);
 
-    int title_padding = (type == Type::Editor) ? TITLE_BAR_HEIGHT : 0;
+    int title_padding = has_custom_title_bar() ? TITLE_BAR_HEIGHT : 0;
     Size2i physical_window_size(p_size.width, p_size.height + title_padding);
 
     size                  = physical_window_size;
@@ -282,8 +298,8 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
 #endif
     }
 
-    // carga los recursos visuales por defecto de la barra de titulo en modo editor
-    if (type == Type::Editor) {
+    // carga los recursos visuales por defecto de la barra de titulo en modo editor y juego
+    if (type == Type::Editor || type == Type::Game) {
         set_icon_from_memory(EmbeddedAssets::PUZZLE_LOGO_PNG, EmbeddedAssets::PUZZLE_LOGO_PNG_SIZE);
         m_title_bar_font = FontResource::get_default_font(14);
     }
@@ -377,7 +393,7 @@ void Window::set_size(const Size2i& p_size) {
     int clamped_w = (p_size.width < min_size.width) ? min_size.width : p_size.width;
     int clamped_h = (p_size.height < min_size.height) ? min_size.height : p_size.height;
 
-    int title_padding = (type == Type::Editor) ? TITLE_BAR_HEIGHT : 0;
+    int title_padding = has_custom_title_bar() ? TITLE_BAR_HEIGHT : 0;
     Size2i physical_size(clamped_w, clamped_h + title_padding);
 
     size = physical_size;
@@ -388,7 +404,7 @@ void Window::set_size(const Size2i& p_size) {
 
 Size2i Window::get_size() const {
     Size2i physical_size = rendering_device.get_window_size();
-    int title_padding = (type == Type::Editor) ? TITLE_BAR_HEIGHT : 0;
+    int title_padding = has_custom_title_bar() ? TITLE_BAR_HEIGHT : 0;
     int game_h = physical_size.height - title_padding;
     return Size2i(physical_size.width, game_h > 0 ? game_h : 0);
 }
@@ -399,7 +415,7 @@ void Window::set_min_size(const Size2i& p_size) {
 
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
     if (win) {
-        int title_padding = (type == Type::Editor) ? TITLE_BAR_HEIGHT : 0;
+        int title_padding = has_custom_title_bar() ? TITLE_BAR_HEIGHT : 0;
         glfwSetWindowSizeLimits(
             win,
             min_size.width,
@@ -704,7 +720,7 @@ bool Window::update_resizing() {
     int new_w = m_resize_win_start_w;
     int new_h = m_resize_win_start_h;
 
-    int title_padding = (type == Type::Editor) ? TITLE_BAR_HEIGHT : 0;
+    int title_padding = has_custom_title_bar() ? TITLE_BAR_HEIGHT : 0;
     const int min_w = min_size.width;
     const int min_h = min_size.height + title_padding;
 
@@ -807,8 +823,9 @@ void Window::process_window_interaction() {
     bool just_pressed = (mouse_left == GLFW_PRESS && m_prev_mouse_left == GLFW_RELEASE);
     m_prev_mouse_left = mouse_left;
 
-    float w     = static_cast<float>(win_sz.width);
-    bool in_bar = is_hovered && (my >= 0.0 && my <= BAR_HEIGHT);
+    bool has_bar = has_custom_title_bar();
+    float w      = static_cast<float>(win_sz.width);
+    bool in_bar  = has_bar && is_hovered && (my >= 0.0 && my <= BAR_HEIGHT);
 
     // cachea el estado hover de los controles y solicita redibujo solo si cambio visualmente
     m_hover_close = in_bar && (mx >= w - BTN_WIDTH && mx <= w);
@@ -830,15 +847,15 @@ void Window::process_window_interaction() {
     // despacha acciones de barra de titulo, bordes y doble clic al presionar el boton izquierdo
     if (just_pressed) {
         if (!m_is_dragging && m_resize_direction == ResizeDirection::None) {
-            if (type == Type::Editor && m_hover_close) {
+            if (has_bar && m_hover_close) {
                 close();
-            } else if (type == Type::Editor && m_hover_max) {
+            } else if (has_bar && m_hover_max) {
                 toggle_maximize();
-            } else if (type == Type::Editor && m_hover_min) {
+            } else if (has_bar && m_hover_min) {
                 minimize();
             } else if (hover_dir != ResizeDirection::None) {
                 start_resizing(hover_dir);
-            } else if (type == Type::Editor && in_bar) {
+            } else if (in_bar) {
                 double current_time = glfwGetTime();
                 if (current_time - m_last_titlebar_click_time <= 0.28) {
                     toggle_maximize();
@@ -1004,7 +1021,7 @@ bool Window::sync_framebuffer_and_viewports(int& r_fb_w, int& r_fb_h) {
         r_fb_h = size.height;
     }
 
-    int min_required_h = (type == Type::Editor) ? TITLE_BAR_HEIGHT : 0;
+    int min_required_h = has_custom_title_bar() ? TITLE_BAR_HEIGHT : 0;
     if (r_fb_w <= 0 || r_fb_h <= min_required_h) {
         return false;
     }
@@ -1023,7 +1040,7 @@ bool Window::sync_framebuffer_and_viewports(int& r_fb_w, int& r_fb_h) {
 void Window::update_viewports(int p_fb_w, int p_fb_h) {
     if (p_fb_w <= 0 || p_fb_h <= 0) return;
 
-    float title_h  = (type == Type::Editor) ? static_cast<float>(TITLE_BAR_HEIGHT) : 0.0f;
+    float title_h  = has_custom_title_bar() ? static_cast<float>(TITLE_BAR_HEIGHT) : 0.0f;
     float client_h = std::max(1.0f, static_cast<float>(p_fb_h) - title_h);
     float width    = static_cast<float>(p_fb_w);
 
@@ -1032,11 +1049,11 @@ void Window::update_viewports(int p_fb_w, int p_fb_h) {
 }
 
 void Window::render_frame_passes(const FrameCallback& p_frame_callback, double p_delta, int p_fb_w, int p_fb_h) {
-    int min_required_h = (type == Type::Editor) ? TITLE_BAR_HEIGHT : 0;
+    int min_required_h = has_custom_title_bar() ? TITLE_BAR_HEIGHT : 0;
     if (m_is_rendering || p_fb_w <= 0 || p_fb_h <= min_required_h) return;
 
     m_is_rendering = true;
-    clear(Color(0.08f, 0.08f, 0.10f, 1.0f));
+    clear(m_clear_color);
 
     // pase principal del lienzo de juego o escena
     m_game_viewport.bind(&rendering_device, p_fb_h);
@@ -1047,16 +1064,16 @@ void Window::render_frame_passes(const FrameCallback& p_frame_callback, double p
         m_render_callback();
     } else if (p_frame_callback) {
         p_frame_callback(p_delta);
-    } else if (Interface* root_ui = Object::cast_to<Interface>(SceneTree::get().get_root())) {
-        // flujo por defecto del motor: dibuja la raiz ui de scenetree sin requerir callbacks en main
-        root_ui->propagate_draw(&m_geometry);
+    } else if (Node* root_node = SceneTree::get().get_root()) {
+        // dibuja la raiz ui o cualquier interfaz hija aunque la raiz sea un Node generico
+        draw_scene_interfaces(root_node, &m_geometry);
     }
 
     m_geometry.flush();
     m_game_viewport.unbind(&rendering_device);
 
-    // pase secundario para la barra de titulo personalizada en modo editor
-    if (type == Type::Editor) {
+    // pase secundario para la barra de titulo personalizada (editor o juego en modo ventana)
+    if (has_custom_title_bar()) {
         m_title_bar_viewport.bind(&rendering_device, p_fb_h);
         m_geometry.begin();
         draw_title_bar(m_geometry);
@@ -1114,6 +1131,11 @@ void Window::process_frame(double p_delta) {
             float dt = static_cast<float>(p_delta);
             SceneTree::get().physics_iteration(dt);
             SceneTree::get().iteration(dt);
+
+            // respeta peticiones de salida originadas desde SceneTree::quit()
+            if (SceneTree::get().is_quit_requested()) {
+                close();
+            }
         }
 
         // fase 2: render opengl solo si hubo cambios visuales reales
@@ -1122,7 +1144,7 @@ void Window::process_frame(double p_delta) {
                           || m_needs_redraw
                           || Interface::has_redraw_pending();
 
-        if (should_render) {
+        if (should_render && !should_close()) {
             m_needs_redraw = false;
             rendering_device.make_current();
             render_frame_passes(m_frame_callback, p_delta, fb_w, fb_h);
@@ -1228,6 +1250,7 @@ void Window::set_render_callback(RenderCallback p_callback) {
 
 void Window::_bind_methods() {
     ClassDB::add_property("title",                &Window::set_title,                &Window::get_title);
+    ClassDB::add_property("clear_color",          &Window::set_clear_color,          &Window::get_clear_color);
     ClassDB::add_property("position",             &Window::set_position,             &Window::get_position);
     ClassDB::add_property("size",                 &Window::set_size,                 &Window::get_size);
     ClassDB::add_property("min_size",             &Window::set_min_size,             &Window::get_min_size);

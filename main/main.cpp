@@ -23,6 +23,7 @@
 #include "editor/docks/inspector_dock.h"
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/docks/cmake_dock.h"
+#include "editor/docks/debbuger_dock.h"
 #include "editor/create_node_dialog.h"
 
 
@@ -41,6 +42,7 @@ static void register_editor_classes() {
     ClassDB::register_class<SceneTreeDock>();
     ClassDB::register_class<InspectorDock>();
     ClassDB::register_class<CMakeDock>();
+    ClassDB::register_class<DebuggerDock>();
 }
 
 /*punto de entrada*/

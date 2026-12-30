@@ -28,14 +28,14 @@ class Window : public Object {
 public:
     /*tipos y enums*/
 
-    // Perfiles de ventana segun el uso de barra de titulo personalizada
+    // perfiles de ventana segun el uso de barra de titulo personalizada
     enum class Type {
         Editor,
         Game,
         Custom
     };
 
-    // Mascara de bits para detectar bordes y esquinas durante redimensionado manual
+    // mascara de bits para detectar bordes y esquinas durante redimensionado manual
     enum class ResizeDirection {
         None        = 0,
         Left        = 1 << 0,
@@ -48,7 +48,7 @@ public:
         BottomRight = Bottom | Right
     };
 
-    // Modos de visualizacion de la ventana
+    // modos de visualizacion de la ventana
     enum class Mode {
         Windowed,
         Minimized,
@@ -57,14 +57,14 @@ public:
         ExclusiveFullscreen
     };
 
-    // Alineacion horizontal exclusiva para el texto del titulo
+    // alineacion horizontal exclusiva para el texto del titulo
     enum class TitleAlignment {
         Left,
         Center,
         Right
     };
 
-    // Modo de fondo para la barra de titulo personalizada
+    // modo de fondo para la barra de titulo personalizada
     enum class TitleBarBackgroundMode {
         Solid,
         GradientVertical,
@@ -72,7 +72,7 @@ public:
         StyleBox
     };
 
-    // Callbacks de ciclo de frame: unificado (legado) o separados en logica y render
+    // callbacks de ciclo de frame: unificado (legado) o separados en logica y render
     using FrameCallback  = std::function<void(double delta)>;
     using UpdateCallback = std::function<void(double delta)>;
     using RenderCallback = std::function<void()>;
@@ -86,11 +86,12 @@ private:
     bool m_icon_loaded = false;
     bool m_show_icon = true;
     bool m_is_rendering = false;
+    Color m_clear_color = Color(0.08f, 0.08f, 0.10f, 1.0f);
 
     /*modo de bajo consumo*/
     bool m_low_processor_mode = false;
-    bool m_needs_redraw = true;  // Requiere pase OpenGL + swap_buffers
-    bool m_needs_update = true;  // Requiere solo pase de logica/input
+    bool m_needs_redraw = true;  // requiere pase opengl + swap_buffers
+    bool m_needs_update = true;  // requiere solo pase de logica/input
     double m_idle_sleep_seconds = 0.25;
 
     /*personalizacion de barra de titulo*/
@@ -195,15 +196,22 @@ public:
     void set_idle_sleep_seconds(double p_sec)   { m_idle_sleep_seconds = (p_sec > 0.01) ? p_sec : 0.01; }
     double get_idle_sleep_seconds() const       { return m_idle_sleep_seconds; }
 
-    // Solicita pase completo de logica y render OpenGL
+    // solicita pase completo de logica y render opengl
     void request_redraw()                       { m_needs_redraw = true; m_needs_update = true; }
-    // Solicita solo pase de logica/input (omite OpenGL si ningun nodo llama a queue_redraw)
+    // solicita solo pase de logica/input (omite opengl si ningun nodo llama a queue_redraw)
     void request_update()                       { m_needs_update = true; }
-    // Indica al bucle principal si la ventana tiene trabajo pendiente (input o redibujo)
+    // indica al bucle principal si la ventana tiene trabajo pendiente (input o redibujo)
     bool needs_redraw() const                   { return m_needs_redraw || m_needs_update; }
     bool needs_visual_redraw() const            { return m_needs_redraw; }
 
     /*propiedades de ventana*/
+    bool has_custom_title_bar() const {
+        return (type == Type::Editor || type == Type::Game) && !is_fullscreen();
+    }
+
+    void set_clear_color(const Color& p_color) { m_clear_color = p_color; request_redraw(); }
+    Color get_clear_color() const              { return m_clear_color; }
+
     void set_position(const Point2i& p_pos);
     Point2i get_position() const;
 
