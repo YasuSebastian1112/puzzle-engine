@@ -34,7 +34,7 @@ EngineConsole::EngineConsole() {
     });
 
 #ifdef _WIN32
-    // Configura la consola de Windows en UTF-8 y habilita secuencias ANSI
+    // configura la consola de windows en utf-8 y habilita secuencias ansi
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 
@@ -59,7 +59,7 @@ void EngineConsole::start(bool p_enable_std_input) {
     std_input_enabled = p_enable_std_input;
     is_running = true;
 
-    // Solo lanza hilo lector de std::cin cuando se utiliza la terminal del sistema
+    // solo lanza hilo lector de std::cin cuando se utiliza la terminal del sistema
     if (std_input_enabled) {
         render_ui();
         input_thread = std::thread(&EngineConsole::read_input_loop, this);
@@ -88,8 +88,12 @@ void EngineConsole::set_external_output_callback(CommandDispatcher::OutputCallba
     external_output = std::move(p_callback);
 }
 
+void EngineConsole::set_on_clear_callback(std::function<void()> p_callback) {
+    std::lock_guard<std::mutex> lock(log_mutex);
+    on_clear_callback = std::move(p_callback);
+}
+
 void EngineConsole::record_output(const std::string& p_text, CommandDispatcher::LogLevel p_level) {
-    // Almacena la salida en el buffer interno para consumo de la interfaz grafica
     CommandDispatcher::OutputCallback ext_cb;
     {
         std::lock_guard<std::mutex> lock(log_mutex);
@@ -104,7 +108,6 @@ void EngineConsole::record_output(const std::string& p_text, CommandDispatcher::
         ext_cb(p_text, p_level);
     }
 
-    // Imprime tambien en la terminal del sistema cuando el modo nativo esta activo
     if (std_input_enabled) {
         const char* color = ANSI_WHITE;
         switch (p_level) {
@@ -129,8 +132,15 @@ std::vector<std::string> EngineConsole::get_history() const {
 }
 
 void EngineConsole::clear_log() {
-    std::lock_guard<std::mutex> lock(log_mutex);
-    log_buffer.clear();
+    std::function<void()> clear_cb;
+    {
+        std::lock_guard<std::mutex> lock(log_mutex);
+        log_buffer.clear();
+        clear_cb = on_clear_callback;
+    }
+    if (clear_cb) {
+        clear_cb();
+    }
 }
 
 /*terminal nativa*/
@@ -217,11 +227,17 @@ void EngineConsole::render_ui() {
     print_prompt_box();
 }
 
-void EngineConsole::print_history() const {
-    std::lock_guard<std::mutex> lock(history_mutex);
-    std::cout << ANSI_YELLOW << "Historial completo de comandos:\n" << ANSI_RESET;
-    for (size_t i = 0; i < command_history.size(); ++i) {
-        std::cout << ANSI_GRAY << "  [" << (i + 1) << "] " << ANSI_WHITE << command_history[i] << ANSI_RESET << "\n";
+void EngineConsole::print_history() {
+    // copia el historial y lo emite via record_output para funcionar tambien en consola ui
+    std::vector<std::string> snapshot;
+    {
+        std::lock_guard<std::mutex> lock(history_mutex);
+        snapshot = command_history;
+    }
+
+    record_output("Historial completo de comandos (" + std::to_string(snapshot.size()) + "):", CommandDispatcher::LogLevel::Info);
+    for (size_t i = 0; i < snapshot.size(); ++i) {
+        record_output("  [" + std::to_string(i + 1) + "] " + snapshot[i], CommandDispatcher::LogLevel::Normal);
     }
 }
 
@@ -261,7 +277,6 @@ void EngineConsole::process_commands() {
                       << "  └─────────────────────────────────────────────────────────────┘\n" << ANSI_RESET;
         }
 
-        // Limpia pantalla y buffer preservando historial
         if (cmd == "/clear") {
             {
                 std::lock_guard<std::mutex> lock(history_mutex);
@@ -272,7 +287,6 @@ void EngineConsole::process_commands() {
             continue;
         }
 
-        // Limpia pantalla, buffer e historial completo
         if (cmd == "/clearall") {
             clear_history();
             clear_log();

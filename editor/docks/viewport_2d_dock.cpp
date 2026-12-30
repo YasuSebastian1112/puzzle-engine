@@ -27,7 +27,7 @@ class Viewport2DCanvas : public Interface {
     CLASS_TYPE(Viewport2DCanvas, Interface);
 
 public:
-    // Los 8 puntos de agarre de redimensionado estilo Godot (4 esquinas + 4 bordes)
+    // los 8 puntos de agarre de redimensionado estilo godot (4 esquinas + 4 bordes)
     enum class ResizeHandle : int {
         None = -1,
         TopLeft = 0,
@@ -61,10 +61,10 @@ public:
 
     virtual Vector2 get_minimum_size() const override {
         Vector2 custom = get_custom_minimum_size();
-        return Vector2(std::max(160.0f, custom.x), std::max(120.0f, custom.y));
+        return Vector2(std::max(120.0f, custom.x), std::max(80.0f, custom.y));
     }
 
-    // Calcula las posiciones en mundo de los 8 puntos de agarre aplicando la rotacion global del nodo
+    // calcula las posiciones en mundo de los 8 puntos de agarre aplicando la rotacion global del nodo
     static std::array<Vector2, 8> _get_handle_positions(const Interface* p_ui) {
         Rect2 r = p_ui->get_global_rect();
         float x0 = r.position.x;
@@ -88,7 +88,7 @@ public:
         return pts;
     }
 
-    // Detecta si el cursor cae sobre alguno de los 8 puntos de agarre rotados del nodo seleccionado
+    // detecta si el cursor cae sobre alguno de los 8 puntos de agarre rotados del nodo seleccionado
     ResizeHandle _hit_test_handle(const Vector2& p_world_pt) const {
         if (!selected_node || selected_node->is_editor_locked()) return ResizeHandle::None;
         Interface* sel_ui = Object::cast_to<Interface>(selected_node);
@@ -106,7 +106,7 @@ public:
         return ResizeHandle::None;
     }
 
-    // Busca el nodo visible mas arriba (ultimo dibujado) respetando su rotacion via Interface::has_point
+    // busca el nodo visible mas arriba (ultimo dibujado) respetando su rotacion via Interface::has_point
     Node* _pick_node_recursive(Node* p_node, const Vector2& p_world_pt) const {
         if (!p_node) return nullptr;
 
@@ -171,9 +171,9 @@ public:
         float step = (guides_ptr && guides_ptr->base_grid_step > 0.0f) ? guides_ptr->base_grid_step : 8.0f;
         auto snap_val = [&](float v) { return snap_enabled ? std::round(v / step) * step : v; };
 
-        // 1. Redimensionado directo desde cualquiera de los 8 puntos de agarre
+        // 1. redimensionado directo desde cualquiera de los 8 puntos de agarre
         if (active_handle != ResizeHandle::None && has_size_prop) {
-            // Proyecta el desplazamiento al espacio local del nodo cuando esta rotado
+            // proyecta el desplazamiento al espacio local del nodo cuando esta rotado
             Vector2 local_delta = delta;
             if (std::abs(start_rot) > 0.0001f) {
                 float c = std::cos(-start_rot);
@@ -237,7 +237,7 @@ public:
         Vector2 mouse_pos = Input::get_mouse_position();
         cursor_inside = rect.has_point(mouse_pos);
 
-        // Actualiza coordenadas de mundo y transformacion activa al mover el cursor
+        // actualiza coordenadas de mundo y transformacion activa al mover el cursor
         if (ev.type == Input::EventType::MouseMotion) {
             if (cursor_inside) {
                 cursor_world_pos = camera_ctrl.screen_to_world(mouse_pos, rect);
@@ -248,7 +248,7 @@ public:
             return;
         }
 
-        // Seleccion, agarre de puntos de escala y fin de transformacion con clic izquierdo
+        // seleccion, agarre de puntos de escala y fin de transformacion con clic izquierdo
         if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left) {
             if (ev.pressed) {
                 if (!Input::is_input_handled() && cursor_inside &&
@@ -256,7 +256,7 @@ public:
                     cursor_world_pos = camera_ctrl.screen_to_world(mouse_pos, rect);
                     grab_focus();
 
-                    // Prioriza los 8 puntos de agarre si hay un nodo seleccionado
+                    // prioriza los 8 puntos de agarre si hay un nodo seleccionado
                     ResizeHandle hit_handle = _hit_test_handle(cursor_world_pos);
                     if (hit_handle != ResizeHandle::None) {
                         _begin_transform(cursor_world_pos, hit_handle);
@@ -290,7 +290,7 @@ public:
         if (!is_visible_in_tree()) return;
 
         Rect2 rect = get_global_rect();
-        // El paneo y zoom de camara usan clic medio, derecho, rueda o Espacio + izquierdo
+        // el paneo y zoom de camara usan clic medio, derecho, rueda o espacio + izquierdo
         if (camera_ctrl.process_input(rect, false, p_delta)) {
             if (cursor_inside) {
                 cursor_world_pos = camera_ctrl.screen_to_world(Input::get_mouse_position(), rect);
@@ -366,7 +366,7 @@ public:
 
                 _draw_scene_recursive(scene_root, p_geometry);
 
-                // Contorno de seleccion, rotacion y 8 puntos de agarre rotados estilo Godot
+                // contorno de seleccion, rotacion y 8 puntos de agarre rotados estilo godot
                 if (selected_node) {
                     if (Interface* sel_ui = Object::cast_to<Interface>(selected_node)) {
                         Rect2 sel_r    = sel_ui->get_global_rect();
@@ -378,7 +378,7 @@ public:
                             ? Color(0.95f, 0.25f, 0.25f, 0.95f)
                             : Color(1.0f, 0.55f, 0.20f, 0.95f);
 
-                        // Dibuja el contorno usando la pila de rotacion para que coincida exactamente con el nodo
+                        // dibuja el contorno usando la pila de rotacion para que coincida exactamente con el nodo
                         bool pushed_rot = (std::abs(rot) > 0.0001f);
                         if (pushed_rot) {
                             p_geometry->push_rotation_around(pivot, rot);
@@ -388,7 +388,7 @@ public:
                             p_geometry->pop_transform();
                         }
 
-                        // Linea guia desde el pivote hacia el cursor durante la rotacion activa
+                        // linea guia desde el pivote hacia el cursor durante la rotacion activa
                         if (transforming_node && tool_mode == Viewport2DDock::ToolMode::Rotate) {
                             p_geometry->draw_line(pivot, cursor_world_pos, Color(0.95f, 0.85f, 0.25f, 0.9f), border_w);
                             p_geometry->draw_circle(pivot, 3.5f * inv_z, Color(0.95f, 0.85f, 0.25f, 0.95f), true, 12);
@@ -435,6 +435,7 @@ void Viewport2DCanvas::_bind_methods() {}
 
 Viewport2DDock::Viewport2DDock(const String& p_title)
     : EditorDock(p_title, "") {
+    set_clip_contents(true);
     clear_placeholder();
     _build_ui();
     new_scene("EscenaPrincipal");
@@ -446,9 +447,16 @@ void Viewport2DDock::_build_ui() {
 
     /*barra de pestanas de escenas activas*/
 
+    // contenedor de recorte con ancho minimo 0 para permitir encoger el dock sin empujar el splitter
+    scene_tabs_clip = new Interface("VP2DSceneTabsClip");
+    scene_tabs_clip->set_clip_contents(true);
+    scene_tabs_clip->set_h_size_flags(Interface::SizeFlags::ExpandFill);
+    scene_tabs_clip->set_custom_minimum_size(Vector2(0.0f, 24.0f));
+    content_vbox->add_child(scene_tabs_clip);
+
     scene_tabs_hbox = new HBoxContainer("VP2DSceneTabsBar");
     scene_tabs_hbox->set_separation(4.0f);
-    content_vbox->add_child(scene_tabs_hbox);
+    scene_tabs_clip->add_child(scene_tabs_hbox);
 
     scene_tabs_list_hbox = new HBoxContainer("VP2DSceneTabsList");
     scene_tabs_list_hbox->set_separation(4.0f);
@@ -462,9 +470,15 @@ void Viewport2DDock::_build_ui() {
 
     /*barra superior de herramientas 2D*/
 
+    toolbar_clip = new Interface("VP2DToolbarClip");
+    toolbar_clip->set_clip_contents(true);
+    toolbar_clip->set_h_size_flags(Interface::SizeFlags::ExpandFill);
+    toolbar_clip->set_custom_minimum_size(Vector2(0.0f, 26.0f));
+    content_vbox->add_child(toolbar_clip);
+
     toolbar_hbox = new HBoxContainer("VP2DToolbar");
     toolbar_hbox->set_separation(4.0f);
-    content_vbox->add_child(toolbar_hbox);
+    toolbar_clip->add_child(toolbar_hbox);
 
     auto make_btn = [this](const String& p_id, const String& p_text, float p_w) {
         Button* b = new Button(p_id);
@@ -489,11 +503,14 @@ void Viewport2DDock::_build_ui() {
     btn_zoom_reset    = make_btn("VP2DZoomReset",  "100%",    50.0f);
     btn_zoom_in       = make_btn("VP2DZoomIn",     "+",       26.0f);
 
+    // ocupa automaticamente el espacio sobrante a la derecha de la barra mediante ExpandFill
     lbl_coords = new Label("VP2DCoordsLabel");
     lbl_coords->set_font(FontResource::get_default_font(12));
     lbl_coords->set_font_color(EditorTheme::TEXT_SECONDARY);
     lbl_coords->set_horizontal_alignment(Label::ALIGN_RIGHT);
     lbl_coords->set_vertical_alignment(Label::VALIGN_CENTER);
+    lbl_coords->set_h_size_flags(Interface::SizeFlags::ExpandFill);
+    lbl_coords->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     lbl_coords->set_text("X: 0  Y: 0");
     toolbar_hbox->add_child(lbl_coords);
 
@@ -501,6 +518,8 @@ void Viewport2DDock::_build_ui() {
 
     canvas = new Viewport2DCanvas("VP2DCanvas");
     canvas->guides_ptr = &guide_settings;
+    canvas->set_h_size_flags(Interface::SizeFlags::ExpandFill);
+    canvas->set_v_size_flags(Interface::SizeFlags::ExpandFill);
     content_vbox->add_child(canvas);
 
     /*eventos*/
@@ -602,7 +621,7 @@ bool Viewport2DDock::open_scene(const String& p_res_path) {
 void Viewport2DDock::select_scene(int p_index) {
     if (p_index < 0 || p_index >= static_cast<int>(scene_tabs.size())) return;
 
-    // Guarda el estado de camara de la escena anterior antes de cambiar
+    // guarda el estado de camara de la escena anterior antes de cambiar
     if (canvas && active_scene_index >= 0 && active_scene_index < static_cast<int>(scene_tabs.size())) {
         scene_tabs[static_cast<size_t>(active_scene_index)].camera_state = canvas->camera_ctrl.save_state();
     }
@@ -623,7 +642,7 @@ void Viewport2DDock::select_scene(int p_index) {
 
 void Viewport2DDock::close_scene(int p_index) {
     if (p_index < 0 || p_index >= static_cast<int>(scene_tabs.size())) return;
-    if (scene_tabs.size() <= 1) return; // Mantiene al menos una escena activa
+    if (scene_tabs.size() <= 1) return; // mantiene al menos una escena activa
 
     scene_tabs.erase(scene_tabs.begin() + p_index);
     int next = std::min(p_index, static_cast<int>(scene_tabs.size()) - 1);
@@ -733,14 +752,14 @@ void Viewport2DDock::_refresh_toolbar_styles() {
 void Viewport2DDock::_update_status_labels(float p_delta) {
     if (!canvas) return;
 
-    // Actualiza el boton de porcentaje solo cuando el zoom entero cambia
+    // actualiza el boton de porcentaje solo cuando el zoom entero cambia
     int pct = static_cast<int>(std::round(canvas->camera_ctrl.get_zoom_scalar() * 100.0f));
     if (btn_zoom_reset && pct != last_zoom_pct) {
         last_zoom_pct = pct;
         btn_zoom_reset->set_text(std::to_string(pct) + "%");
     }
 
-    // Limita el refresco de coordenadas a ~12 Hz para no disparar OpenGL a 60 FPS al pasear el cursor
+    // limita el refresco de coordenadas a ~12 hz para no disparar opengl a 60 fps al pasear el cursor
     if (lbl_coords && canvas->cursor_inside) {
         coords_update_timer += p_delta;
         if (coords_update_timer >= 0.08f) {
@@ -760,36 +779,24 @@ void Viewport2DDock::_update_status_labels(float p_delta) {
 /*layout adaptable y procesamiento*/
 
 void Viewport2DDock::_update_responsive_layout() {
-    if (!scene_tabs_hbox || !toolbar_hbox || !canvas) return;
+    if (!scene_tabs_clip || !scene_tabs_hbox || !toolbar_clip || !toolbar_hbox || !canvas) return;
 
     Vector2 sz = get_size();
     if (sz.x <= 1.0f || sz.y <= 1.0f || sz == last_layout_size) return;
     last_layout_size = sz;
 
-    constexpr float PAD_X   = 16.0f;
-    constexpr float PAD_Y   = 16.0f;
-    constexpr float TABS_H  = 24.0f;
-    constexpr float BAR_H   = 26.0f;
-    constexpr float V_SEPS  = 8.0f;
+    constexpr float PAD_X  = 16.0f;
+    constexpr float TABS_H = 24.0f;
+    constexpr float BAR_H  = 26.0f;
 
-    float inner_w  = std::floor(std::max(200.0f, sz.x - PAD_X));
-    float inner_h  = std::floor(std::max(140.0f, sz.y - PAD_Y));
-    float canvas_h = std::floor(std::max(80.0f, inner_h - TABS_H - BAR_H - V_SEPS));
+    float inner_w = std::floor(std::max(120.0f, sz.x - PAD_X));
 
-    scene_tabs_hbox->set_custom_minimum_size(Vector2(0.0f, TABS_H));
+    // ajusta los contenedores internos al ancho visible; ExpandFill resuelve alto y coordenadas
     scene_tabs_hbox->set_size(Vector2(inner_w, TABS_H));
+    scene_tabs_hbox->queue_sort();
 
-    toolbar_hbox->set_custom_minimum_size(Vector2(0.0f, BAR_H));
     toolbar_hbox->set_size(Vector2(inner_w, BAR_H));
-
-    // Espacio restante de la toolbar para las coordenadas del cursor
-    float tools_w = 44.0f + 58.0f + 54.0f + 64.0f + 56.0f + 48.0f + 46.0f + 66.0f + 26.0f + 50.0f + 26.0f + (4.0f * 11.0f);
-    float coords_w = std::floor(std::max(60.0f, inner_w - tools_w));
-    lbl_coords->set_custom_minimum_size(Vector2(0.0f, BAR_H));
-    lbl_coords->set_size(Vector2(coords_w, BAR_H));
-
-    canvas->set_custom_minimum_size(Vector2(0.0f, canvas_h));
-    canvas->set_size(Vector2(inner_w, canvas_h));
+    toolbar_hbox->queue_sort();
 
     content_vbox->queue_sort();
     queue_redraw();
@@ -804,7 +811,7 @@ void Viewport2DDock::_process(float p_delta) {
 void Viewport2DDock::_apply_toolbar_btn(Button* p_btn, bool p_active) {
     if (!p_btn) return;
 
-    // Reutiliza instancias compartidas de StyleBox para evitar asignaciones al alternar herramientas
+    // reutiliza instancias compartidas de stylebox para evitar asignaciones al alternar herramientas
     static Ref<StyleBox> active_normal   = EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_MID, 1.0f, 4.0f);
     static Ref<StyleBox> active_hover    = EditorTheme::make_flat(EditorTheme::ACCENT_MID, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f);
     static Ref<StyleBox> active_pressed  = EditorTheme::make_flat(EditorTheme::ACCENT_LIGHT, EditorTheme::TEXT_MAIN, 1.0f, 4.0f);

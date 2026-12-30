@@ -22,7 +22,9 @@
 #include "editor/docks/viewport_2d_dock.h"
 #include "editor/docks/inspector_dock.h"
 #include "editor/docks/scene_tree_dock.h"
+#include "editor/docks/cmake_dock.h"
 #include "editor/create_node_dialog.h"
+
 
 /*registro de clases del editor*/
 
@@ -38,6 +40,7 @@ static void register_editor_classes() {
     ClassDB::register_class<CreateNodeDialog>();
     ClassDB::register_class<SceneTreeDock>();
     ClassDB::register_class<InspectorDock>();
+    ClassDB::register_class<CMakeDock>();
 }
 
 /*punto de entrada*/

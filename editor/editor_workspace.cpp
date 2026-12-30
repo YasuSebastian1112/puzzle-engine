@@ -13,6 +13,7 @@
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/docks/viewport_2d_dock.h"
 #include "editor/docks/inspector_dock.h"
+#include "editor/docks/cmake_dock.h"
 #include "classes/interface/margin_container.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/split_container.h"
@@ -204,7 +205,7 @@ void EditorWorkspace::_build_dock_layout() {
     bottom_tabs->set_custom_minimum_size(Vector2(280.0f, 110.0f));
     center_vsplit->add_child(bottom_tabs);
 
-    dock_output = new EditorDock("Salida", "Consola de salida y compilacion CMake");
+    dock_output = new CMakeDock("Salida");
     bottom_tabs->add_child(dock_output);
 
     dock_debugger = new EditorDock("Depurador", "Eventos y depuracion en ejecucion");

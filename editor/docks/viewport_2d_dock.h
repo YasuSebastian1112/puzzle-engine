@@ -68,12 +68,14 @@ private:
         EditorCamera2DController::CameraState camera_state;
     };
 
-    /*barra de pestanas de escenas*/
+    /*barra de pestanas de escenas (envuelta en clip para no forzar ancho minimo)*/
+    Interface* scene_tabs_clip = nullptr;
     HBoxContainer* scene_tabs_hbox = nullptr;
     HBoxContainer* scene_tabs_list_hbox = nullptr;
     Button* btn_new_scene = nullptr;
 
-    /*barra superior de herramientas*/
+    /*barra superior de herramientas (envuelta en clip para no desbordar el dock)*/
+    Interface* toolbar_clip = nullptr;
     HBoxContainer* toolbar_hbox = nullptr;
     Button* btn_tool_select = nullptr;
     Button* btn_tool_move = nullptr;
@@ -102,7 +104,7 @@ private:
     bool snap_enabled = false;
     Viewport2DGuides::Settings guide_settings;
 
-    // Cache de coordenadas y zoom para evitar formatear texto y redibujar sin cambios
+    // cache de coordenadas y zoom para evitar formatear texto y redibujar sin cambios
     int last_zoom_pct = -1;
     int last_coord_x = 0;
     int last_coord_y = 0;
