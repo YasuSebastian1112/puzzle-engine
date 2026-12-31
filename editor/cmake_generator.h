@@ -22,7 +22,7 @@ public:
         String& r_out_error
     );
 
-    // regenera unicamente el archivo reservado .puzzle/cmake/PuzzleSDK.cmake
+    // regenera los archivos reservados (.puzzle/cmake/ y .puzzle/web/)
     static bool ensure_sdk_files(
         const String& p_project_root,
         String& r_out_error
@@ -41,5 +41,7 @@ public:
     static String build_header(const String& p_project_name, const String& p_author, const String& p_subtitle);
     static String build_root_cmake(const String& p_project_name, const String& p_author, const String& p_target_name);
     static String build_sdk_cmake();
+    static String build_web_stage_cmake();
+    static String build_web_shell_html();
     static String build_module_cmake(const String& p_project_name, const String& p_author, const String& p_target_name);
 };

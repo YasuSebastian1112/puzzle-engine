@@ -17,6 +17,10 @@
 #include "platform/windows/os_windows.h"
 #endif
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
+
 /*ciclo de vida*/
 
 RenderingGlobal& RenderingGlobal::get() {
@@ -103,106 +107,140 @@ void RenderingGlobal::clear_screen(const Color& p_color) {
 
 /*bucle principal*/
 
+bool RenderingGlobal::_step_frame(const GlobalUpdateCallback& p_global_update, ClosePolicy p_close_policy) {
+    if (!m_running || windows.empty()) return false;
+
+    // prepara el estado de entrada antes de recibir los nuevos eventos del sistema operativo
+    
+#if !defined(__EMSCRIPTEN__)
+    
+    Input::update();
+    // verifica si todas las ventanas activas usan modo de bajo consumo y estan en reposo
+    bool all_low_processor = true;
+    bool any_needs_work    = Interface::has_redraw_pending();
+    double min_idle_sleep  = 0.5;
+
+    for (const auto& win : windows) {
+        if (!win) continue;
+        if (!win->is_low_processor_mode()) {
+            all_low_processor = false;
+            break;
+        }
+        if (win->needs_redraw()) {
+            any_needs_work = true;
+        }
+        min_idle_sleep = std::min(min_idle_sleep, win->get_idle_sleep_seconds());
+    }
+
+    // duerme el hilo hasta que llegue un evento o expire el tiempo de reposo
+    if (all_low_processor && !any_needs_work && windows[0]) {
+        windows[0]->wait_events_timeout(min_idle_sleep);
+    } else {
+        poll_events();
+    }
+
+    // consume la bandera global de ui una sola vez por ciclo y la transfiere a la ventana primaria
+    bool ui_requested_redraw = Interface::consume_redraw_pending();
+    if (ui_requested_redraw && !windows.empty() && windows[0]) {
+        windows[0]->request_redraw();
+    }
+
+    // si todas las ventanas siguen en reposo tras el timeout, omite el frame y vuelve a dormir
+    if (all_low_processor) {
+        bool woke_with_work = ui_requested_redraw;
+        for (const auto& win : windows) {
+            if (!win) continue;
+            if (win->should_close() || win->needs_redraw()) {
+                woke_with_work = true;
+                break;
+            }
+        }
+        if (!woke_with_work) {
+            return true;
+        }
+    }
+#else
+    poll_events();
+    if (Interface::consume_redraw_pending() && !windows.empty() && windows[0]) {
+        windows[0]->request_redraw();
+    }
+#endif
+
+    Time::update();
+    double delta = Time::get_process_delta();
+
+    // evalua la politica de cierre antes de purgar ventanas cerradas
+    if (p_close_policy == ClosePolicy::WhenPrimaryClosed) {
+        if (!windows[0] || windows[0]->should_close()) {
+            return false;
+        }
+    } else if (p_close_policy == ClosePolicy::WhenAnyClosed) {
+        bool any_closed = std::any_of(windows.begin(), windows.end(),
+            [](const std::shared_ptr<Window>& w) { return !w || w->should_close(); });
+        if (any_closed) {
+            return false;
+        }
+    }
+
+    // remueve ventanas secundarias que hayan sido cerradas durante el frame
+    windows.erase(
+        std::remove_if(windows.begin(), windows.end(),
+            [](const std::shared_ptr<Window>& w) { return !w || w->should_close(); }),
+        windows.end()
+    );
+
+    if (windows.empty()) return false;
+
+    if (p_global_update) {
+        p_global_update(delta);
+    }
+
+    active_windows_scratch = windows;
+    for (auto& win : active_windows_scratch) {
+        if (win && !win->should_close()) {
+            win->process_frame(delta);
+        }
+    }
+
+    #if defined(__EMSCRIPTEN__)
+    // en Web los eventos DOM llegan entre frames; limpia just_pressed/just_released al terminar
+    Input::update();
+    #endif
+
+    return true;
+}
+
+#if defined(__EMSCRIPTEN__)
+void RenderingGlobal::_emscripten_main_loop(void* p_arg) {
+    auto* self = static_cast<RenderingGlobal*>(p_arg);
+    if (!self) return;
+
+    if (!self->_step_frame(self->web_update_cb, self->web_close_policy)) {
+        emscripten_cancel_main_loop();
+        self->shutdown();
+    }
+}
+#endif
+
 void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_close_policy) {
     if (windows.empty()) return;
 
+    Time::init();
+    m_running = true;
+
+#if defined(__EMSCRIPTEN__)
+    web_update_cb    = std::move(p_global_update);
+    web_close_policy = p_close_policy;
+    // delega el ritmo de cuadros a requestAnimationFrame del navegador
+    emscripten_set_main_loop_arg(_emscripten_main_loop, this, 0, 1);
+#else
 #if defined(_WIN32)
     // eleva la resolucion del temporizador del sistema para estabilizar el frame pacing
     OSWindows::initialize_system_timer();
     uint32_t startup_warmup_frames = 0;
 #endif
 
-    Time::init();
-    m_running = true;
-
-    // buffer reutilizable para iterar ventanas sin realocar memoria en cada frame
-    std::vector<std::shared_ptr<Window>> active_windows;
-
-    while (m_running && !windows.empty()) {
-        // prepara el estado de entrada antes de recibir los nuevos eventos del sistema operativo
-        Input::update();
-
-        // verifica si todas las ventanas activas usan modo de bajo consumo y estan en reposo
-        bool all_low_processor = true;
-        bool any_needs_work    = Interface::has_redraw_pending();
-        double min_idle_sleep  = 0.5;
-
-        for (const auto& win : windows) {
-            if (!win) continue;
-            if (!win->is_low_processor_mode()) {
-                all_low_processor = false;
-                break;
-            }
-            if (win->needs_redraw()) {
-                any_needs_work = true;
-            }
-            min_idle_sleep = std::min(min_idle_sleep, win->get_idle_sleep_seconds());
-        }
-
-        // duerme el hilo hasta que llegue un evento o expire el tiempo de reposo
-        if (all_low_processor && !any_needs_work && windows[0]) {
-            windows[0]->wait_events_timeout(min_idle_sleep);
-        } else {
-            poll_events();
-        }
-
-        // consume la bandera global de ui una sola vez por ciclo y la transfiere a la ventana primaria
-        bool ui_requested_redraw = Interface::consume_redraw_pending();
-        if (ui_requested_redraw && !windows.empty() && windows[0]) {
-            windows[0]->request_redraw();
-        }
-
-        // si todas las ventanas siguen en reposo tras el timeout, omite el frame y vuelve a dormir
-        if (all_low_processor) {
-            bool woke_with_work = ui_requested_redraw;
-            for (const auto& win : windows) {
-                if (!win) continue;
-                if (win->should_close() || win->needs_redraw()) {
-                    woke_with_work = true;
-                    break;
-                }
-            }
-            if (!woke_with_work) {
-                continue;
-            }
-        }
-
-        Time::update();
-        double delta = Time::get_process_delta();
-
-        // evalua la politica de cierre antes de purgar ventanas cerradas
-        if (p_close_policy == ClosePolicy::WhenPrimaryClosed) {
-            if (!windows[0] || windows[0]->should_close()) {
-                break;
-            }
-        } else if (p_close_policy == ClosePolicy::WhenAnyClosed) {
-            bool any_closed = std::any_of(windows.begin(), windows.end(),
-                [](const std::shared_ptr<Window>& w) { return !w || w->should_close(); });
-            if (any_closed) {
-                break;
-            }
-        }
-
-        // remueve ventanas secundarias que hayan sido cerradas durante el frame
-        windows.erase(
-            std::remove_if(windows.begin(), windows.end(),
-                [](const std::shared_ptr<Window>& w) { return !w || w->should_close(); }),
-            windows.end()
-        );
-
-        if (windows.empty()) break;
-
-        if (p_global_update) {
-            p_global_update(delta);
-        }
-
-        active_windows = windows;
-        for (auto& win : active_windows) {
-            if (win && !win->should_close()) {
-                win->process_frame(delta);
-            }
-        }
-
+    while (_step_frame(p_global_update, p_close_policy)) {
 #if defined(_WIN32)
         // purga el working set tras los primeros frames de inicializacion del driver grafico
         if (startup_warmup_frames < 3) {
@@ -212,7 +250,6 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
             }
         }
 #endif
-
         // limita siempre a los fps objetivo tras procesar un frame (evita picos al mover el mouse)
         Time::delay_to_target_fps();
     }
@@ -221,5 +258,6 @@ void RenderingGlobal::run(GlobalUpdateCallback p_global_update, ClosePolicy p_cl
 
 #if defined(_WIN32)
     OSWindows::restore_system_timer();
+#endif
 #endif
 }

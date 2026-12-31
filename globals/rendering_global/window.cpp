@@ -7,7 +7,7 @@
 
 #include "window.h"
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
 // aisla tipos globales de xlib para evitar colisiones con las clases del motor
 #define Window X11Window
 #define Time X11Time
@@ -23,10 +23,12 @@
 /*soporte nativo x11*/
 
 // delega el arrastre o redimensionado al gestor de ventanas x11 mediante protocolo ewmh
-static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
+static bool x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
     Display* display = glfwGetX11Display();
+    if (!display) return false; // respaldo automatico en sesiones Wayland
+
     X11Window x11_win = glfwGetX11Window(p_win);
-    if (!display || !x11_win) return;
+    if (!x11_win) return false;
 
     X11Window root_ret, child_ret;
     int root_x = 0, root_y = 0, win_x = 0, win_y = 0;
@@ -50,6 +52,7 @@ static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
 
     XSendEvent(display, DefaultRootWindow(display), False, SubstructureRedirectMask | SubstructureNotifyMask, &xev);
     XFlush(display);
+    return true;
 }
 
 #undef None
@@ -62,6 +65,7 @@ static void x11_start_moveresize(GLFWwindow* p_win, int p_direction) {
 #undef Button3
 #undef Button4
 #undef Button5
+#include "platform/linux/os_linux.h"
 #endif
 
 #include <GLFW/glfw3.h>
@@ -210,6 +214,7 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
 
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
     if (win) {
+#if !defined(__EMSCRIPTEN__)
         set_min_size(min_size);
         rendering_device.set_vsync(vsync);
 
@@ -220,6 +225,7 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
         m_cursor_nesw    = glfwCreateStandardCursor(GLFW_RESIZE_NESW_CURSOR);
         m_cursor_nwse    = glfwCreateStandardCursor(GLFW_RESIZE_NWSE_CURSOR);
         m_current_cursor = m_cursor_arrow;
+#endif
 
         glfwSetWindowUserPointer(win, this);
 
@@ -313,9 +319,12 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
             Input::on_mouse_scrolled_event(xoffset, yoffset);
         });
 
-        glfwSetKeyCallback(win, [](GLFWwindow* p_win, int key, int, int action, int) {
+        glfwSetKeyCallback(win, [](GLFWwindow* p_win, int key, int, int action, int mods) {
             if (Window* self = static_cast<Window*>(glfwGetWindowUserPointer(p_win))) {
                 self->request_update();
+                if (self->_handle_platform_key_shortcut(key, action, mods)) {
+                    return;
+                }
             }
             Input::on_key_event(key, action);
         });
@@ -333,11 +342,13 @@ bool Window::initialize(const String& p_title, const Size2i& p_size, const Point
 #endif
     }
 
+#if !defined(__EMSCRIPTEN__)
     // carga los recursos visuales por defecto de la barra de titulo en modo editor y juego
     if (type == Type::Editor || type == Type::Game) {
         set_icon_from_memory(EmbeddedAssets::PUZZLE_LOGO_PNG, EmbeddedAssets::PUZZLE_LOGO_PNG_SIZE);
         m_title_bar_font = FontResource::get_default_font(14);
     }
+#endif
 
     update_viewports(physical_window_size.width, physical_window_size.height);
     return true;
@@ -510,7 +521,60 @@ void Window::reset_title_bar_theme() {
     request_redraw();
 }
 
-/*modos de ventana*/
+/*modos de ventana y atajos de plataforma*/
+
+bool Window::_handle_platform_key_shortcut(int p_key, int p_action, int p_mods) {
+#if defined(__EMSCRIPTEN__)
+    (void)p_key; (void)p_action; (void)p_mods;
+    return false;
+#else
+    if (p_action != GLFW_PRESS) return false;
+
+    const bool alt   = (p_mods & GLFW_MOD_ALT) != 0;
+    const bool super = (p_mods & GLFW_MOD_SUPER) != 0;
+    const bool ctrl  = (p_mods & GLFW_MOD_CONTROL) != 0;
+
+    // Alt + F4: cerrar ventana sin bordes
+    if (alt && p_key == GLFW_KEY_F4) {
+        close();
+        return true;
+    }
+
+    // F11 o Alt + Enter (en modo juego): alternar pantalla completa
+    if (p_key == GLFW_KEY_F11 || (alt && p_key == GLFW_KEY_ENTER && type == Type::Game)) {
+        toggle_fullscreen();
+        return true;
+    }
+
+    // Super + Arriba o Alt + F10: alternar maximizado
+    if ((super && !ctrl && !alt && p_key == GLFW_KEY_UP) || (alt && p_key == GLFW_KEY_F10)) {
+        toggle_maximize();
+        return true;
+    }
+
+    // Super + Abajo o Alt + F9: restaurar si estaba maximizada/fullscreen, o minimizar
+    if ((super && !ctrl && !alt && p_key == GLFW_KEY_DOWN) || (alt && p_key == GLFW_KEY_F9)) {
+        if (current_mode == Mode::Maximized || is_fullscreen()) {
+            restore();
+        } else {
+            minimize();
+        }
+        return true;
+    }
+
+    // Super + Izquierda / Derecha: acoplar a mitad del monitor (estilo Snap Assist / XFCE)
+    if (super && !ctrl && !alt && p_key == GLFW_KEY_LEFT) {
+        snap_left();
+        return true;
+    }
+    if (super && !ctrl && !alt && p_key == GLFW_KEY_RIGHT) {
+        snap_right();
+        return true;
+    }
+
+    return false;
+#endif
+}
 
 void Window::set_mode(Mode p_mode) {
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
@@ -585,6 +649,8 @@ void Window::set_mode(Mode p_mode) {
 
 #if defined(_WIN32)
     OSWindows::trim_memory();
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+    OSLinux::trim_memory();
 #endif
 }
 
@@ -597,16 +663,91 @@ void Window::toggle_maximize() {
     else                                 maximize();
 }
 
+void Window::toggle_fullscreen() {
+    if (is_fullscreen()) restore();
+    else                 set_mode(Mode::Fullscreen);
+}
+
+void Window::snap_left() {
+#if !defined(__EMSCRIPTEN__)
+    GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    if (!win || !monitor) return;
+
+    if (current_mode == Mode::Windowed) {
+        glfwGetWindowPos(win, &m_saved_windowed_pos.x, &m_saved_windowed_pos.y);
+        glfwGetWindowSize(win, &m_saved_windowed_size.width, &m_saved_windowed_size.height);
+    }
+
+    int mx = 0, my = 0, mw = 0, mh = 0;
+    glfwGetMonitorWorkarea(monitor, &mx, &my, &mw, &mh);
+    int half_w = std::max(min_size.width, mw / 2);
+
+    current_mode = Mode::Windowed;
+    glfwSetWindowMonitor(win, nullptr, mx, my, half_w, mh, 0);
+    update_viewports(half_w, mh);
+    request_redraw();
+#endif
+}
+
+void Window::snap_right() {
+#if !defined(__EMSCRIPTEN__)
+    GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    if (!win || !monitor) return;
+
+    if (current_mode == Mode::Windowed) {
+        glfwGetWindowPos(win, &m_saved_windowed_pos.x, &m_saved_windowed_pos.y);
+        glfwGetWindowSize(win, &m_saved_windowed_size.width, &m_saved_windowed_size.height);
+    }
+
+    int mx = 0, my = 0, mw = 0, mh = 0;
+    glfwGetMonitorWorkarea(monitor, &mx, &my, &mw, &mh);
+    int half_w = std::max(min_size.width, mw / 2);
+
+    current_mode = Mode::Windowed;
+    glfwSetWindowMonitor(win, nullptr, mx + (mw - half_w), my, half_w, mh, 0);
+    update_viewports(half_w, mh);
+    request_redraw();
+#endif
+}
+
 /*arrastre y redimensionado*/
 
 void Window::start_dragging() {
+#if defined(__EMSCRIPTEN__)
+    return;
+#else
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
-    if (!win || current_mode != Mode::Windowed) return;
+    if (!win) return;
+
+    // si se arrastra desde la barra estando maximizada, restaura bajo el cursor primero
+    if (current_mode == Mode::Maximized) {
+        double cx = 0.0, cy = 0.0;
+        glfwGetCursorPos(win, &cx, &cy);
+        int cur_w = std::max(1, get_os_window_size().width);
+        double ratio_x = std::clamp(cx / static_cast<double>(cur_w), 0.1, 0.9);
+
+        int restored_w = std::max(min_size.width, m_saved_windowed_size.width);
+        int restored_h = std::max(min_size.height, m_saved_windowed_size.height);
+        int win_x = 0, win_y = 0;
+        glfwGetWindowPos(win, &win_x, &win_y);
+
+        int target_x = static_cast<int>((win_x + cx) - ratio_x * restored_w);
+        int target_y = static_cast<int>(win_y + cy - (TITLE_BAR_HEIGHT * 0.5));
+
+        current_mode = Mode::Windowed;
+        glfwSetWindowMonitor(win, nullptr, target_x, target_y, restored_w, restored_h, 0);
+        update_viewports(restored_w, restored_h);
+    }
+
+    if (current_mode != Mode::Windowed) return;
 
 #if defined(__linux__)
-    // delega el arrastre al compositor x11 (_net_wm_moveresize_move = 8)
-    x11_start_moveresize(win, 8);
-    return;
+    // delega el arrastre al compositor x11 (_net_wm_moveresize_move = 8); en Wayland cae al arrastre manual
+    if (x11_start_moveresize(win, 8)) {
+        return;
+    }
 #endif
 
     m_is_dragging = true;
@@ -616,6 +757,7 @@ void Window::start_dragging() {
 
     m_drag_screen_start_x = m_drag_win_start_x + cx;
     m_drag_screen_start_y = m_drag_win_start_y + cy;
+#endif
 }
 
 bool Window::update_dragging() {
@@ -643,11 +785,43 @@ bool Window::update_dragging() {
     return true;
 }
 
+void Window::_apply_edge_snap_on_drop() {
+#if !defined(__EMSCRIPTEN__)
+    GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    if (!win || !monitor || current_mode != Mode::Windowed) return;
+
+    double cx = 0.0, cy = 0.0;
+    int wx = 0, wy = 0;
+    glfwGetCursorPos(win, &cx, &cy);
+    glfwGetWindowPos(win, &wx, &wy);
+
+    int sx = wx + static_cast<int>(cx);
+    int sy = wy + static_cast<int>(cy);
+
+    int mx = 0, my = 0, mw = 0, mh = 0;
+    glfwGetMonitorWorkarea(monitor, &mx, &my, &mw, &mh);
+    constexpr int EDGE_MARGIN = 6;
+
+    // toque en borde superior -> maximiza; izquierdo/derecho -> acopla a media pantalla
+    if (sy <= my + EDGE_MARGIN) {
+        maximize();
+    } else if (sx <= mx + EDGE_MARGIN) {
+        snap_left();
+    } else if (sx >= mx + mw - EDGE_MARGIN) {
+        snap_right();
+    }
+#endif
+}
+
 void Window::stop_dragging() {
     if (m_is_dragging) {
         m_is_dragging = false;
+        _apply_edge_snap_on_drop();
 #if defined(_WIN32)
         OSWindows::trim_memory();
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+        OSLinux::trim_memory();
 #endif
     }
 }
@@ -697,12 +871,16 @@ void Window::update_cursor_icon(ResizeDirection p_dir) {
 }
 
 void Window::start_resizing(ResizeDirection p_dir) {
+#if defined(__EMSCRIPTEN__)
+    (void)p_dir;
+    return;
+#else
     if (p_dir == ResizeDirection::None || current_mode != Mode::Windowed) return;
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
     if (!win) return;
 
 #if defined(__linux__)
-    // mapeo de direcciones a constantes ewmh _net_wm_moveresize en x11
+    // mapeo de direcciones a constantes ewmh _net_wm_moveresize en x11; en Wayland cae al redimensionado manual
     int ewmh_dir = -1;
     switch (p_dir) {
         case ResizeDirection::TopLeft:     ewmh_dir = 0; break;
@@ -716,8 +894,7 @@ void Window::start_resizing(ResizeDirection p_dir) {
         default: break;
     }
 
-    if (ewmh_dir != -1) {
-        x11_start_moveresize(win, ewmh_dir);
+    if (ewmh_dir != -1 && x11_start_moveresize(win, ewmh_dir)) {
         return;
     }
 #endif
@@ -730,6 +907,7 @@ void Window::start_resizing(ResizeDirection p_dir) {
 
     m_resize_screen_start_x = m_resize_win_start_x + cx;
     m_resize_screen_start_y = m_resize_win_start_y + cy;
+#endif
 }
 
 bool Window::update_resizing() {
@@ -816,6 +994,8 @@ void Window::stop_resizing() {
         m_resize_direction = ResizeDirection::None;
 #if defined(_WIN32)
         OSWindows::trim_memory();
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+        OSLinux::trim_memory();
 #endif
     }
 }
@@ -823,6 +1003,9 @@ void Window::stop_resizing() {
 /*interaccion y renderizado de barra de titulo*/
 
 void Window::process_window_interaction() {
+#if defined(__EMSCRIPTEN__)
+    return;
+#endif
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
     if (!win) return;
 
@@ -1217,7 +1400,7 @@ void Window::process_frame(double p_delta) {
                                   && !m_render_callback;
 
     if (!use_legacy_callback) {
-        // fase 1: logica e input
+        // fase 1: logica e input (SceneTree::iteration despacha Input::dispatch_pending_events)
         if (m_update_callback) {
             m_update_callback(p_delta);
         } else {
@@ -1270,6 +1453,9 @@ void Window::run(FrameCallback p_frame_callback) {
     set_frame_callback(std::move(p_frame_callback));
 
     while (!should_close()) {
+        // limpia el estado del frame previo ANTES de recibir los nuevos eventos del sistema
+        Input::update();
+
         // en modo bajo consumo duerme el hilo cuando no hay eventos ni arrastre activo
         if (m_low_processor_mode && !needs_redraw() && !m_is_dragging && m_resize_direction == ResizeDirection::None) {
             wait_events_timeout(m_idle_sleep_seconds);
@@ -1280,7 +1466,6 @@ void Window::run(FrameCallback p_frame_callback) {
         if (should_close()) break;
 
         Time::update();
-        Input::update();
         process_frame(Time::get_process_delta());
 
 #if defined(_WIN32)

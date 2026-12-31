@@ -128,7 +128,7 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
 
 String ProjectBuilder::_build_gitignore() {
     // ignora carpetas de compilacion, sdk reservado y archivos temporales del editor
-    return "build/\n.puzzle/\n*.tmp\n.vscode/\n*.user\n";
+    return "build/\nbuild-web/\n.puzzle/\n*.tmp\n.vscode/\n*.user\n";
 }
 
 /*operaciones principales*/
@@ -272,6 +272,7 @@ bool ProjectBuilder::duplicate_project(
 
         String rel_str = rel.generic_string();
         if (rel_str == "build" || rel_str.rfind("build/", 0) == 0 ||
+            rel_str == "build-web" || rel_str.rfind("build-web/", 0) == 0 ||
             rel_str == ".puzzle" || rel_str.rfind(".puzzle/", 0) == 0) {
             continue;
         }

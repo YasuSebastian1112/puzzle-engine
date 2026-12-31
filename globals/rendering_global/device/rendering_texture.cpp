@@ -7,7 +7,11 @@
 
 #include "rendering_texture.h"
 #include "rendering_geometry.h"
+#if defined(__EMSCRIPTEN__)
+#include <GLES3/gl3.h>
+#else
 #include <glad/glad.h>
+#endif
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>

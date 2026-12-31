@@ -12,11 +12,6 @@
 #include <cstdio>
 #include <cstring>
 
-#if defined(__EMSCRIPTEN__)
-#include <GLES3/gl3.h>
-#else
-#include <glad/glad.h>
-#endif
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -32,6 +27,13 @@
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
+#endif
+
+
+#if defined(__EMSCRIPTEN__)
+#include <GLES3/gl3.h>
+#else
+#include <glad/glad.h>
 #endif
 
 #if defined(_WIN32)

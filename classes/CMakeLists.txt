@@ -17,6 +17,9 @@ target_link_libraries(puzzle_classes
     PUBLIC
         puzzle_globals
         puzzle_core
-        glad
         glm::glm
 )
+
+if(NOT EMSCRIPTEN)
+    target_link_libraries(puzzle_classes PUBLIC glad)
+endif()

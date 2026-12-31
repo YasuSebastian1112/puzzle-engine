@@ -114,7 +114,7 @@ void EditorWorkspace::_build_topbar() {
     btn_mode_script->set_custom_minimum_size(Vector2(88.0f, 30.0f));
     mode_hbox->add_child(btn_mode_script);
 
-    // controles de ejecucion de proyecto y escena activa a la derecha
+    // controles de ejecucion de proyecto, escena activa y selector de plataforma a la derecha
     play_hbox = new HBoxContainer("EWPlayHBox");
     play_hbox->set_separation(6.0f);
     play_hbox->set_alignment(BoxContainer::AlignmentMode::End);
@@ -122,19 +122,26 @@ void EditorWorkspace::_build_topbar() {
 
     btn_play = new Button("BtnPlay");
     btn_play->set_text("Play");
-    btn_play->set_custom_minimum_size(Vector2(66.0f, 30.0f));
+    btn_play->set_custom_minimum_size(Vector2(64.0f, 30.0f));
     _apply_button_theme(btn_play, false, true);
     play_hbox->add_child(btn_play);
 
     btn_play_scene = new Button("BtnPlayScene");
     btn_play_scene->set_text("Escena");
-    btn_play_scene->set_custom_minimum_size(Vector2(76.0f, 30.0f));
+    btn_play_scene->set_custom_minimum_size(Vector2(74.0f, 30.0f));
     _apply_button_theme(btn_play_scene, true, false);
     play_hbox->add_child(btn_play_scene);
 
+    // boton desplegable junto a Escena para elegir destino: Sistema o Web
+    btn_run_platform = new Button("BtnRunPlatform");
+    btn_run_platform->set_text("Sistema v");
+    btn_run_platform->set_custom_minimum_size(Vector2(88.0f, 30.0f));
+    _apply_button_theme(btn_run_platform, false, false);
+    play_hbox->add_child(btn_run_platform);
+
     btn_stop = new Button("BtnStop");
     btn_stop->set_text("Stop");
-    btn_stop->set_custom_minimum_size(Vector2(64.0f, 30.0f));
+    btn_stop->set_custom_minimum_size(Vector2(62.0f, 30.0f));
     btn_stop->set_disabled(true);
     _apply_button_theme(btn_stop, false, false);
     play_hbox->add_child(btn_stop);
@@ -145,6 +152,7 @@ void EditorWorkspace::_build_topbar() {
     btn_mode_script->set_on_pressed([this]() { set_workspace_mode(WorkspaceMode::Script); });
     btn_play->set_on_pressed([this]()        { run_project(); });
     btn_play_scene->set_on_pressed([this]()  { run_current_scene(); });
+    btn_stop->set_on_pressed([this]()        { stop_execution(); });
 }
 
 void EditorWorkspace::_build_topbar_menus() {
@@ -191,16 +199,28 @@ void EditorWorkspace::_build_topbar_menus() {
     popup_menu_editor->set_on_id_pressed([this](int64_t p_id) { _on_editor_menu_action(p_id); });
     add_child(popup_menu_editor);
 
+    /*menu desplegable: destino de ejecucion (Sistema / Web)*/
+    popup_run_platform = new PopupMenu("EWPopupRunPlatform");
+    _apply_popup_theme(popup_run_platform);
+    popup_run_platform->add_check_item("Ejecutar en Sistema", RUN_PLATFORM_SYSTEM, true);
+    popup_run_platform->add_check_item("Ejecutar en Web",     RUN_PLATFORM_WEB,    false);
+    popup_run_platform->set_on_id_pressed([this](int64_t p_id) { _on_run_platform_action(p_id); });
+    add_child(popup_run_platform);
+
     /*conexion de botones superiores*/
     btn_menu_scene->set_on_pressed([this]()   { _toggle_topbar_menu(popup_menu_scene, btn_menu_scene); });
     btn_menu_project->set_on_pressed([this]() { _toggle_topbar_menu(popup_menu_project, btn_menu_project); });
     btn_menu_editor->set_on_pressed([this]()  { _toggle_topbar_menu(popup_menu_editor, btn_menu_editor); });
+    btn_run_platform->set_on_pressed([this]() { _toggle_topbar_menu(popup_run_platform, btn_run_platform); });
+
+    _refresh_run_platform_button();
 }
 
 void EditorWorkspace::_close_topbar_menus() {
     if (popup_menu_scene)   popup_menu_scene->hide_popup();
     if (popup_menu_project) popup_menu_project->hide_popup();
     if (popup_menu_editor)  popup_menu_editor->hide_popup();
+    if (popup_run_platform) popup_run_platform->hide_popup();
 }
 
 void EditorWorkspace::_toggle_topbar_menu(PopupMenu* p_menu, Button* p_anchor_btn) {
@@ -211,7 +231,35 @@ void EditorWorkspace::_toggle_topbar_menu(PopupMenu* p_menu, Button* p_anchor_bt
     if (was_open) return;
 
     Rect2 btn_rect = p_anchor_btn->get_global_rect();
-    p_menu->popup(Vector2(std::floor(btn_rect.position.x), std::floor(btn_rect.position.y + btn_rect.size.y + 2.0f)));
+    float popup_x = std::floor(btn_rect.position.x);
+    float max_x   = std::max(0.0f, get_size().x - p_menu->get_size().x - 8.0f);
+    popup_x = std::min(popup_x, max_x);
+
+    p_menu->popup(Vector2(popup_x, std::floor(btn_rect.position.y + btn_rect.size.y + 2.0f)));
+}
+
+void EditorWorkspace::_on_run_platform_action(int64_t p_id) {
+    if (p_id == RUN_PLATFORM_WEB) {
+        set_run_platform(RunPlatform::Web);
+    } else {
+        set_run_platform(RunPlatform::System);
+    }
+}
+
+void EditorWorkspace::set_run_platform(RunPlatform p_platform) {
+    current_run_platform = p_platform;
+    _refresh_run_platform_button();
+}
+
+void EditorWorkspace::_refresh_run_platform_button() {
+    bool is_web = (current_run_platform == RunPlatform::Web);
+    if (popup_run_platform) {
+        popup_run_platform->set_item_checked(0, !is_web);
+        popup_run_platform->set_item_checked(1, is_web);
+    }
+    if (btn_run_platform) {
+        btn_run_platform->set_text(is_web ? "Web v" : "Sistema v");
+    }
 }
 
 void EditorWorkspace::_on_scene_menu_action(int64_t p_id) {
@@ -245,10 +293,12 @@ void EditorWorkspace::_on_scene_menu_action(int64_t p_id) {
             break;
 
         case SCENE_RETURN_TO_MANAGER:
+            stop_execution();
             emit_signal("return_to_project_manager");
             break;
 
         case SCENE_QUIT:
+            stop_execution();
             emit_signal("quit_editor_requested");
             SceneTree::get().quit();
             break;
@@ -281,6 +331,7 @@ void EditorWorkspace::_on_project_menu_action(int64_t p_id) {
             break;
 
         case PROJECT_RETURN_TO_MANAGER:
+            stop_execution();
             emit_signal("return_to_project_manager");
             break;
 
@@ -308,6 +359,7 @@ void EditorWorkspace::_on_editor_menu_action(int64_t p_id) {
             break;
 
         case EDITOR_QUIT:
+            stop_execution();
             emit_signal("quit_editor_requested");
             SceneTree::get().quit();
             break;
@@ -408,7 +460,6 @@ void EditorWorkspace::_build_dock_layout() {
 
     /*eventos de arrastre manual*/
 
-    // recuerda el nuevo tamano elegido por el usuario al arrastrar los divisores
     right_hsplit->connect("dragged",  [this](const std::vector<Variant>&) { _sync_dock_sizes_from_splits(); });
     center_vsplit->connect("dragged", [this](const std::vector<Variant>&) { _sync_dock_sizes_from_splits(); });
     left_vsplit->connect("dragged", [this](const std::vector<Variant>&) {
@@ -472,7 +523,6 @@ void EditorWorkspace::_connect_docks() {
         if (dock_inspector) {
             dock_inspector->refresh();
         }
-        // actualiza el explorador de archivos al guardar una escena nueva o modificada
         if (dock_filesystem && dock_scene_tree && !dock_scene_tree->is_scene_dirty()) {
             dock_filesystem->refresh();
         }
@@ -507,7 +557,6 @@ void EditorWorkspace::_connect_docks() {
         (void)p_prop_name;
     });
 
-    // seleccionar un nodo con clic en el Viewport actualiza el arbol de escena y el Inspector
     workspace_2d->set_on_node_selected([this](Node* p_node) {
         if (dock_scene_tree) {
             dock_scene_tree->select_node(p_node);
@@ -523,14 +572,12 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
-    // mover/rotar/escalar un nodo en el Viewport refresca sus valores en el Inspector
     workspace_2d->set_on_node_transformed([this](Node*) {
         if (dock_inspector) {
             dock_inspector->refresh();
         }
     });
 
-    // al finalizar una transformacion (o deshacerla/rehacerla), marca la escena como modificada
     workspace_2d->set_on_transform_committed([this]() {
         if (dock_scene_tree && workspace_2d) {
             dock_scene_tree->refresh_tree(true);
@@ -543,11 +590,16 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
-    // cambia a la pestana Depurador cuando termina bien una compilacion que lanzara el juego
+    // cambia a la pestana Depurador al terminar bien una compilacion y habilita/deshabilita Stop
     if (dock_output) {
         dock_output->set_on_build_finished([this](bool p_ok) {
             if (p_ok && bottom_tabs) {
                 bottom_tabs->set_current_tab(1);
+            }
+        });
+        dock_output->set_on_session_state_changed([this](bool p_active) {
+            if (btn_stop) {
+                btn_stop->set_disabled(!p_active);
             }
         });
     }
@@ -595,6 +647,8 @@ void EditorWorkspace::_connect_docks() {
 /*proyecto, ejecucion y navegacion de workspaces*/
 
 void EditorWorkspace::open_active_project() {
+    stop_execution();
+
     // asegura que el sdk reservado (.puzzle/cmake/PuzzleSDK.cmake) este actualizado
     const String& proj_dir = ProjectSettings::get().get_project_dir();
     if (!proj_dir.empty()) {
@@ -602,12 +656,10 @@ void EditorWorkspace::open_active_project() {
         CMakeGenerator::ensure_sdk_files(proj_dir, sdk_err);
     }
 
-    // sincroniza el explorador con la carpeta del proyecto cargado en ProjectSettings
     if (dock_filesystem) {
         dock_filesystem->refresh();
     }
 
-    // limpia pestanas previas y abre unicamente main_scene de project.pzl
     if (workspace_2d) {
         workspace_2d->clear_all_scenes();
 
@@ -627,15 +679,16 @@ void EditorWorkspace::run_project() {
     }
 
     if (bottom_tabs) bottom_tabs->set_current_tab(0);
-    // cadena vacia indica al runtime usar main_scene de project.pzl
-    dock_output->run_build_and_run("");
+    CMakeDock::RunTarget target = (current_run_platform == RunPlatform::Web)
+        ? CMakeDock::RunTarget::Web
+        : CMakeDock::RunTarget::System;
+    dock_output->run_build_and_run("", target);
 }
 
 void EditorWorkspace::run_current_scene() {
     if (!dock_output || !dock_scene_tree) return;
 
     String active_scene = dock_scene_tree->get_scene_res_path();
-    // si la escena esta vacia o sin guardar en disco, solicita guardarla antes de ejecutarla
     if (active_scene.empty()) {
         dock_scene_tree->save_scene();
         return;
@@ -646,11 +699,19 @@ void EditorWorkspace::run_current_scene() {
     }
 
     if (bottom_tabs) bottom_tabs->set_current_tab(0);
-    dock_output->run_build_and_run(active_scene);
+    CMakeDock::RunTarget target = (current_run_platform == RunPlatform::Web)
+        ? CMakeDock::RunTarget::Web
+        : CMakeDock::RunTarget::System;
+    dock_output->run_build_and_run(active_scene, target);
+}
+
+void EditorWorkspace::stop_execution() {
+    if (dock_output) {
+        dock_output->stop_running_process();
+    }
 }
 
 void EditorWorkspace::set_workspace_mode(WorkspaceMode p_mode) {
-    // bloquea el acceso visual al modo 3D mientras permanezca desactivado
     if (p_mode == WorkspaceMode::Mode3D) return;
 
     current_mode = p_mode;
@@ -709,8 +770,8 @@ void EditorWorkspace::_update_responsive_layout() {
 
     updating_layout = true;
 
-    constexpr float MARGIN_X = 16.0f; // 8px izquierda + 8px derecha
-    constexpr float MARGIN_Y = 12.0f; // 6px arriba + 6px abajo
+    constexpr float MARGIN_X = 16.0f;
+    constexpr float MARGIN_Y = 12.0f;
     constexpr float TOPBAR_H = 34.0f;
     constexpr float V_SEP    = 6.0f;
 
@@ -721,13 +782,13 @@ void EditorWorkspace::_update_responsive_layout() {
     root_margin->set_size(sz);
     root_vbox->set_size(Vector2(content_w, content_h));
 
-    // distribuye la barra superior: menus izquierda, modos centrados y ejecucion derecha
+    // distribuye la barra superior: menus izquierda, modos centrados y ejecucion + plataforma derecha
     topbar_hbox->set_custom_minimum_size(Vector2(content_w, TOPBAR_H));
     topbar_hbox->set_size(Vector2(content_w, TOPBAR_H));
 
     float left_w  = 240.0f;
-    float right_w = 224.0f;
-    float mid_w   = std::floor(std::max(180.0f, content_w - left_w - right_w - 24.0f));
+    float right_w = 310.0f;
+    float mid_w   = std::floor(std::max(160.0f, content_w - left_w - right_w - 24.0f));
 
     menu_hbox->set_custom_minimum_size(Vector2(left_w, 30.0f));
     menu_hbox->set_size(Vector2(left_w, 30.0f));
@@ -736,11 +797,9 @@ void EditorWorkspace::_update_responsive_layout() {
     play_hbox->set_custom_minimum_size(Vector2(right_w, 30.0f));
     play_hbox->set_size(Vector2(right_w, 30.0f));
 
-    // el arbol de SplitContainers ocupa todo el alto restante dentro del margen
     main_hsplit->set_custom_minimum_size(Vector2(content_w, body_h));
     main_hsplit->set_size(Vector2(content_w, body_h));
 
-    // recalcula los divisores para que los docks perifericos mantengan su tamano y solo crezca el centro
     float main_sep     = main_hsplit->get_dragger_thickness();
     float left_col_w   = main_hsplit->get_clamped_split_offset();
     float right_area_w = std::max(420.0f, content_w - left_col_w - main_sep);

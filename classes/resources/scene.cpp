@@ -16,6 +16,9 @@
 #include <sstream>
 #include <cctype>
 
+#include "core/project_settings.h"
+#include <filesystem>
+
 /*utilidades de parseo*/
 
 static String trim_whitespace(const String& p_str) {
@@ -59,6 +62,33 @@ String Scene::_escape_token(const String& p_token) {
     }
     out.push_back('"');
     return out;
+}
+
+// convierte rutas absolutas dentro del proyecto a res:// antes de escribirlas en el .pzs
+static String localize_resource_path(const String& p_path) {
+    if (p_path.empty() || p_path == "null" ||
+        p_path.rfind("res://", 0) == 0 ||
+        p_path.rfind("SubResource(", 0) == 0) {
+        return p_path;
+    }
+
+    const String& proj_dir = ProjectSettings::get().get_project_dir();
+    if (proj_dir.empty()) return p_path;
+
+    std::error_code ec;
+    std::filesystem::path abs_target = std::filesystem::weakly_canonical(std::filesystem::path(p_path), ec);
+    if (ec) return p_path;
+    std::filesystem::path abs_root = std::filesystem::weakly_canonical(std::filesystem::path(proj_dir), ec);
+    if (ec) return p_path;
+
+    std::filesystem::path rel = std::filesystem::relative(abs_target, abs_root, ec);
+    if (!ec) {
+        String rel_str = rel.generic_string();
+        if (!rel_str.empty() && rel_str != "." && rel_str.rfind("..", 0) != 0) {
+            return "res://" + rel_str;
+        }
+    }
+    return p_path;
 }
 
 std::vector<String> Scene::_tokenize_args(const String& p_raw) {
@@ -485,6 +515,11 @@ void Scene::_pack_object_properties(
             // obtiene el valor serializado actual de la propiedad
             std::vector<std::string> current_args = db.get_property_args(p_obj, p_class_name, prop.name);
             if (current_args.empty()) continue;
+
+            // res://
+            if (prop.type == PropertyType::Resource) {
+                current_args[0] = localize_resource_path(current_args[0]);
+            }
 
             // serializacion delta: omite la propiedad si coincide con el valor por defecto de la clase
             if (p_default_obj) {

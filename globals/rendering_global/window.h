@@ -170,6 +170,9 @@ private:
     bool is_minimized_native() const;
     bool sync_framebuffer_and_viewports(int& r_fb_w, int& r_fb_h);
 
+    bool _handle_platform_key_shortcut(int p_key, int p_action, int p_mods);
+    void _apply_edge_snap_on_drop();
+
     void enable_native_windows_snap(void* p_native_window_handle);
     void disable_native_windows_snap(void* p_native_window_handle);
 
@@ -206,7 +209,11 @@ public:
 
     /*propiedades de ventana*/
     bool has_custom_title_bar() const {
+#if defined(__EMSCRIPTEN__)
+        return false;
+#else
         return (type == Type::Editor || type == Type::Game) && !is_fullscreen();
+#endif
     }
 
     void set_clear_color(const Color& p_color) { m_clear_color = p_color; request_redraw(); }
@@ -278,6 +285,9 @@ public:
     void maximize();
     void restore();
     void toggle_maximize();
+    void toggle_fullscreen();
+    void snap_left();
+    void snap_right();
 
     bool is_maximized() const { return current_mode == Mode::Maximized; }
     bool is_fullscreen() const { return current_mode == Mode::Fullscreen || current_mode == Mode::ExclusiveFullscreen; }

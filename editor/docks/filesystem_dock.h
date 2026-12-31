@@ -57,6 +57,7 @@ private:
     /*identificadores del menu contextual*/
     enum ContextAction : int64_t {
         CTX_OPEN = 1,
+        CTX_SHOW_IN_EXPLORER,
         CTX_NEW_FOLDER,
         CTX_NEW_SCENE,
         CTX_NEW_SCRIPT,

@@ -22,6 +22,7 @@ String CMakeGenerator::build_header(const String& p_project_name, const String& 
     if (!p_author.empty()) {
         out << "# Autor(es): " << p_author << "\n";
     }
+    out << "# Generado por Puzzle Engine\n";
     out << "# ========================================================================= #\n\n";
     return out.str();
 }
@@ -30,7 +31,7 @@ String CMakeGenerator::build_sdk_cmake() {
     // archivo oculto y reservado: enlaza el proyecto con puzzle_runtime sin compilar el editor
     std::ostringstream out;
     out << "# ========================================================================= #\n";
-    out << "# (NO MODIFICAR DE PREFERENCIA)\n";
+    out << "# PUZZLE ENGINE SDK - ARCHIVO RESERVADO (NO MODIFICAR MANUALMENTE)\n";
     out << "# ========================================================================= #\n\n";
 #ifdef PUZZLE_ENGINE_ROOT
     out << "set(PUZZLE_ENGINE_ROOT \"" << PUZZLE_ENGINE_ROOT << "\" CACHE PATH \"Ruta raiz de Puzzle Engine\")\n";
@@ -48,6 +49,101 @@ String CMakeGenerator::build_sdk_cmake() {
     return out.str();
 }
 
+String CMakeGenerator::build_web_stage_cmake() {
+    // script ejecutado antes de enlazar en Emscripten para copiar solo project.pzl y recursos del juego
+    std::ostringstream out;
+    out << "# ========================================================================= #\n";
+    out << "# PUZZLE ENGINE WEB STAGING - ARCHIVO RESERVADO (NO MODIFICAR MANUALMENTE)\n";
+    out << "# ========================================================================= #\n\n";
+    out << "file(REMOVE_RECURSE \"${DST_DIR}\")\n";
+    out << "file(MAKE_DIRECTORY \"${DST_DIR}\")\n\n";
+    out << "file(GLOB_RECURSE ALL_FILES RELATIVE \"${SRC_DIR}\" \"${SRC_DIR}/*\")\n";
+    out << "foreach(REL_PATH IN LISTS ALL_FILES)\n";
+    out << "    # omite carpetas internas, builds, git y fuentes C++/CMake\n";
+    out << "    if(REL_PATH MATCHES \"^(build|build-web|\\\\.puzzle|\\\\.git|\\\\.vscode)(/|$)\")\n";
+    out << "        continue()\n";
+    out << "    endif()\n";
+    out << "    if(REL_PATH MATCHES \"(^|/)(CMakeLists\\\\.txt|\\\\.gitignore)$\")\n";
+    out << "        continue()\n";
+    out << "    endif()\n";
+    out << "    if(REL_PATH MATCHES \"\\\\.(cpp|cc|cxx|c|h|hpp|hh|user|tmp)$\")\n";
+    out << "        continue()\n";
+    out << "    endif()\n\n";
+    out << "    get_filename_component(PARENT_DIR \"${DST_DIR}/${REL_PATH}\" DIRECTORY)\n";
+    out << "    file(MAKE_DIRECTORY \"${PARENT_DIR}\")\n";
+    out << "    file(COPY_FILE \"${SRC_DIR}/${REL_PATH}\" \"${DST_DIR}/${REL_PATH}\" ONLY_IF_DIFFERENT)\n";
+    out << "endforeach()\n";
+    return out.str();
+}
+
+String CMakeGenerator::build_web_shell_html() {
+    // plantilla HTML minimalista con canvas centrado y paso de ?scene= hacia argv
+    return R"HTML(<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Puzzle Engine Web</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            width: 100%; height: 100%;
+            background: #0d1017; color: #e6ebf5;
+            font-family: system-ui, -apple-system, sans-serif;
+            overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #canvas {
+            display: block;
+            max-width: 100vw; max-height: 100vh;
+            background: #000;
+            outline: none;
+        }
+        #status {
+            position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+            padding: 6px 14px; border-radius: 6px;
+            background: rgba(18, 22, 32, 0.9); border: 1px solid #2b3447;
+            font-size: 13px; color: #a9b4c8; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <div id="status">Cargando WebAssembly...</div>
+    <script>
+        var statusEl = document.getElementById('status');
+        var canvasEl = document.getElementById('canvas');
+        canvasEl.addEventListener('click', function () { canvasEl.focus(); });
+
+        // reenvia ?scene=res://... desde la URL hacia argv (--scene) del runtime
+        var launchArgs = [];
+        var params = new URLSearchParams(window.location.search);
+        var sceneParam = params.get('scene');
+        if (sceneParam) {
+            launchArgs.push('--scene', sceneParam);
+        }
+
+        var Module = {
+            arguments: launchArgs,
+            canvas: canvasEl,
+            setStatus: function (text) {
+                if (!text) {
+                    statusEl.style.display = 'none';
+                } else {
+                    statusEl.style.display = 'block';
+                    statusEl.textContent = text;
+                }
+            },
+            print: function (text) { console.log(text); },
+            printErr: function (text) { console.error(text); }
+        };
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>
+)HTML";
+}
+
 String CMakeGenerator::build_root_cmake(const String& p_project_name, const String& p_author, const String& p_target_name) {
     // detecta automaticamente cualquier .cpp del usuario en la estructura libre del proyecto
     std::ostringstream out;
@@ -62,13 +158,30 @@ String CMakeGenerator::build_root_cmake(const String& p_project_name, const Stri
     out << "include(.puzzle/cmake/PuzzleSDK.cmake)\n\n";
     out << "# descubre automaticamente todos los fuentes C++ del proyecto (estructura libre)\n";
     out << "file(GLOB_RECURSE PROJECT_USER_SOURCES CONFIGURE_DEPENDS \"${CMAKE_CURRENT_SOURCE_DIR}/*.cpp\")\n";
-    out << "list(FILTER PROJECT_USER_SOURCES EXCLUDE REGEX \"/(build|\\\\.puzzle)/\")\n\n";
+    out << "list(FILTER PROJECT_USER_SOURCES EXCLUDE REGEX \"/(build|build-web|\\\\.puzzle)/\")\n\n";
     out << "add_executable(" << p_target_name << "\n";
     out << "    \"${CMAKE_CURRENT_SOURCE_DIR}/.puzzle/runtime/main.cpp\"\n";
     out << "    ${PROJECT_USER_SOURCES}\n";
     out << ")\n";
     out << "target_include_directories(" << p_target_name << " PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}\")\n";
-    out << "puzzle_link_runtime(" << p_target_name << ")\n";
+    out << "puzzle_link_runtime(" << p_target_name << ")\n\n";
+    out << "# empaquetado HTML y precarga de recursos cuando se compila para WebAssembly\n";
+    out << "if(EMSCRIPTEN)\n";
+    out << "    set(WEB_PACK_DIR \"${CMAKE_BINARY_DIR}/_web_pack\")\n";
+    out << "    add_custom_target(" << p_target_name << "_web_assets ALL\n";
+    out << "        COMMAND \"${CMAKE_COMMAND}\"\n";
+    out << "            \"-DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR}\"\n";
+    out << "            \"-DDST_DIR=${WEB_PACK_DIR}\"\n";
+    out << "            -P \"${CMAKE_CURRENT_SOURCE_DIR}/.puzzle/cmake/stage_web_assets.cmake\"\n";
+    out << "        COMMENT \"Preparando recursos del proyecto para WebAssembly...\"\n";
+    out << "    )\n";
+    out << "    add_dependencies(" << p_target_name << " " << p_target_name << "_web_assets)\n\n";
+    out << "    set_target_properties(" << p_target_name << " PROPERTIES SUFFIX \".html\")\n";
+    out << "    target_link_options(" << p_target_name << " PRIVATE\n";
+    out << "        \"--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/.puzzle/web/shell.html\"\n";
+    out << "        \"--preload-file=${WEB_PACK_DIR}@/\"\n";
+    out << "    )\n";
+    out << "endif()\n";
     return out.str();
 }
 
@@ -90,14 +203,24 @@ String CMakeGenerator::build_module_cmake(const String& p_project_name, const St
 bool CMakeGenerator::ensure_sdk_files(const String& p_project_root, String& r_out_error) {
     r_out_error.clear();
     fs::path sdk_dir = fs::path(p_project_root) / ".puzzle" / "cmake";
+    fs::path web_dir = fs::path(p_project_root) / ".puzzle" / "web";
 
-    if (!FileAccess::make_dir_recursive(sdk_dir.generic_string())) {
-        r_out_error = "No se pudo crear la carpeta reservada .puzzle/cmake.";
+    if (!FileAccess::make_dir_recursive(sdk_dir.generic_string()) ||
+        !FileAccess::make_dir_recursive(web_dir.generic_string())) {
+        r_out_error = "No se pudieron crear las carpetas reservadas de .puzzle/.";
         return false;
     }
 
     if (!FileAccess::store_string_atomic((sdk_dir / "PuzzleSDK.cmake").generic_string(), build_sdk_cmake())) {
         r_out_error = "No se pudo escribir .puzzle/cmake/PuzzleSDK.cmake.";
+        return false;
+    }
+    if (!FileAccess::store_string_atomic((sdk_dir / "stage_web_assets.cmake").generic_string(), build_web_stage_cmake())) {
+        r_out_error = "No se pudo escribir .puzzle/cmake/stage_web_assets.cmake.";
+        return false;
+    }
+    if (!FileAccess::store_string_atomic((web_dir / "shell.html").generic_string(), build_web_shell_html())) {
+        r_out_error = "No se pudo escribir .puzzle/web/shell.html.";
         return false;
     }
     return true;

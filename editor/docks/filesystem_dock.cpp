@@ -21,6 +21,7 @@
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
 #include "globals/rendering_global/rendering_global.h"
+#include "platform/os.h"
 #include <filesystem>
 #include <algorithm>
 #include <cmath>
@@ -177,6 +178,7 @@ void FileSystemDock::_open_context_menu(const Vector2& p_mouse_pos) {
         context_menu->add_separator();
     }
 
+    context_menu->add_item("Mostrar en el explorador", CTX_SHOW_IN_EXPLORER);
     context_menu->add_item("Actualizar", CTX_REFRESH);
     context_menu->popup(Vector2(std::floor(p_mouse_pos.x), std::floor(p_mouse_pos.y)));
 }
@@ -191,7 +193,13 @@ void FileSystemDock::_on_context_action(int64_t p_id) {
                 if (on_file_activated_cb) on_file_activated_cb(context_target_res_path);
             }
             break;
-
+        case CTX_SHOW_IN_EXPLORER: {
+            String target = context_target_full_path.empty() ? current_dir : context_target_full_path;
+            if (!target.empty()) {
+                OS::get().shell_show_in_file_manager(target, context_target_full_path.empty());
+            }
+            break;
+        }
         case CTX_NEW_FOLDER:
             create_new_folder();
             break;

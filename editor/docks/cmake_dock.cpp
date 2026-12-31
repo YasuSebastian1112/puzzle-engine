@@ -10,6 +10,7 @@
 #include "editor/cmake_generator.h"
 #include "core/project_settings.h"
 #include "core/class_db.h"
+#include "platform/os.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
@@ -206,6 +207,7 @@ CMakeDock::CMakeDock(const String& p_title)
 }
 
 CMakeDock::~CMakeDock() {
+    stop_running_process();
     if (listener_id != 0) {
         Logger::get().remove_listener(listener_id);
         listener_id = 0;
@@ -266,7 +268,7 @@ void CMakeDock::_build_ui() {
 
     btn_configure->set_on_pressed([this]() { run_configure(); });
     btn_build->set_on_pressed([this]()     { run_build(); });
-    btn_run->set_on_pressed([this]()       { run_build_and_run(); });
+    btn_run->set_on_pressed([this]()       { run_build_and_run("", RunTarget::System); });
     btn_clean->set_on_pressed([this]()     { run_clean(); });
     btn_clear->set_on_pressed([this]()     { clear_output(); });
 
@@ -280,6 +282,11 @@ void CMakeDock::_build_ui() {
 }
 
 /*acciones de compilacion y ejecucion*/
+
+String CMakeDock::_get_parallel_flag() {
+    uint32_t cores = std::max(1u, OS::get().get_processor_count());
+    return " --parallel " + std::to_string(cores);
+}
 
 String CMakeDock::get_project_executable_path() {
     const auto& settings = ProjectSettings::get();
@@ -305,6 +312,15 @@ String CMakeDock::get_project_executable_path() {
     return direct.generic_string();
 }
 
+String CMakeDock::get_project_web_html_path() {
+    const auto& settings = ProjectSettings::get();
+    const String& proj_dir = settings.get_project_dir();
+    if (proj_dir.empty()) return "";
+
+    String target = settings.get_string("build", "target_name", "PuzzleGame") + ".html";
+    return (fs::path(proj_dir) / "build-web" / "bin" / target).generic_string();
+}
+
 void CMakeDock::run_configure() {
     const String& proj_dir = ProjectSettings::get().get_project_dir();
     if (proj_dir.empty()) {
@@ -313,7 +329,6 @@ void CMakeDock::run_configure() {
         return;
     }
 
-    // asegura que el sdk reservado este actualizado antes de configurar
     String sdk_err;
     if (!CMakeGenerator::ensure_sdk_files(proj_dir, sdk_err)) {
         PZ_LOG_CMAKE(LogLevel::Error, sdk_err);
@@ -335,7 +350,7 @@ void CMakeDock::run_build() {
     }
 
     String build_dir = (fs::path(proj_dir) / "build").generic_string();
-    String cmd = "cmake --build \"" + build_dir + "\"";
+    String cmd = "cmake --build \"" + build_dir + "\"" + _get_parallel_flag();
     run_custom_command(cmd, "Compilando proyecto...", LogChannel::CMake);
 }
 
@@ -352,7 +367,7 @@ void CMakeDock::run_clean() {
     run_custom_command(cmd, "Limpiando build...", LogChannel::CMake);
 }
 
-void CMakeDock::run_build_and_run(const String& p_scene_res_path) {
+void CMakeDock::run_build_and_run(const String& p_scene_res_path, RunTarget p_target) {
     const String& proj_dir = ProjectSettings::get().get_project_dir();
     if (proj_dir.empty()) {
         PZ_LOG_CMAKE(LogLevel::Error, "No hay ningun proyecto activo cargado.");
@@ -360,7 +375,6 @@ void CMakeDock::run_build_and_run(const String& p_scene_res_path) {
         return;
     }
 
-    // asegura que el sdk reservado (.puzzle/cmake/PuzzleSDK.cmake) este actualizado
     String sdk_err;
     if (!CMakeGenerator::ensure_sdk_files(proj_dir, sdk_err)) {
         PZ_LOG_CMAKE(LogLevel::Error, sdk_err);
@@ -369,19 +383,54 @@ void CMakeDock::run_build_and_run(const String& p_scene_res_path) {
     }
 
     pending_launch_after_build = true;
-    pending_launch_scene = p_scene_res_path;
+    pending_launch_target = p_target;
+    pending_launch_scene  = p_scene_res_path;
+
+    if (p_target == RunTarget::Web) {
+        // verifica que emsdk este disponible en PATH (en Windows emcc/emcmake son .bat)
+        String ver_out;
+#if defined(_WIN32)
+        int em_check = OS::get().execute("cmd.exe", { "/c", "emcc", "--version" }, &ver_out);
+#else
+        int em_check = OS::get().execute("emcc", { "--version" }, &ver_out);
+#endif
+        if (em_check != 0) {
+            pending_launch_after_build = false;
+            PZ_LOG_CMAKE(LogLevel::Error, "No se encontro 'emcc' (Emscripten SDK) en PATH. Activa emsdk antes de ejecutar en Web.");
+            _set_status("Falta emsdk", EditorTheme::DETAIL_RED);
+            return;
+        }
+
+        fs::path web_build_dir = fs::path(proj_dir) / "build-web";
+
+        // fuerza a Emscripten a re-enlazar y regenerar .data con las escenas/assets actualizados
+        std::error_code rm_ec;
+        String html_out = get_project_web_html_path();
+        if (!html_out.empty()) {
+            fs::remove(fs::path(html_out), rm_ec);
+        }
+
+        String cmd;
+        if (!fs::exists(web_build_dir / "CMakeCache.txt")) {
+            cmd = "emcmake cmake -S \"" + proj_dir + "\" -B \"" + web_build_dir.generic_string() +
+                  "\" && cmake --build \"" + web_build_dir.generic_string() + "\"" + _get_parallel_flag();
+        } else {
+            cmd = "cmake --build \"" + web_build_dir.generic_string() + "\"" + _get_parallel_flag();
+        }
+        run_custom_command(cmd, "Compilando para Web...", LogChannel::CMake);
+        return;
+    }
 
     fs::path build_dir = fs::path(proj_dir) / "build";
     String cmd;
     if (!fs::exists(build_dir / "CMakeCache.txt")) {
-        // configura y compila en un solo paso si es la primera vez
         cmd = "cmake -S \"" + proj_dir + "\" -B \"" + build_dir.generic_string() +
-              "\" && cmake --build \"" + build_dir.generic_string() + "\"";
+              "\" && cmake --build \"" + build_dir.generic_string() + "\"" + _get_parallel_flag();
     } else {
-        cmd = "cmake --build \"" + build_dir.generic_string() + "\"";
+        cmd = "cmake --build \"" + build_dir.generic_string() + "\"" + _get_parallel_flag();
     }
 
-    run_custom_command(cmd, "Compilando para ejecutar...", LogChannel::CMake);
+    run_custom_command(cmd, "Compilando para Sistema...", LogChannel::CMake);
 }
 
 void CMakeDock::launch_project(const String& p_scene_res_path) {
@@ -394,13 +443,106 @@ void CMakeDock::launch_project(const String& p_scene_res_path) {
         return;
     }
 
-    String cmd = "\"" + exe_path + "\" --project \"" + proj_dir + "\"";
+    stop_running_process();
+
+    std::vector<String> args = { "--project", proj_dir };
     if (!p_scene_res_path.empty()) {
-        cmd += " --scene \"" + p_scene_res_path + "\"";
+        args.push_back("--scene");
+        args.push_back(p_scene_res_path);
     }
 
-    // redirige la salida del juego al canal Debugger para verla en el Depurador
-    run_custom_command(cmd, "Ejecutando juego...", LogChannel::Debugger);
+    // lanza el binario nativo mediante OS::create_process para poder detenerlo con el boton Stop
+    active_game_pid = OS::get().create_process(exe_path, args);
+    if (active_game_pid > 0) {
+        PZ_LOG_DBG(LogLevel::Info, "Juego iniciado en Sistema (PID " + std::to_string(active_game_pid) + ").");
+        _set_status("Ejecutando (Sistema)", EditorTheme::DETAIL_GREEN);
+    } else {
+        PZ_LOG_DBG(LogLevel::Error, "No se pudo lanzar el ejecutable: " + exe_path);
+        _set_status("Error al lanzar", EditorTheme::DETAIL_RED);
+    }
+
+    _notify_session_state();
+}
+
+void CMakeDock::launch_web_project(const String& p_scene_res_path) {
+    String html_path = get_project_web_html_path();
+
+    if (html_path.empty() || !fs::exists(fs::path(html_path))) {
+        PZ_LOG_CMAKE(LogLevel::Error, "Salida WebAssembly no encontrada: " + html_path);
+        _set_status("Sin build Web", EditorTheme::DETAIL_RED);
+        return;
+    }
+
+    stop_running_process();
+
+    String web_bin_dir = fs::path(html_path).parent_path().generic_string();
+    String html_file   = fs::path(html_path).filename().generic_string();
+    constexpr const char* k_port = "8060";
+
+    // detecta un interprete real de Python (evita el stub python3.exe de Microsoft Store en Windows)
+    String python_cmd;
+    String py_out;
+#if defined(_WIN32)
+    if (OS::get().execute("python", { "--version" }, &py_out) == 0 && py_out.find("Python") != String::npos) {
+        python_cmd = "python";
+    } else if (OS::get().execute("py", { "-3", "--version" }, &py_out) == 0 && py_out.find("Python") != String::npos) {
+        python_cmd = "py";
+    }
+#else
+    if (OS::get().execute("python3", { "--version" }, &py_out) == 0) {
+        python_cmd = "python3";
+    } else if (OS::get().execute("python", { "--version" }, &py_out) == 0) {
+        python_cmd = "python";
+    }
+#endif
+
+    if (!python_cmd.empty()) {
+        std::vector<String> args = (python_cmd == "py")
+            ? std::vector<String>{ "-3", "-m", "http.server", k_port, "--bind", "127.0.0.1", "-d", web_bin_dir }
+            : std::vector<String>{ "-m", "http.server", k_port, "--bind", "127.0.0.1", "-d", web_bin_dir };
+        web_server_pid = OS::get().create_process(python_cmd, args);
+    }
+
+    if (web_server_pid <= 0) {
+        PZ_LOG_DBG(LogLevel::Error, "No se pudo iniciar el servidor HTTP local (requiere Python en PATH).");
+        _set_status("Error servidor Web", EditorTheme::DETAIL_RED);
+        return;
+    }
+
+    // pequena pausa para que http.server enlace el puerto antes de abrir el navegador
+    OS::get().delay_msec(350);
+
+    String url = String("http://127.0.0.1:") + k_port + "/" + html_file;
+    if (!p_scene_res_path.empty()) {
+        url += "?scene=" + p_scene_res_path;
+    }
+
+    OS::get().shell_open(url);
+    PZ_LOG_DBG(LogLevel::Success, "Servidor Web activo en " + url + " (PID " + std::to_string(web_server_pid) + ").");
+    _set_status("Ejecutando (Web)", EditorTheme::DETAIL_GREEN);
+    _notify_session_state();
+}
+
+void CMakeDock::stop_running_process() {
+    bool stopped_any = false;
+
+    if (active_game_pid > 0) {
+        OS::get().kill_process(active_game_pid);
+        active_game_pid = -1;
+        stopped_any = true;
+    }
+
+    if (web_server_pid > 0) {
+        OS::get().kill_process(web_server_pid);
+        web_server_pid = -1;
+        stopped_any = true;
+    }
+
+    if (stopped_any) {
+        PZ_LOG_DBG(LogLevel::Info, "Ejecucion detenida por el usuario.");
+        _set_status("Detenido", EditorTheme::TEXT_SECONDARY);
+        _notify_session_state();
+    }
 }
 
 void CMakeDock::run_custom_command(const String& p_command, const String& p_task_label, LogChannel p_channel) {
@@ -493,9 +635,39 @@ void CMakeDock::clear_output() {
 
 /*procesamiento y layout*/
 
+void CMakeDock::_poll_active_processes(float p_delta) {
+    if (!has_active_session()) return;
+
+    process_poll_timer += p_delta;
+    if (process_poll_timer < 0.5f) return;
+    process_poll_timer = 0.0f;
+
+    bool changed = false;
+    if (active_game_pid > 0 && !OS::get().is_process_running(active_game_pid)) {
+        active_game_pid = -1;
+        changed = true;
+    }
+    if (web_server_pid > 0 && !OS::get().is_process_running(web_server_pid)) {
+        web_server_pid = -1;
+        changed = true;
+    }
+
+    if (changed && !has_active_session()) {
+        _set_status("Listo", EditorTheme::TEXT_SECONDARY);
+        _notify_session_state();
+    }
+}
+
+void CMakeDock::_notify_session_state() {
+    if (on_session_state_changed_cb) {
+        on_session_state_changed_cb(has_active_session());
+    }
+}
+
 void CMakeDock::_process(float p_delta) {
     EditorDock::_process(p_delta);
     _update_responsive_layout();
+    _poll_active_processes(p_delta);
 
     // drena entradas llegadas desde el hilo de compilacion en el hilo principal
     std::vector<LogEntry> batch;
@@ -524,13 +696,15 @@ void CMakeDock::_process(float p_delta) {
             on_build_finished_cb(ok);
         }
 
-        // si venia de "Ejecutar" o "Play", lanza el binario recien compilado
+        // si venia de "Play" o "Escena", lanza en Sistema o en Web segun lo seleccionado
         if (pending_launch_after_build) {
             pending_launch_after_build = false;
+            RunTarget target_to_run = pending_launch_target;
             String scene_to_run = std::move(pending_launch_scene);
             pending_launch_scene.clear();
             if (ok) {
-                launch_project(scene_to_run);
+                if (target_to_run == RunTarget::Web) launch_web_project(scene_to_run);
+                else                                 launch_project(scene_to_run);
             }
         }
     }

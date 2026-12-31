@@ -7,6 +7,7 @@
 
 #include "classes/interface/interface.h"
 #include "core/class_db.h"
+#include "core/scene_tree.h"
 #include "globals/input/input.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
@@ -20,6 +21,67 @@ bool Interface::s_redraw_pending = true;
 bool Interface::s_hover_dirty = true;
 Vector2 Interface::s_last_mouse_pos = Vector2(-1.0f, -1.0f);
 Vector2 Interface::s_viewport_size = Vector2(1280.0f, 720.0f);
+
+/*utilidades de recorrido sobre el arbol completo*/
+
+// recorre todo el scenetree (incluyendo node/node2d) en orden inverso para hallar overlays activos
+static Interface* pick_top_overlay_in_tree(
+    Node* p_node,
+    const Vector2& p_point,
+    Interface* (*p_pick_fn)(Interface*, const Vector2&)
+) {
+    if (!p_node) return nullptr;
+
+    if (Interface* ui = Object::cast_to<Interface>(p_node)) {
+        return p_pick_fn(ui, p_point);
+    }
+
+    const size_t count = p_node->get_child_count();
+    for (size_t i = count; i > 0; --i) {
+        if (Interface* hit = pick_top_overlay_in_tree(p_node->get_child(i - 1), p_point, p_pick_fn)) {
+            return hit;
+        }
+    }
+    return nullptr;
+}
+
+// recorre todo el scenetree en orden inverso para hallar el control interface bajo el puntero
+static Interface* pick_top_hovered_in_tree(
+    Node* p_node,
+    const Vector2& p_point,
+    Interface* (*p_pick_fn)(Interface*, const Vector2&, bool)
+) {
+    if (!p_node) return nullptr;
+
+    if (Interface* ui = Object::cast_to<Interface>(p_node)) {
+        return p_pick_fn(ui, p_point, true);
+    }
+
+    const size_t count = p_node->get_child_count();
+    for (size_t i = count; i > 0; --i) {
+        if (Interface* hit = pick_top_hovered_in_tree(p_node->get_child(i - 1), p_point, p_pick_fn)) {
+            return hit;
+        }
+    }
+    return nullptr;
+}
+
+// recolecta controles enfocables de todo el arbol aunque esten bajo nodos no-interface
+static void collect_focusable_nodes_in_tree(Node* p_node, std::vector<Interface*>& r_list) {
+    if (!p_node) return;
+
+    if (Interface* ui = Object::cast_to<Interface>(p_node)) {
+        if (!ui->is_visible()) return;
+        if (ui->get_focus_mode() == Interface::FocusMode::All) {
+            r_list.push_back(ui);
+        }
+    }
+
+    const size_t count = p_node->get_child_count();
+    for (size_t i = 0; i < count; ++i) {
+        collect_focusable_nodes_in_tree(p_node->get_child(i), r_list);
+    }
+}
 
 /*ciclo de vida*/
 
@@ -1016,11 +1078,18 @@ void Interface::_handle_focus_navigation(Interface* p_root) {
 }
 
 Interface* Interface::_find_auto_neighbor(Interface* p_root, Interface* p_current, int p_step) {
-    if (!p_root || !p_current || p_step == 0) return nullptr;
+    if (!p_current || p_step == 0) return nullptr;
 
     std::vector<Interface*> focusables;
     focusables.reserve(32);
-    _collect_focusable_nodes(p_root, focusables);
+
+    // recorre desde la raiz global de scenetree para permitir navegar entre hermanos bajo node2d/node
+    Node* search_root = SceneTree::get().get_root();
+    if (search_root) {
+        collect_focusable_nodes_in_tree(search_root, focusables);
+    } else if (p_root) {
+        _collect_focusable_nodes(p_root, focusables);
+    }
 
     const size_t count = focusables.size();
     if (count <= 1) return nullptr;
@@ -1053,19 +1122,28 @@ void Interface::_collect_focusable_nodes(Interface* p_node, std::vector<Interfac
 void Interface::_process(float p_delta) {
     (void)p_delta;
 
-    // el nodo interface raiz resuelve hover solo cuando el mouse se mueve o cambia el layout
+    // resuelve hover y navegacion de foco una sola vez por frame sobre todo el scenetree
     if (!Object::cast_to<Interface>(get_parent())) {
         Vector2 mouse_pos = Input::get_mouse_position();
         if (s_hover_dirty || mouse_pos != s_last_mouse_pos) {
             s_last_mouse_pos = mouse_pos;
             s_hover_dirty = false;
 
-            current_hovered = _pick_top_overlay(this, mouse_pos);
+            Node* search_root = SceneTree::get().get_root();
+            if (!search_root) search_root = this;
+
+            current_hovered = pick_top_overlay_in_tree(search_root, mouse_pos, &Interface::_pick_top_overlay);
             if (!current_hovered) {
-                current_hovered = _pick_top_hovered(this, mouse_pos, true);
+                current_hovered = pick_top_hovered_in_tree(search_root, mouse_pos, &Interface::_pick_top_hovered);
             }
         }
-        _handle_focus_navigation(this);
+
+        static uint64_t s_last_focus_nav_frame = UINT64_MAX;
+        uint64_t cur_frame = SceneTree::get().get_frame_count();
+        if (s_last_focus_nav_frame != cur_frame) {
+            s_last_focus_nav_frame = cur_frame;
+            _handle_focus_navigation(this);
+        }
     }
 
     bool was_hovered = is_mouse_hovered();

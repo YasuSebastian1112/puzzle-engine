@@ -8,7 +8,9 @@
 #pragma once
 
 #include "texture.h"
+#include "core/project_settings.h"
 #include "globals/rendering_global/device/rendering_texture.h"
+#include <filesystem>
 #include <unordered_map>
 
 class Texture2D : public Texture {
@@ -24,6 +26,41 @@ private:
         return cache;
     }
 
+    // convierte rutas absolutas dentro del proyecto a formato portable res://
+    static std::string _localize_path(const std::string& p_path) {
+        if (p_path.empty() || p_path.rfind("res://", 0) == 0) return p_path;
+
+        const String& proj_dir = ProjectSettings::get().get_project_dir();
+        if (proj_dir.empty()) return p_path;
+
+        std::error_code ec;
+        std::filesystem::path abs_target = std::filesystem::weakly_canonical(std::filesystem::path(p_path), ec);
+        if (ec) return p_path;
+        std::filesystem::path abs_root = std::filesystem::weakly_canonical(std::filesystem::path(proj_dir), ec);
+        if (ec) return p_path;
+
+        std::filesystem::path rel = std::filesystem::relative(abs_target, abs_root, ec);
+        if (!ec) {
+            std::string rel_str = rel.generic_string();
+            if (!rel_str.empty() && rel_str != "." && rel_str.rfind("..", 0) != 0) {
+                return "res://" + rel_str;
+            }
+        }
+        return p_path;
+    }
+
+    // resuelve res:// a ruta fisica en escritorio o a la raiz virtual / en Emscripten
+    static std::string _resolve_path(const std::string& p_path) {
+        if (p_path.rfind("res://", 0) != 0) return p_path;
+
+        std::string rel = p_path.substr(6);
+        const String& proj_dir = ProjectSettings::get().get_project_dir();
+        if (proj_dir.empty() || proj_dir == "/") {
+            return "/" + rel;
+        }
+        return (std::filesystem::path(proj_dir) / rel).generic_string();
+    }
+
 public:
     /*ciclo de vida*/
     Texture2D() = default;
@@ -33,9 +70,9 @@ public:
 
     /*carga y creacion*/
     bool load(const std::string& p_path, bool p_filter_linear = false) {
-        set_path(p_path);
+        set_path(_localize_path(p_path));
         m_filter_linear = p_filter_linear;
-        return m_texture.load_from_file(p_path, p_filter_linear);
+        return m_texture.load_from_file(_resolve_path(p_path), p_filter_linear);
     }
 
     bool load_from_memory(const uint8_t* p_buffer, size_t p_size, bool p_filter_linear = false) {
@@ -50,13 +87,14 @@ public:
 
     virtual void reload_from_file() override {
         if (!get_path().empty()) {
-            m_texture.load_from_file(get_path(), m_filter_linear);
+            m_texture.load_from_file(_resolve_path(get_path()), m_filter_linear);
         }
     }
 
     /*cache compartida*/
     static Ref<Texture2D> load_cached(const std::string& p_path, bool p_filter_linear = false) {
-        std::string key = p_path + (p_filter_linear ? "|1" : "|0");
+        std::string norm_path = _localize_path(p_path);
+        std::string key = norm_path + (p_filter_linear ? "|1" : "|0");
         auto& cache = _get_cache();
 
         auto it = cache.find(key);
@@ -65,7 +103,7 @@ public:
         }
 
         Ref<Texture2D> tex = new Texture2D();
-        if (tex->load(p_path, p_filter_linear)) {
+        if (tex->load(norm_path, p_filter_linear)) {
             cache[key] = tex;
             return tex;
         }

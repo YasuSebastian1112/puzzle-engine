@@ -23,6 +23,69 @@ static GLFWwindow* s_shared_context_window = nullptr;
 
 /*shaders base*/
 
+/*shaders base*/
+
+#if defined(__EMSCRIPTEN__)
+// shader de vertices compatible con WebGL 2 (OpenGL ES 3.0)
+static const char* vertex_shader_src = R"(#version 300 es
+precision mediump float;
+
+layout (location = 0) in vec2 a_pos;
+layout (location = 1) in vec4 a_color;
+layout (location = 2) in vec2 a_uv;
+layout (location = 3) in float a_tex_index;
+
+out vec4 v_color;
+out vec2 v_uv;
+out float v_tex_index;
+
+uniform mat4 u_projection;
+
+void main() {
+    v_color = a_color;
+    v_uv = a_uv;
+    v_tex_index = a_tex_index;
+    gl_Position = u_projection * vec4(a_pos, 0.0, 1.0);
+}
+)";
+
+// shader de fragmentos compatible con WebGL 2 (seleccion dinamica de hasta 16 samplers)
+static const char* fragment_shader_src = R"(#version 300 es
+precision mediump float;
+
+in vec4 v_color;
+in vec2 v_uv;
+in float v_tex_index;
+
+uniform sampler2D u_textures[16];
+
+out vec4 FragColor;
+
+void main() {
+    vec4 tex_color = vec4(1.0);
+    int idx = int(v_tex_index + 0.5);
+    switch (idx) {
+        case  0: tex_color = texture(u_textures[0],  v_uv); break;
+        case  1: tex_color = texture(u_textures[1],  v_uv); break;
+        case  2: tex_color = texture(u_textures[2],  v_uv); break;
+        case  3: tex_color = texture(u_textures[3],  v_uv); break;
+        case  4: tex_color = texture(u_textures[4],  v_uv); break;
+        case  5: tex_color = texture(u_textures[5],  v_uv); break;
+        case  6: tex_color = texture(u_textures[6],  v_uv); break;
+        case  7: tex_color = texture(u_textures[7],  v_uv); break;
+        case  8: tex_color = texture(u_textures[8],  v_uv); break;
+        case  9: tex_color = texture(u_textures[9],  v_uv); break;
+        case 10: tex_color = texture(u_textures[10], v_uv); break;
+        case 11: tex_color = texture(u_textures[11], v_uv); break;
+        case 12: tex_color = texture(u_textures[12], v_uv); break;
+        case 13: tex_color = texture(u_textures[13], v_uv); break;
+        case 14: tex_color = texture(u_textures[14], v_uv); break;
+        case 15: tex_color = texture(u_textures[15], v_uv); break;
+    }
+    FragColor = tex_color * v_color;
+}
+)";
+#else
 // shader de vertices para transformacion ortografica 2d y paso de atributos por lote
 static const char* vertex_shader_src = R"(
 #version 330 core
@@ -80,6 +143,7 @@ void main() {
     FragColor = tex_color * v_color;
 }
 )";
+#endif
 
 /*utilidades internas*/
 
@@ -172,11 +236,18 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
     windowed_pos = p_pos;
     m_proj_dirty = true;
 
+#if defined(__EMSCRIPTEN__)
+    // configuracion de contexto OpenGL ES 3.0 (WebGL 2) sobre el canvas del navegador
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+#else
     // configuracion de perfil opengl 3.3 core sin bordes nativos del sistema operativo
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
+#endif
 
     // comparte recursos de gpu (texturas, fuentes y shaders) con la ventana principal
     GLFWwindow* window = glfwCreateWindow(p_size.width, p_size.height, p_title.c_str(), nullptr, s_shared_context_window);
@@ -192,9 +263,12 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
 
     s_glfw_window_count++;
     native_window = static_cast<WindowHandle>(window);
+#if !defined(__EMSCRIPTEN__)
     glfwSetWindowPos(window, p_pos.x, p_pos.y);
+#endif
     glfwMakeContextCurrent(window);
 
+#if !defined(__EMSCRIPTEN__)
     // carga punteros de funciones de opengl mediante glad al crear el primer contexto
     if (s_glfw_window_count == 1 && !gladLoadGL()) {
         std::cerr << "[RenderingDevice] Fallo al inicializar los punteros de funciones con GLAD." << std::endl;
@@ -208,6 +282,7 @@ bool RenderingDevice::create_window(const String& p_title, const Size2i& p_size,
         }
         return false;
     }
+#endif
 
     init_geometry_pipeline();
     set_viewport(Point2i(0, 0), p_size);

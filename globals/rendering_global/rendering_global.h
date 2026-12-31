@@ -63,6 +63,15 @@ private:
     RenderingGlobal(const RenderingGlobal&) = delete;
     RenderingGlobal& operator=(const RenderingGlobal&) = delete;
 
+    bool _step_frame(const GlobalUpdateCallback& p_global_update, ClosePolicy p_close_policy);
+
+#if defined(__EMSCRIPTEN__)
+    static void _emscripten_main_loop(void* p_arg);
+    GlobalUpdateCallback web_update_cb = nullptr;
+    ClosePolicy web_close_policy = ClosePolicy::WhenPrimaryClosed;
+#endif
+
     std::vector<std::shared_ptr<Window>> windows;
+    std::vector<std::shared_ptr<Window>> active_windows_scratch;
     bool m_running = false;
 };

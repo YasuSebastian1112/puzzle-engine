@@ -5,7 +5,11 @@
 // All rights reserved.
 // ========================================================================= //
 
+#if defined(__EMSCRIPTEN__)
+#include <GLES3/gl3.h>
+#else
 #include <glad/glad.h>
+#endif
 #include "rendering_geometry.h"
 #include <algorithm>
 #include <cmath>

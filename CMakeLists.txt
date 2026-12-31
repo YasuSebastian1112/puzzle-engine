@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(PuzzleEngine VERSION 0.1.5 LANGUAGES C CXX)
+project(PuzzleEngine VERSION 0.2.0 LANGUAGES C CXX)
 
 # ========================================================================= #
 # configuracion general y tipo de compilacion por defecto
@@ -31,6 +31,11 @@ option(PUZZLE_ENABLE_WARNINGS  "Habilita advertencias recomendadas del compilado
 option(PUZZLE_ENABLE_LTO       "Habilita Link-Time Optimization en Release"         OFF)
 option(PUZZLE_HIDE_CONSOLE     "Oculta la consola de Windows en Release"           OFF)
 
+# el editor es exclusivo de escritorio; en WebAssembly solo se compila el runtime
+if(EMSCRIPTEN)
+    set(PUZZLE_BUILD_EDITOR OFF CACHE BOOL "Editor deshabilitado en WebAssembly" FORCE)
+endif()
+
 # ========================================================================= #
 # target central de banderas compartidas
 # ========================================================================= #
@@ -47,6 +52,7 @@ target_include_directories(puzzle_options INTERFACE
 # macros globales segun configuracion y ruta raiz del motor para el sdk
 target_compile_definitions(puzzle_options INTERFACE
     PUZZLE_ENGINE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
+    $<$<BOOL:${PUZZLE_BUILD_EDITOR}>:PUZZLE_BUILD_EDITOR=1>
     $<$<CONFIG:Debug>:PUZZLE_DEBUG=1>
     $<$<CONFIG:Release>:PUZZLE_RELEASE=1;NDEBUG>
     $<$<CONFIG:RelWithDebInfo>:PUZZLE_RELEASE=1;NDEBUG>
@@ -60,6 +66,14 @@ if(WIN32)
     )
 endif()
 
+# habilita headers de GLFW3 y FreeType integrados en Emscripten para todos los modulos
+if(EMSCRIPTEN)
+    target_compile_options(puzzle_options INTERFACE
+        -sUSE_GLFW=3
+        -sUSE_FREETYPE=1
+    )
+endif()
+
 if(MSVC)
     target_compile_options(puzzle_options INTERFACE
         $<$<CONFIG:Debug>:/Od /Zi>
@@ -67,7 +81,7 @@ if(MSVC)
         $<$<BOOL:${PUZZLE_ENABLE_WARNINGS}>:/W4>
     )
 else()
-    # gcc / mingw / clang
+    # gcc / mingw / clang / em++
     target_compile_options(puzzle_options INTERFACE
         $<$<CONFIG:Debug>:-O0 -g>
         $<$<CONFIG:Release>:-O3>
@@ -76,7 +90,7 @@ else()
     )
 endif()
 
-if(PUZZLE_ENABLE_LTO)
+if(PUZZLE_ENABLE_LTO AND NOT EMSCRIPTEN)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT _ipo_supported OUTPUT _ipo_error)
     if(_ipo_supported)
@@ -91,18 +105,6 @@ endif()
 # ========================================================================= #
 
 include(FetchContent)
-find_package(OpenGL REQUIRED)
-find_package(Freetype QUIET)
-
-FetchContent_Declare(
-    glfw
-    GIT_REPOSITORY https://github.com/glfw/glfw.git
-    GIT_TAG        3.4
-)
-set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(glfw)
 
 FetchContent_Declare(
     glm
@@ -111,8 +113,25 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(glm)
 
-add_library(glad STATIC "${CMAKE_CURRENT_SOURCE_DIR}/external/glad/src/glad.c")
-target_include_directories(glad PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/external/glad/include")
+# en escritorio se cargan OpenGL, FreeType, GLFW y GLAD nativos;
+# en Emscripten se resuelven con WebGL2 y puertos integrados de emsdk
+if(NOT EMSCRIPTEN)
+    find_package(OpenGL REQUIRED)
+    find_package(Freetype QUIET)
+
+    FetchContent_Declare(
+        glfw
+        GIT_REPOSITORY https://github.com/glfw/glfw.git
+        GIT_TAG        3.4
+    )
+    set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(glfw)
+
+    add_library(glad STATIC "${CMAKE_CURRENT_SOURCE_DIR}/external/glad/src/glad.c")
+    target_include_directories(glad PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/external/glad/include")
+endif()
 
 # ========================================================================= #
 # subdirectorios del runtime (siempre disponibles para juegos y editor)
@@ -134,18 +153,31 @@ target_link_libraries(puzzle_runtime INTERFACE
     puzzle_script
     puzzle_modules
     puzzle_platform
-    glfw
     glm::glm
-    glad
-    OpenGL::GL
     puzzle_options
 )
 
-if(TARGET Freetype::Freetype)
-    target_link_libraries(puzzle_runtime INTERFACE Freetype::Freetype)
-elseif(FREETYPE_FOUND OR FREETYPE_LIBRARIES)
-    target_include_directories(puzzle_runtime INTERFACE ${FREETYPE_INCLUDE_DIRS})
-    target_link_libraries(puzzle_runtime INTERFACE ${FREETYPE_LIBRARIES})
+if(EMSCRIPTEN)
+    target_link_options(puzzle_runtime INTERFACE
+        -sUSE_GLFW=3
+        -sUSE_WEBGL2=1
+        -sFULL_ES3=1
+        -sUSE_FREETYPE=1
+        -sALLOW_MEMORY_GROWTH=1
+    )
+else()
+    target_link_libraries(puzzle_runtime INTERFACE
+        glfw
+        glad
+        OpenGL::GL
+    )
+
+    if(TARGET Freetype::Freetype)
+        target_link_libraries(puzzle_runtime INTERFACE Freetype::Freetype)
+    elseif(FREETYPE_FOUND OR FREETYPE_LIBRARIES)
+        target_include_directories(puzzle_runtime INTERFACE ${FREETYPE_INCLUDE_DIRS})
+        target_link_libraries(puzzle_runtime INTERFACE ${FREETYPE_LIBRARIES})
+    endif()
 endif()
 
 # ========================================================================= #

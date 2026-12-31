@@ -43,6 +43,12 @@ public:
         Script
     };
 
+    // plataforma seleccionada para Play y Escena
+    enum class RunPlatform : uint8_t {
+        System,
+        Web
+    };
+
     /*ciclo de vida*/
     EditorWorkspace(const String& p_name = "EditorWorkspace");
     virtual ~EditorWorkspace() override = default;
@@ -56,6 +62,10 @@ public:
     void open_active_project();
     void run_project();
     void run_current_scene();
+    void stop_execution();
+    void set_run_platform(RunPlatform p_platform);
+    RunPlatform get_run_platform() const { return current_run_platform; }
+
     void set_workspace_mode(WorkspaceMode p_mode);
     WorkspaceMode get_workspace_mode() const { return current_mode; }
 
@@ -98,6 +108,11 @@ private:
         EDITOR_QUIT
     };
 
+    enum RunPlatformAction : int64_t {
+        RUN_PLATFORM_SYSTEM = 300,
+        RUN_PLATFORM_WEB
+    };
+
     /*layout principal*/
     MarginContainer* root_margin = nullptr;
     VBoxContainer* root_vbox = nullptr;
@@ -115,6 +130,7 @@ private:
     PopupMenu* popup_menu_scene = nullptr;
     PopupMenu* popup_menu_project = nullptr;
     PopupMenu* popup_menu_editor = nullptr;
+    PopupMenu* popup_run_platform = nullptr;
 
     Button* btn_mode_2d = nullptr;
     Button* btn_mode_3d = nullptr; // oculto y desactivado hasta la fase 3D
@@ -122,6 +138,7 @@ private:
 
     Button* btn_play = nullptr;
     Button* btn_play_scene = nullptr;
+    Button* btn_run_platform = nullptr; // despliega: Ejecutar en Sistema / Ejecutar en Web
     Button* btn_stop = nullptr;
 
     /*divisores de docks*/
@@ -155,6 +172,7 @@ private:
 
     /*estado interno*/
     WorkspaceMode current_mode = WorkspaceMode::Mode2D;
+    RunPlatform current_run_platform = RunPlatform::System;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
     EditorCommands global_commands;
 
@@ -175,6 +193,8 @@ private:
     void _on_scene_menu_action(int64_t p_id);
     void _on_project_menu_action(int64_t p_id);
     void _on_editor_menu_action(int64_t p_id);
+    void _on_run_platform_action(int64_t p_id);
+    void _refresh_run_platform_button();
     void _update_responsive_layout();
     void _sync_dock_sizes_from_splits();
     void _apply_button_theme(Button* p_btn, bool p_accent = false, bool p_positive = false);

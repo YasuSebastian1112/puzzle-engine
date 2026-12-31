@@ -9,7 +9,11 @@
 #include "core/class_db.h"
 #include "globals/rendering_global/device/rendering_device.h"
 #include "classes/2d/camera_2d.h"
+#if defined(__EMSCRIPTEN__)
+#include <GLES3/gl3.h>
+#else
 #include <glad/glad.h>
+#endif
 #include <algorithm>
 #include <cmath>
 
