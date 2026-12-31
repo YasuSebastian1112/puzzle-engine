@@ -53,6 +53,8 @@ public:
     /*enlace con el arbol de escena*/
     void set_scene_root(Node* p_root);
     void set_selected_node(Node* p_node);
+    void set_selected_nodes(const std::vector<Node*>& p_nodes);
+    void focus_selected_nodes();
     void refresh_canvas();
 
     /*herramientas y vista*/
@@ -65,6 +67,7 @@ public:
     using ActiveSceneCallback = std::function<void(Node* p_root, Node* p_selected, const String& p_res_path, bool p_dirty)>;
     void set_on_active_scene_changed(ActiveSceneCallback p_cb) { on_active_scene_changed_cb = std::move(p_cb); }
     void set_on_node_selected(std::function<void(Node*)> p_cb);
+    void set_on_nodes_selected(std::function<void(const std::vector<Node*>&)> p_cb);
     void set_on_node_transformed(std::function<void(Node*)> p_cb);
     void set_on_transform_committed(std::function<void()> p_cb);
 
@@ -75,6 +78,7 @@ private:
         String res_path;
         Node* root = nullptr;
         Node* selected_node = nullptr;
+        std::vector<Node*> selected_nodes;
         bool dirty = false;
         EditorCamera2DController::CameraState camera_state;
         std::unique_ptr<EditorUndoRedo> undo_redo;

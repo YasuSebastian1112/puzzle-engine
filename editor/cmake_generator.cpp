@@ -22,7 +22,6 @@ String CMakeGenerator::build_header(const String& p_project_name, const String& 
     if (!p_author.empty()) {
         out << "# Autor(es): " << p_author << "\n";
     }
-    out << "# Generado por Puzzle Engine\n";
     out << "# ========================================================================= #\n\n";
     return out.str();
 }
@@ -31,7 +30,7 @@ String CMakeGenerator::build_sdk_cmake() {
     // archivo oculto y reservado: enlaza el proyecto con puzzle_runtime sin compilar el editor
     std::ostringstream out;
     out << "# ========================================================================= #\n";
-    out << "# PUZZLE ENGINE SDK - ARCHIVO RESERVADO (NO MODIFICAR MANUALMENTE)\n";
+    out << "# (NO MODIFICAR DE PREFERENCIA)\n";
     out << "# ========================================================================= #\n\n";
 #ifdef PUZZLE_ENGINE_ROOT
     out << "set(PUZZLE_ENGINE_ROOT \"" << PUZZLE_ENGINE_ROOT << "\" CACHE PATH \"Ruta raiz de Puzzle Engine\")\n";
@@ -50,7 +49,7 @@ String CMakeGenerator::build_sdk_cmake() {
 }
 
 String CMakeGenerator::build_root_cmake(const String& p_project_name, const String& p_author, const String& p_target_name) {
-    // define el proyecto CMake raiz enlazando los modulos del juego y el runtime oculto
+    // detecta automaticamente cualquier .cpp del usuario en la estructura libre del proyecto
     std::ostringstream out;
     out << build_header(p_project_name, p_author, "Configuracion CMake Principal");
     out << "cmake_minimum_required(VERSION 3.20)\n";
@@ -61,47 +60,20 @@ String CMakeGenerator::build_root_cmake(const String& p_project_name, const Stri
     out << "set(CMAKE_RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/bin\")\n\n";
     out << "# carga el runtime reservado de Puzzle Engine\n";
     out << "include(.puzzle/cmake/PuzzleSDK.cmake)\n\n";
-    out << "# modulos internos del juego\n";
-    out << "add_subdirectory(classes)\n";
-    out << "add_subdirectory(scripts)\n\n";
-    out << "add_executable(" << p_target_name << " scripts/main.cpp)\n";
-    out << "puzzle_link_runtime(" << p_target_name << ")\n";
-    out << "target_link_libraries(" << p_target_name << " PRIVATE\n";
-    out << "    " << p_target_name << "_classes\n";
-    out << "    " << p_target_name << "_scripts\n";
+    out << "# descubre automaticamente todos los fuentes C++ del proyecto (estructura libre)\n";
+    out << "file(GLOB_RECURSE PROJECT_USER_SOURCES CONFIGURE_DEPENDS \"${CMAKE_CURRENT_SOURCE_DIR}/*.cpp\")\n";
+    out << "list(FILTER PROJECT_USER_SOURCES EXCLUDE REGEX \"/(build|\\\\.puzzle)/\")\n\n";
+    out << "add_executable(" << p_target_name << "\n";
+    out << "    \"${CMAKE_CURRENT_SOURCE_DIR}/.puzzle/runtime/main.cpp\"\n";
+    out << "    ${PROJECT_USER_SOURCES}\n";
     out << ")\n";
-    return out.str();
-}
-
-String CMakeGenerator::build_classes_cmake(const String& p_project_name, const String& p_author, const String& p_target_name) {
-    // declara una libreria INTERFACE para permitir compilar incluso cuando classes/ esta vacia
-    std::ostringstream out;
-    out << build_header(p_project_name, p_author, "Modulo de Clases del Proyecto");
-    out << "file(GLOB_RECURSE PROJECT_CLASS_SOURCES CONFIGURE_DEPENDS \"${CMAKE_CURRENT_SOURCE_DIR}/*.cpp\")\n\n";
-    out << "add_library(" << p_target_name << "_classes INTERFACE)\n";
-    out << "target_include_directories(" << p_target_name << "_classes INTERFACE \"${CMAKE_CURRENT_SOURCE_DIR}\")\n";
-    out << "if(PROJECT_CLASS_SOURCES)\n";
-    out << "    target_sources(" << p_target_name << "_classes INTERFACE ${PROJECT_CLASS_SOURCES})\n";
-    out << "endif()\n";
-    return out.str();
-}
-
-String CMakeGenerator::build_scripts_cmake(const String& p_project_name, const String& p_author, const String& p_target_name) {
-    // agrupa los scripts del proyecto excluyendo main.cpp porque pertenece al ejecutable raiz
-    std::ostringstream out;
-    out << build_header(p_project_name, p_author, "Modulo de Scripts (C++ / Witch Craft)");
-    out << "file(GLOB_RECURSE PROJECT_SCRIPT_SOURCES CONFIGURE_DEPENDS \"${CMAKE_CURRENT_SOURCE_DIR}/*.cpp\")\n";
-    out << "list(REMOVE_ITEM PROJECT_SCRIPT_SOURCES \"${CMAKE_CURRENT_SOURCE_DIR}/main.cpp\")\n\n";
-    out << "add_library(" << p_target_name << "_scripts INTERFACE)\n";
-    out << "target_include_directories(" << p_target_name << "_scripts INTERFACE \"${CMAKE_CURRENT_SOURCE_DIR}\")\n";
-    out << "if(PROJECT_SCRIPT_SOURCES)\n";
-    out << "    target_sources(" << p_target_name << "_scripts INTERFACE ${PROJECT_SCRIPT_SOURCES})\n";
-    out << "endif()\n";
+    out << "target_include_directories(" << p_target_name << " PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}\")\n";
+    out << "puzzle_link_runtime(" << p_target_name << ")\n";
     return out.str();
 }
 
 String CMakeGenerator::build_module_cmake(const String& p_project_name, const String& p_author, const String& p_target_name) {
-    // plantilla generica para nuevas carpetas modulares agregadas desde el editor
+    // plantilla generica para nuevas carpetas modulares agregadas opcionalmente desde el editor
     std::ostringstream out;
     out << build_header(p_project_name, p_author, "Submodulo " + p_target_name);
     out << "file(GLOB_RECURSE MODULE_SOURCES CONFIGURE_DEPENDS \"${CMAKE_CURRENT_SOURCE_DIR}/*.cpp\")\n\n";
@@ -145,23 +117,11 @@ bool CMakeGenerator::generate_project_cmake_files(
         return false;
     }
 
-    // escribe de forma atomica el CMake raiz y los dos submodulos base del proyecto
-    bool ok = true;
-    ok &= FileAccess::store_string_atomic(
-        (root / "CMakeLists.txt").generic_string(),
-        build_root_cmake(p_project_name, p_author, p_target_name)
-    );
-    ok &= FileAccess::store_string_atomic(
-        (root / "classes" / "CMakeLists.txt").generic_string(),
-        build_classes_cmake(p_project_name, p_author, p_target_name)
-    );
-    ok &= FileAccess::store_string_atomic(
-        (root / "scripts" / "CMakeLists.txt").generic_string(),
-        build_scripts_cmake(p_project_name, p_author, p_target_name)
-    );
-
-    if (!ok) {
-        r_out_error = "No se pudieron generar los archivos CMakeLists.txt iniciales.";
+    if (!FileAccess::store_string_atomic(
+            (root / "CMakeLists.txt").generic_string(),
+            build_root_cmake(p_project_name, p_author, p_target_name)
+        )) {
+        r_out_error = "No se pudo generar el archivo CMakeLists.txt principal.";
         return false;
     }
     return true;

@@ -9,6 +9,7 @@
 
 #include "classes/interface/interface.h"
 #include "editor/editor_commands.h"
+#include <cstdint>
 
 class MarginContainer;
 class VBoxContainer;
@@ -18,6 +19,7 @@ class VSplitContainer;
 class TabContainer;
 class Button;
 class Label;
+class PopupMenu;
 class EditorDock;
 class FileSystemDock;
 class ScriptEditorDock;
@@ -69,6 +71,33 @@ public:
     ScriptEditorDock* get_script_editor() const { return workspace_script; }
 
 private:
+    /*identificadores de opciones de los menus superiores*/
+    enum SceneMenuAction : int64_t {
+        SCENE_NEW = 1,
+        SCENE_SAVE,
+        SCENE_SAVE_AS,
+        SCENE_SAVE_ALL,
+        SCENE_RELOAD,
+        SCENE_RETURN_TO_MANAGER,
+        SCENE_QUIT
+    };
+
+    enum ProjectMenuAction : int64_t {
+        PROJECT_SETTINGS = 100,
+        PROJECT_RUN,
+        PROJECT_RUN_CURRENT_SCENE,
+        PROJECT_RELOAD,
+        PROJECT_EXPORT,
+        PROJECT_RETURN_TO_MANAGER
+    };
+
+    enum EditorMenuAction : int64_t {
+        EDITOR_SETTINGS = 200,
+        EDITOR_UNDO,
+        EDITOR_REDO,
+        EDITOR_QUIT
+    };
+
     /*layout principal*/
     MarginContainer* root_margin = nullptr;
     VBoxContainer* root_vbox = nullptr;
@@ -82,6 +111,10 @@ private:
     Button* btn_menu_scene = nullptr;
     Button* btn_menu_project = nullptr;
     Button* btn_menu_editor = nullptr;
+
+    PopupMenu* popup_menu_scene = nullptr;
+    PopupMenu* popup_menu_project = nullptr;
+    PopupMenu* popup_menu_editor = nullptr;
 
     Button* btn_mode_2d = nullptr;
     Button* btn_mode_3d = nullptr; // oculto y desactivado hasta la fase 3D
@@ -134,10 +167,17 @@ private:
 
     /*metodos internos*/
     void _build_topbar();
+    void _build_topbar_menus();
     void _build_dock_layout();
     void _connect_docks();
+    void _toggle_topbar_menu(PopupMenu* p_menu, Button* p_anchor_btn);
+    void _close_topbar_menus();
+    void _on_scene_menu_action(int64_t p_id);
+    void _on_project_menu_action(int64_t p_id);
+    void _on_editor_menu_action(int64_t p_id);
     void _update_responsive_layout();
     void _sync_dock_sizes_from_splits();
     void _apply_button_theme(Button* p_btn, bool p_accent = false, bool p_positive = false);
+    void _apply_popup_theme(PopupMenu* p_menu);
     void _refresh_mode_buttons();
 };

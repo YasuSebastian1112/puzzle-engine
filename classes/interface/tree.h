@@ -129,15 +129,21 @@ public:
     virtual void _draw(RenderingGeometry* p_geometry) override;
     virtual bool _consumes_focus_navigation(Side p_side) const override;
 
-    /*gestion de elementos*/
+    /*gestion de elementos y seleccion*/
     TreeItem* create_item(TreeItem* p_parent = nullptr);
     TreeItem* get_root() const { return root_item; }
     void remove_item(TreeItem* p_item);
     bool move_item(TreeItem* p_item, TreeItem* p_target, DropMode p_mode);
     void clear();
 
-    void select_item(TreeItem* p_item);
+    void select_item(TreeItem* p_item, bool p_additive = false);
+    void deselect_item(TreeItem* p_item);
+    void select_range(TreeItem* p_from, TreeItem* p_to);
+    void clear_selection();
+    bool is_item_selected(const TreeItem* p_item) const;
+
     TreeItem* get_selected() const { return selected_item; }
+    const std::vector<TreeItem*>& get_selected_items() const { return selected_items; }
 
     /*renombrado inline*/
     void begin_rename(TreeItem* p_item);
@@ -158,6 +164,9 @@ public:
     void set_allow_delete(bool p_allow);
     bool is_delete_allowed() const { return (tree_flags & FLAG_ALLOW_DELETE) != 0; }
 
+    void set_allow_multi_select(bool p_allow);
+    bool is_multi_select_allowed() const { return (tree_flags & FLAG_MULTI_SELECT) != 0; }
+
     void set_icon_alignment(IconAlignment p_align);
     IconAlignment get_icon_alignment() const { return icon_alignment; }
 
@@ -176,6 +185,8 @@ public:
 
     /*callbacks*/
     void set_on_item_selected(std::function<void(TreeItem*)> p_cb)                        { on_item_selected_cb = std::move(p_cb); }
+    void set_on_multi_selected(std::function<void(const std::vector<TreeItem*>&)> p_cb)   { on_multi_selected_cb = std::move(p_cb); }
+    void set_on_item_rmb_selected(std::function<void(TreeItem*, const Vector2&)> p_cb)    { on_item_rmb_selected_cb = std::move(p_cb); }
     void set_on_item_activated(std::function<void(TreeItem*)> p_cb)                       { on_item_activated_cb = std::move(p_cb); }
     void set_on_item_renamed(std::function<void(TreeItem*, const String&)> p_cb)          { on_item_renamed_cb = std::move(p_cb); }
     void set_on_item_moved(std::function<void(TreeItem*, TreeItem*, DropMode)> p_cb)      { on_item_moved_cb = std::move(p_cb); }
@@ -191,6 +202,7 @@ private:
     static constexpr uint8_t FLAG_DRAGGING        = 1u << 4;
     static constexpr uint8_t FLAG_CARET_VISIBLE   = 1u << 5;
     static constexpr uint8_t FLAG_ALL_SELECTED    = 1u << 6;
+    static constexpr uint8_t FLAG_MULTI_SELECT    = 1u << 7;
 
     struct VisibleRow {
         TreeItem* item = nullptr;
@@ -198,14 +210,16 @@ private:
     };
 
     /*estado interno*/
-    TreeItem* root_item       = nullptr;
-    TreeItem* selected_item   = nullptr;
-    TreeItem* hovered_item    = nullptr;
-    TreeItem* editing_item    = nullptr;
-    TreeItem* drag_item       = nullptr;
-    TreeItem* drop_target     = nullptr;
-    TreeItem* last_click_item = nullptr;
+    TreeItem* root_item        = nullptr;
+    TreeItem* selected_item    = nullptr;
+    TreeItem* selection_anchor = nullptr;
+    TreeItem* hovered_item     = nullptr;
+    TreeItem* editing_item     = nullptr;
+    TreeItem* drag_item        = nullptr;
+    TreeItem* drop_target      = nullptr;
+    TreeItem* last_click_item  = nullptr;
 
+    std::vector<TreeItem*> selected_items;
     mutable std::vector<VisibleRow> visible_rows;
 
     // estado de edicion inline de texto
@@ -216,6 +230,8 @@ private:
     Vector2 drag_start_pos = Vector2::ZERO;
 
     std::function<void(TreeItem*)> on_item_selected_cb;
+    std::function<void(const std::vector<TreeItem*>&)> on_multi_selected_cb;
+    std::function<void(TreeItem*, const Vector2&)> on_item_rmb_selected_cb;
     std::function<void(TreeItem*)> on_item_activated_cb;
     std::function<void(TreeItem*, const String&)> on_item_renamed_cb;
     std::function<void(TreeItem*, TreeItem*, DropMode)> on_item_moved_cb;
@@ -238,6 +254,7 @@ private:
         else       tree_flags &= static_cast<uint8_t>(~p_bit);
     }
 
+    void _notify_selection_changed();
     void _rebuild_visible_rows() const;
     void _collect_visible_rows(TreeItem* p_item, int p_depth) const;
     void _process_rename_input(float p_delta);

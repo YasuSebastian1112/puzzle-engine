@@ -19,6 +19,7 @@
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
 #include "classes/interface/tree.h"
+#include "classes/interface/popup_menu.h"
 #include "classes/resources/font_resource.h"
 #include "globals/rendering_global/rendering_global.h"
 #include <algorithm>
@@ -32,6 +33,7 @@ SceneTreeDock::SceneTreeDock(const String& p_title)
     : EditorDock(p_title, "") {
     clear_placeholder();
     _build_ui();
+    _build_context_menu();
     _register_commands();
     _update_empty_root_visibility();
     _update_toolbar_state();
@@ -42,6 +44,7 @@ SceneTreeDock::~SceneTreeDock() {
     // la propiedad de los arboles abiertos pertenece a Viewport2DDock
     scene_root = nullptr;
     selected_node = nullptr;
+    selected_nodes.clear();
 }
 
 void SceneTreeDock::_build_ui() {
@@ -109,6 +112,7 @@ void SceneTreeDock::_build_ui() {
     scene_tree->set_allow_rearrange(true);
     scene_tree->set_allow_rename(true);
     scene_tree->set_allow_delete(true);
+    scene_tree->set_allow_multi_select(false); // listo para habilitar en fase de multiseleccion
     scene_tree->set_icon_alignment(Tree::IconAlignment::Left);
     content_vbox->add_child(scene_tree);
 
@@ -128,8 +132,26 @@ void SceneTreeDock::_build_ui() {
 
     scene_tree->set_on_item_selected([this](TreeItem* p_item) {
         selected_node = p_item ? static_cast<Node*>(p_item->get_metadata()) : nullptr;
+        selected_nodes.clear();
+        if (selected_node) selected_nodes.push_back(selected_node);
         _update_toolbar_state();
         if (on_node_selected_cb) on_node_selected_cb(selected_node);
+    });
+
+    scene_tree->set_on_multi_selected([this](const std::vector<TreeItem*>& p_items) {
+        selected_nodes.clear();
+        for (TreeItem* item : p_items) {
+            if (Node* n = item ? static_cast<Node*>(item->get_metadata()) : nullptr) {
+                selected_nodes.push_back(n);
+            }
+        }
+        selected_node = selected_nodes.empty() ? nullptr : selected_nodes.back();
+        _update_toolbar_state();
+        if (on_nodes_selected_cb) on_nodes_selected_cb(selected_nodes);
+    });
+
+    scene_tree->set_on_item_rmb_selected([this](TreeItem* p_item, const Vector2& p_mouse_pos) {
+        _open_context_menu(p_item, p_mouse_pos);
     });
 
     // renombrado inline directo desde el arbol de escena (con soporte undo/redo)
@@ -212,6 +234,85 @@ void SceneTreeDock::_build_ui() {
     });
 }
 
+void SceneTreeDock::_build_context_menu() {
+    static Ref<StyleBox> s_popup_panel = EditorTheme::make_flat(
+        Color(0.095f, 0.112f, 0.148f, 0.98f),
+        EditorTheme::BORDER_SUBTLE,
+        1.0f,
+        6.0f
+    );
+    static Ref<StyleBox> s_popup_hover = EditorTheme::make_flat(
+        EditorTheme::ACCENT_DARK,
+        EditorTheme::ACCENT_MID,
+        1.0f,
+        4.0f
+    );
+
+    context_menu = new PopupMenu("STContextMenu");
+    context_menu->set_font(FontResource::get_default_font(12));
+    context_menu->add_theme_stylebox_override("panel", s_popup_panel);
+    context_menu->add_theme_stylebox_override("hover", s_popup_hover);
+    context_menu->add_theme_color_override("font_color", EditorTheme::TEXT_MAIN);
+    context_menu->add_theme_color_override("font_accelerator_color", EditorTheme::TEXT_SECONDARY);
+    context_menu->set_on_id_pressed([this](int64_t p_id) { _on_context_action(p_id); });
+    add_child(context_menu);
+}
+
+void SceneTreeDock::_open_context_menu(TreeItem* p_item, const Vector2& p_mouse_pos) {
+    if (!context_menu) return;
+
+    context_target_item = p_item;
+    Node* target_node = p_item ? static_cast<Node*>(p_item->get_metadata()) : nullptr;
+    bool has_node = (target_node != nullptr);
+    bool is_root  = (target_node != nullptr && target_node == scene_root);
+    bool has_clip = (s_node_clipboard != nullptr);
+
+    context_menu->clear();
+    context_menu->add_item(has_node ? "Anadir nodo hijo..." : "Anadir nodo...", CTX_ADD_CHILD, "Ctrl+A");
+    context_menu->add_separator();
+    context_menu->add_item("Renombrar", CTX_RENAME,    "F2");
+    context_menu->add_item("Duplicar",  CTX_DUPLICATE, "Ctrl+D");
+    context_menu->add_item("Copiar",    CTX_COPY,      "Ctrl+C");
+    context_menu->add_item("Pegar",     CTX_PASTE,     "Ctrl+V");
+    context_menu->add_separator();
+    context_menu->add_item("Eliminar",  CTX_DELETE,    "Supr");
+
+    context_menu->set_item_disabled(2, !has_node);
+    context_menu->set_item_disabled(3, !has_node || is_root);
+    context_menu->set_item_disabled(4, !has_node);
+    context_menu->set_item_disabled(5, !has_clip);
+    context_menu->set_item_disabled(7, !has_node);
+
+    context_menu->popup(Vector2(std::floor(p_mouse_pos.x), std::floor(p_mouse_pos.y)));
+}
+
+void SceneTreeDock::_on_context_action(int64_t p_id) {
+    switch (p_id) {
+        case CTX_ADD_CHILD:
+            open_create_node_dialog();
+            break;
+        case CTX_RENAME:
+            if (scene_tree && context_target_item) {
+                scene_tree->begin_rename(context_target_item);
+            }
+            break;
+        case CTX_DUPLICATE:
+            duplicate_selected_node();
+            break;
+        case CTX_COPY:
+            copy_selected_node();
+            break;
+        case CTX_PASTE:
+            paste_node();
+            break;
+        case CTX_DELETE:
+            delete_selected_node();
+            break;
+        default:
+            break;
+    }
+}
+
 void SceneTreeDock::_register_commands() {
     commands.register_command("save_scene",     Key::S, true, false, false, [this]() { save_scene(); });
     commands.register_command("save_scene_as",  Key::S, true, true,  false, [this]() { open_save_scene_dialog(); });
@@ -256,6 +357,8 @@ void SceneTreeDock::set_scene_context(Node* p_root, Node* p_selected, const Stri
     // cambia la escena activa sin liberar la anterior (vive en su pestana del Viewport2DDock)
     scene_root = p_root;
     selected_node = p_selected;
+    selected_nodes.clear();
+    if (selected_node) selected_nodes.push_back(selected_node);
     current_scene_res_path = p_res_path;
     scene_dirty = p_dirty;
     _rebuild_tree();
@@ -267,6 +370,7 @@ void SceneTreeDock::new_empty_scene() {
     Node* old_root = scene_root;
     scene_root = nullptr;
     selected_node = nullptr;
+    selected_nodes.clear();
     current_scene_res_path.clear();
     scene_dirty = false;
 
@@ -290,6 +394,8 @@ bool SceneTreeDock::load_scene(const String& p_res_path) {
     Node* old_root = scene_root;
     scene_root = inst;
     selected_node = scene_root;
+    selected_nodes.clear();
+    if (selected_node) selected_nodes.push_back(selected_node);
     current_scene_res_path = p_res_path;
     scene_dirty = false;
 
@@ -451,6 +557,7 @@ void SceneTreeDock::add_node_of_class(const String& p_class_name) {
     }
 
     selected_node = new_node;
+    selected_nodes = { new_node };
     scene_dirty = true;
     _rebuild_tree();
     _update_empty_root_visibility();
@@ -477,6 +584,7 @@ void SceneTreeDock::duplicate_selected_node() {
     parent->add_child(dup);
 
     selected_node = dup;
+    selected_nodes = { dup };
     scene_dirty = true;
     _rebuild_tree();
     _update_toolbar_state();
@@ -509,6 +617,7 @@ void SceneTreeDock::paste_node() {
     }
 
     selected_node = inst;
+    selected_nodes = { inst };
     scene_dirty = true;
     _rebuild_tree();
     _update_empty_root_visibility();
@@ -565,8 +674,19 @@ void SceneTreeDock::_delete_node_immediate(Node* p_node) {
     if (p_node == scene_root) {
         scene_root = nullptr;
         selected_node = nullptr;
-    } else if (_is_node_in_subtree(p_node, selected_node)) {
-        selected_node = p_node->get_parent();
+        selected_nodes.clear();
+    } else {
+        selected_nodes.erase(
+            std::remove_if(selected_nodes.begin(), selected_nodes.end(),
+                [p_node](Node* n) { return _is_node_in_subtree(p_node, n); }),
+            selected_nodes.end()
+        );
+        if (_is_node_in_subtree(p_node, selected_node)) {
+            selected_node = p_node->get_parent();
+            if (selected_node && selected_nodes.empty()) {
+                selected_nodes.push_back(selected_node);
+            }
+        }
     }
 
     // notifica antes de destruir el nodo para evitar punteros colgantes en Viewport/Inspector
@@ -580,12 +700,42 @@ void SceneTreeDock::_delete_node_immediate(Node* p_node) {
     _update_toolbar_state();
 }
 
+/*seleccion simple y multiple*/
+
+void SceneTreeDock::set_multi_select_enabled(bool p_enabled) {
+    if (scene_tree) {
+        scene_tree->set_allow_multi_select(p_enabled);
+    }
+}
+
+bool SceneTreeDock::is_multi_select_enabled() const {
+    return scene_tree ? scene_tree->is_multi_select_allowed() : false;
+}
+
 void SceneTreeDock::select_node(Node* p_node) {
-    if (selected_node == p_node) return;
+    if (selected_node == p_node && selected_nodes.size() <= 1) return;
     selected_node = p_node;
+    selected_nodes.clear();
+    if (selected_node) selected_nodes.push_back(selected_node);
     _rebuild_tree();
     _update_toolbar_state();
     if (on_node_selected_cb) on_node_selected_cb(selected_node);
+}
+
+void SceneTreeDock::select_nodes(const std::vector<Node*>& p_nodes) {
+    selected_nodes = p_nodes;
+    selected_node = selected_nodes.empty() ? nullptr : selected_nodes.back();
+    _rebuild_tree();
+    _update_toolbar_state();
+    if (on_node_selected_cb) on_node_selected_cb(selected_node);
+}
+
+void SceneTreeDock::clear_selection() {
+    selected_node = nullptr;
+    selected_nodes.clear();
+    if (scene_tree) scene_tree->clear_selection();
+    _update_toolbar_state();
+    if (on_node_selected_cb) on_node_selected_cb(nullptr);
 }
 
 void SceneTreeDock::refresh_tree(bool p_mark_dirty) {
@@ -681,8 +831,8 @@ void SceneTreeDock::_populate_tree_recursive(Node* p_node, TreeItem* p_parent_it
         item->add_button(BTN_TOGGLE_LOCK, Ref<Texture>(), "L", lock_col);
         item->add_button(BTN_DELETE_NODE, Ref<Texture>(), "x", Color(0.75f, 0.40f, 0.40f, 0.85f));
 
-        if (p_node == selected_node) {
-            scene_tree->select_item(item);
+        if (std::find(selected_nodes.begin(), selected_nodes.end(), p_node) != selected_nodes.end()) {
+            scene_tree->select_item(item, scene_tree->is_multi_select_allowed());
         }
     }
 

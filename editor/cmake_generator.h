@@ -13,7 +13,7 @@ class CMakeGenerator {
 public:
     /*generacion de archivos*/
 
-    // crea el CMakeLists raiz, el SDK reservado (.puzzle/) y los submodulos base
+    // crea el CMakeLists raiz y el SDK reservado (.puzzle/) sin forzar carpetas fijas
     static bool generate_project_cmake_files(
         const String& p_project_root,
         const String& p_project_name,
@@ -28,7 +28,7 @@ public:
         String& r_out_error
     );
 
-    // crea un CMakeLists.txt independiente dentro de una subcarpeta modular
+    // crea un CMakeLists.txt independiente dentro de una subcarpeta modular opcional
     static bool generate_module_cmake(
         const String& p_dir_path,
         const String& p_project_name,
@@ -41,7 +41,5 @@ public:
     static String build_header(const String& p_project_name, const String& p_author, const String& p_subtitle);
     static String build_root_cmake(const String& p_project_name, const String& p_author, const String& p_target_name);
     static String build_sdk_cmake();
-    static String build_classes_cmake(const String& p_project_name, const String& p_author, const String& p_target_name);
-    static String build_scripts_cmake(const String& p_project_name, const String& p_author, const String& p_target_name);
     static String build_module_cmake(const String& p_project_name, const String& p_author, const String& p_target_name);
 };

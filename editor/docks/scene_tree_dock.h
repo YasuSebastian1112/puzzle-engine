@@ -9,8 +9,10 @@
 
 #include "editor/docks/editor_dock.h"
 #include "editor/editor_commands.h"
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <vector>
 
 class HBoxContainer;
 class VBoxContainer;
@@ -19,6 +21,7 @@ class Button;
 class Label;
 class Tree;
 class TreeItem;
+class PopupMenu;
 class CreateNodeDialog;
 class FileDialog;
 class AcceptDialog;
@@ -51,23 +54,40 @@ public:
     void delete_selected_node();
     void delete_node(Node* p_node);
 
+    /*seleccion simple y multiple*/
+    void set_multi_select_enabled(bool p_enabled);
+    bool is_multi_select_enabled() const;
     void select_node(Node* p_node);
+    void select_nodes(const std::vector<Node*>& p_nodes);
+    void clear_selection();
     void refresh_tree(bool p_mark_dirty = false);
 
-    Node* get_scene_root() const             { return scene_root; }
-    Node* get_selected_node() const          { return selected_node; }
-    const String& get_scene_res_path() const { return current_scene_res_path; }
-    bool is_scene_dirty() const              { return scene_dirty; }
+    Node* get_scene_root() const                      { return scene_root; }
+    Node* get_selected_node() const                   { return selected_node; }
+    const std::vector<Node*>& get_selected_nodes() const { return selected_nodes; }
+    const String& get_scene_res_path() const          { return current_scene_res_path; }
+    bool is_scene_dirty() const                       { return scene_dirty; }
 
     /*callbacks*/
-    void set_on_node_selected(std::function<void(Node*)> p_cb) { on_node_selected_cb = std::move(p_cb); }
-    void set_on_scene_modified(std::function<void()> p_cb)     { on_scene_modified_cb = std::move(p_cb); }
+    void set_on_node_selected(std::function<void(Node*)> p_cb)                        { on_node_selected_cb = std::move(p_cb); }
+    void set_on_nodes_selected(std::function<void(const std::vector<Node*>&)> p_cb)   { on_nodes_selected_cb = std::move(p_cb); }
+    void set_on_scene_modified(std::function<void()> p_cb)                            { on_scene_modified_cb = std::move(p_cb); }
 
 private:
     /*identificadores de botones rapidos por fila*/
     static constexpr int BTN_TOGGLE_VISIBLE = 1;
     static constexpr int BTN_TOGGLE_LOCK    = 2;
     static constexpr int BTN_DELETE_NODE    = 3;
+
+    /*identificadores del menu contextual*/
+    enum ContextAction : int64_t {
+        CTX_ADD_CHILD = 1,
+        CTX_RENAME,
+        CTX_DUPLICATE,
+        CTX_COPY,
+        CTX_PASTE,
+        CTX_DELETE
+    };
 
     /*nodos de interfaz*/
     HBoxContainer* toolbar_hbox = nullptr;
@@ -76,6 +96,7 @@ private:
     Button* btn_save = nullptr;
     LineEdit* filter_edit = nullptr;
     Tree* scene_tree = nullptr;
+    PopupMenu* context_menu = nullptr;
 
     // panel rapido estilo godot visible unicamente cuando la escena esta vacia
     VBoxContainer* empty_root_box = nullptr;
@@ -87,6 +108,8 @@ private:
     /*estado de la escena editada*/
     Node* scene_root = nullptr;
     Node* selected_node = nullptr;
+    std::vector<Node*> selected_nodes;
+    TreeItem* context_target_item = nullptr;
     String current_scene_res_path;
     bool scene_dirty = false;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
@@ -101,10 +124,14 @@ private:
     static std::shared_ptr<Scene> s_node_clipboard;
 
     std::function<void(Node*)> on_node_selected_cb;
+    std::function<void(const std::vector<Node*>&)> on_nodes_selected_cb;
     std::function<void()> on_scene_modified_cb;
 
     /*metodos internos*/
     void _build_ui();
+    void _build_context_menu();
+    void _open_context_menu(TreeItem* p_item, const Vector2& p_mouse_pos);
+    void _on_context_action(int64_t p_id);
     void _register_commands();
     void _update_responsive_layout();
     void _update_toolbar_state();

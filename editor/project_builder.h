@@ -68,6 +68,5 @@ public:
 private:
     /*generadores de plantillas base*/
     static String _build_main_cpp(const String& p_project_name, const String& p_author);
-    static String _build_main_scene_pzs();
     static String _build_gitignore();
 };

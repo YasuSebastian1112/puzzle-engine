@@ -29,7 +29,7 @@ static String trim_ws(const String& p_str) {
 }
 
 String ProjectSettings::_escape_value(const String& p_value) {
-    // Conserva numeros y booleanos sin comillas; envuelve cadenas con texto o espacios
+    // conserva numeros y booleanos sin comillas; envuelve cadenas con texto o espacios
     bool needs_quotes = p_value.empty();
     if (!needs_quotes) {
         for (char c : p_value) {
@@ -90,26 +90,59 @@ String ProjectSettings::_unescape_value(const String& p_raw) {
 void ProjectSettings::load_defaults() {
     sections.clear();
 
-    // Metadatos generales de la aplicacion y autores
+    // metadatos generales de la aplicacion y pantalla de arranque
     set_setting("application", "name", "Puzzle Project");
+    set_setting("application", "description", "");
     set_setting("application", "author", "");
     set_setting("application", "version", "0.1.0");
     set_setting("application", "main_scene", "");
     set_setting("application", "icon", "");
+    set_setting("application", "boot_splash_image", "");
+    set_color("application", "boot_splash_bg_color", Color(0.08f, 0.08f, 0.10f, 1.0f));
 
-    // Parametros iniciales de ventana y escalado
+    // parametros de ventana, limites y escalado de viewport
     set_int("display", "window_width", 1280);
     set_int("display", "window_height", 720);
+    set_int("display", "window_min_width", 320);
+    set_int("display", "window_min_height", 200);
     set_bool("display", "window_resizable", true);
     set_bool("display", "window_fullscreen", false);
+    set_bool("display", "window_borderless", false);
     set_bool("display", "window_vsync", true);
     set_int("display", "stretch_mode", 1);
     set_int("display", "stretch_aspect", 1);
+    set_float("display", "stretch_scale", 1.0f);
     set_color("display", "clear_color", Color(0.08f, 0.08f, 0.10f, 1.0f));
 
-    // Opciones base de renderizado
+    // opciones de renderizado 2D y calidad grafica
     set_int("rendering", "target_fps", 60);
     set_setting("rendering", "default_texture_filter", "nearest");
+    set_int("rendering", "msaa_2d", 0);
+    set_bool("rendering", "snap_2d_transforms_to_pixel", false);
+    set_bool("rendering", "snap_2d_vertices_to_pixel", false);
+
+    // simulacion fisica 2D
+    set_int("physics", "physics_ticks_per_second", 60);
+    set_int("physics", "max_physics_steps_per_frame", 8);
+    set_float("physics", "default_gravity_2d", 980.0f);
+    set_vector2("physics", "default_gravity_vector_2d", Vector2(0.0f, 1.0f));
+
+    // mezcla y comportamiento de audio
+    set_float("audio", "master_volume", 1.0f);
+    set_float("audio", "music_volume", 1.0f);
+    set_float("audio", "sfx_volume", 1.0f);
+    set_bool("audio", "mute_on_focus_loss", false);
+
+    // herramientas de depuracion y registro de logs
+    set_bool("debug", "show_fps", false);
+    set_bool("debug", "show_collision_shapes", false);
+    set_bool("debug", "file_logging_enabled", true);
+    set_setting("debug", "log_level", "info");
+
+    // configuracion de compilacion y exportacion (nativo y WebAssembly)
+    set_setting("build", "target_name", "PuzzleGame");
+    set_setting("build", "entry_script", ".puzzle/runtime/main.cpp");
+    set_bool("build", "export_web_canvas_resize", true);
 }
 
 void ProjectSettings::clear() {
@@ -156,7 +189,7 @@ bool ProjectSettings::_deserialize_from_string(const String& p_content) {
             continue;
         }
 
-        // Detecta encabezados de seccion [nombre]
+        // detecta encabezados de seccion [nombre]
         if (line.front() == '[' && line.back() == ']') {
             current_section = trim_ws(line.substr(1, line.size() - 2));
             continue;
@@ -225,7 +258,7 @@ bool ProjectSettings::save_to_file(const String& p_path) {
 /*rutas del proyecto*/
 
 String ProjectSettings::get_system_data_root() {
-    // Resuelve el directorio base de datos de usuario del sistema operativo
+    // resuelve el directorio base de datos de usuario del sistema operativo
     std::error_code ec;
 #if defined(_WIN32)
     if (const char* appdata = std::getenv("APPDATA"); appdata && appdata[0] != '\0') {
@@ -250,7 +283,7 @@ String ProjectSettings::get_system_data_root() {
 }
 
 String ProjectSettings::get_user_data_dir() const {
-    // Sanitiza el nombre del proyecto para aislar los datos persistentes (user://) por juego
+    // sanitiza el nombre del proyecto para aislar los datos persistentes (user://) por juego
     String raw_name = get_project_name();
     String safe_name;
     safe_name.reserve(raw_name.size());
@@ -273,7 +306,7 @@ String ProjectSettings::get_user_data_dir() const {
 }
 
 String ProjectSettings::resolve_path(const String& p_path) const {
-    // Convierte rutas virtuales res:// y user:// a rutas fisicas en disco
+    // convierte rutas virtuales res:// y user:// a rutas fisicas en disco
     const String res_prefix = "res://";
     if (p_path.rfind(res_prefix, 0) == 0) {
         String rel = p_path.substr(res_prefix.size());
@@ -291,7 +324,7 @@ String ProjectSettings::resolve_path(const String& p_path) const {
 }
 
 String ProjectSettings::localize_path(const String& p_path) const {
-    // Convierte rutas fisicas dentro del proyecto o app_userdata a prefijo res:// o user://
+    // convierte rutas fisicas dentro del proyecto o app_userdata a prefijo res:// o user://
     if (p_path.empty()) return p_path;
     if (p_path.rfind("res://", 0) == 0 || p_path.rfind("user://", 0) == 0) return p_path;
 
@@ -330,6 +363,15 @@ bool ProjectSettings::has_setting(const String& p_section, const String& p_key) 
 
 void ProjectSettings::set_setting(const String& p_section, const String& p_key, const String& p_value) {
     sections[p_section][p_key] = p_value;
+}
+
+void ProjectSettings::remove_setting(const String& p_section, const String& p_key) {
+    auto sec_it = sections.find(p_section);
+    if (sec_it == sections.end()) return;
+    sec_it->second.erase(p_key);
+    if (sec_it->second.empty()) {
+        sections.erase(sec_it);
+    }
 }
 
 String ProjectSettings::get_string(const String& p_section, const String& p_key, const String& p_default) const {
@@ -371,6 +413,18 @@ Color ProjectSettings::get_color(const String& p_section, const String& p_key, c
     return p_default;
 }
 
+Vector2 ProjectSettings::get_vector2(const String& p_section, const String& p_key, const Vector2& p_default) const {
+    String val = get_string(p_section, p_key, "");
+    if (val.empty()) return p_default;
+
+    std::istringstream ss(val);
+    float x = 0.0f, y = 0.0f;
+    if (ss >> x >> y) {
+        return Vector2(x, y);
+    }
+    return p_default;
+}
+
 void ProjectSettings::set_int(const String& p_section, const String& p_key, int p_value) {
     set_setting(p_section, p_key, std::to_string(p_value));
 }
@@ -389,5 +443,13 @@ void ProjectSettings::set_color(const String& p_section, const String& p_key, co
         p_key,
         std::to_string(p_value.r) + " " + std::to_string(p_value.g) + " " +
         std::to_string(p_value.b) + " " + std::to_string(p_value.a)
+    );
+}
+
+void ProjectSettings::set_vector2(const String& p_section, const String& p_key, const Vector2& p_value) {
+    set_setting(
+        p_section,
+        p_key,
+        std::to_string(p_value.x) + " " + std::to_string(p_value.y)
     );
 }

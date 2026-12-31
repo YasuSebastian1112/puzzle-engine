@@ -24,11 +24,13 @@
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
 #include "classes/interface/line_edit.h"
+#include "classes/interface/popup_menu.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include "classes/interface/resource_picker.h"
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
 #include "core/project_settings.h"
+#include "core/scene_tree.h"
 #include "core/class_db.h"
 #include <algorithm>
 #include <cmath>
@@ -50,6 +52,7 @@ EditorWorkspace::EditorWorkspace(const String& p_name) : Interface(p_name) {
     root_margin->add_child(root_vbox);
 
     _build_topbar();
+    _build_topbar_menus();
     _build_dock_layout();
     _connect_docks();
 
@@ -142,6 +145,176 @@ void EditorWorkspace::_build_topbar() {
     btn_mode_script->set_on_pressed([this]() { set_workspace_mode(WorkspaceMode::Script); });
     btn_play->set_on_pressed([this]()        { run_project(); });
     btn_play_scene->set_on_pressed([this]()  { run_current_scene(); });
+}
+
+void EditorWorkspace::_build_topbar_menus() {
+    /*menu desplegable: Escena*/
+    popup_menu_scene = new PopupMenu("EWPopupScene");
+    _apply_popup_theme(popup_menu_scene);
+    popup_menu_scene->add_item("Nueva escena",              SCENE_NEW,               "Ctrl+N");
+    popup_menu_scene->add_separator();
+    popup_menu_scene->add_item("Guardar escena",            SCENE_SAVE,              "Ctrl+S");
+    popup_menu_scene->add_item("Guardar escena como...",    SCENE_SAVE_AS,           "Ctrl+Shift+S");
+    popup_menu_scene->add_item("Guardar todas las escenas", SCENE_SAVE_ALL,          "Ctrl+Alt+S");
+    popup_menu_scene->add_separator();
+    popup_menu_scene->add_item("Recargar escena guardada",  SCENE_RELOAD);
+    popup_menu_scene->add_separator();
+    popup_menu_scene->add_item("Volver al Gestor de Proyectos", SCENE_RETURN_TO_MANAGER);
+    popup_menu_scene->add_item("Salir de Puzzle Engine",        SCENE_QUIT,          "Ctrl+Q");
+    popup_menu_scene->set_on_id_pressed([this](int64_t p_id) { _on_scene_menu_action(p_id); });
+    add_child(popup_menu_scene);
+
+    /*menu desplegable: Proyecto*/
+    popup_menu_project = new PopupMenu("EWPopupProject");
+    _apply_popup_theme(popup_menu_project);
+    popup_menu_project->add_item("Configuracion del proyecto...", PROJECT_SETTINGS);
+    popup_menu_project->add_separator();
+    popup_menu_project->add_item("Ejecutar proyecto",             PROJECT_RUN,               "F5");
+    popup_menu_project->add_item("Ejecutar escena actual",        PROJECT_RUN_CURRENT_SCENE, "F6");
+    popup_menu_project->add_separator();
+    popup_menu_project->add_item("Recargar proyecto actual",      PROJECT_RELOAD);
+    popup_menu_project->add_item("Exportar...",                   PROJECT_EXPORT);
+    popup_menu_project->add_separator();
+    popup_menu_project->add_item("Salir al Gestor de Proyectos",  PROJECT_RETURN_TO_MANAGER);
+    popup_menu_project->set_on_id_pressed([this](int64_t p_id) { _on_project_menu_action(p_id); });
+    add_child(popup_menu_project);
+
+    /*menu desplegable: Editor*/
+    popup_menu_editor = new PopupMenu("EWPopupEditor");
+    _apply_popup_theme(popup_menu_editor);
+    popup_menu_editor->add_item("Configuracion del editor...", EDITOR_SETTINGS);
+    popup_menu_editor->add_separator();
+    popup_menu_editor->add_item("Deshacer",                    EDITOR_UNDO, "Ctrl+Z");
+    popup_menu_editor->add_item("Rehacer",                     EDITOR_REDO, "Ctrl+Y");
+    popup_menu_editor->add_separator();
+    popup_menu_editor->add_item("Salir de Puzzle Engine",      EDITOR_QUIT, "Ctrl+Q");
+    popup_menu_editor->set_on_id_pressed([this](int64_t p_id) { _on_editor_menu_action(p_id); });
+    add_child(popup_menu_editor);
+
+    /*conexion de botones superiores*/
+    btn_menu_scene->set_on_pressed([this]()   { _toggle_topbar_menu(popup_menu_scene, btn_menu_scene); });
+    btn_menu_project->set_on_pressed([this]() { _toggle_topbar_menu(popup_menu_project, btn_menu_project); });
+    btn_menu_editor->set_on_pressed([this]()  { _toggle_topbar_menu(popup_menu_editor, btn_menu_editor); });
+}
+
+void EditorWorkspace::_close_topbar_menus() {
+    if (popup_menu_scene)   popup_menu_scene->hide_popup();
+    if (popup_menu_project) popup_menu_project->hide_popup();
+    if (popup_menu_editor)  popup_menu_editor->hide_popup();
+}
+
+void EditorWorkspace::_toggle_topbar_menu(PopupMenu* p_menu, Button* p_anchor_btn) {
+    if (!p_menu || !p_anchor_btn) return;
+
+    bool was_open = p_menu->is_open();
+    _close_topbar_menus();
+    if (was_open) return;
+
+    Rect2 btn_rect = p_anchor_btn->get_global_rect();
+    p_menu->popup(Vector2(std::floor(btn_rect.position.x), std::floor(btn_rect.position.y + btn_rect.size.y + 2.0f)));
+}
+
+void EditorWorkspace::_on_scene_menu_action(int64_t p_id) {
+    switch (p_id) {
+        case SCENE_NEW:
+            if (workspace_2d) {
+                workspace_2d->new_scene();
+                set_workspace_mode(WorkspaceMode::Mode2D);
+            }
+            break;
+
+        case SCENE_SAVE:
+            if (dock_scene_tree) dock_scene_tree->save_scene();
+            break;
+
+        case SCENE_SAVE_AS:
+            if (dock_scene_tree) dock_scene_tree->open_save_scene_dialog();
+            break;
+
+        case SCENE_SAVE_ALL:
+            if (dock_scene_tree && dock_scene_tree->get_scene_root()) {
+                dock_scene_tree->save_scene();
+            }
+            emit_signal("save_all_scenes_requested");
+            break;
+
+        case SCENE_RELOAD:
+            if (dock_scene_tree && !dock_scene_tree->get_scene_res_path().empty()) {
+                dock_scene_tree->load_scene(dock_scene_tree->get_scene_res_path());
+            }
+            break;
+
+        case SCENE_RETURN_TO_MANAGER:
+            emit_signal("return_to_project_manager");
+            break;
+
+        case SCENE_QUIT:
+            emit_signal("quit_editor_requested");
+            SceneTree::get().quit();
+            break;
+
+        default:
+            break;
+    }
+}
+
+void EditorWorkspace::_on_project_menu_action(int64_t p_id) {
+    switch (p_id) {
+        case PROJECT_SETTINGS:
+            emit_signal("open_project_settings_requested");
+            break;
+
+        case PROJECT_RUN:
+            run_project();
+            break;
+
+        case PROJECT_RUN_CURRENT_SCENE:
+            run_current_scene();
+            break;
+
+        case PROJECT_RELOAD:
+            open_active_project();
+            break;
+
+        case PROJECT_EXPORT:
+            emit_signal("open_export_dialog_requested");
+            break;
+
+        case PROJECT_RETURN_TO_MANAGER:
+            emit_signal("return_to_project_manager");
+            break;
+
+        default:
+            break;
+    }
+}
+
+void EditorWorkspace::_on_editor_menu_action(int64_t p_id) {
+    switch (p_id) {
+        case EDITOR_SETTINGS:
+            emit_signal("open_editor_settings_requested");
+            break;
+
+        case EDITOR_UNDO:
+            if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
+                ur->undo();
+            }
+            break;
+
+        case EDITOR_REDO:
+            if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
+                ur->redo();
+            }
+            break;
+
+        case EDITOR_QUIT:
+            emit_signal("quit_editor_requested");
+            SceneTree::get().quit();
+            break;
+
+        default:
+            break;
+    }
 }
 
 void EditorWorkspace::_build_dock_layout() {
@@ -305,6 +478,18 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
+    dock_scene_tree->set_multi_select_enabled(true);
+
+    dock_scene_tree->set_on_nodes_selected([this](const std::vector<Node*>& p_nodes) {
+        if (workspace_2d) {
+            workspace_2d->set_scene_root(dock_scene_tree->get_scene_root());
+            workspace_2d->set_selected_nodes(p_nodes);
+        }
+        if (dock_inspector) {
+            dock_inspector->inspect_node(p_nodes.empty() ? nullptr : p_nodes.back());
+        }
+    });
+
     // al editar propiedades en el Inspector: repinta el Viewport y marca la escena como modificada
     dock_inspector->set_on_property_changed([this](Node*, const String& p_prop_name) {
         if (dock_scene_tree) {
@@ -326,6 +511,15 @@ void EditorWorkspace::_connect_docks() {
     workspace_2d->set_on_node_selected([this](Node* p_node) {
         if (dock_scene_tree) {
             dock_scene_tree->select_node(p_node);
+        }
+    });
+
+    workspace_2d->set_on_nodes_selected([this](const std::vector<Node*>& p_nodes) {
+        if (dock_scene_tree) {
+            dock_scene_tree->select_nodes(p_nodes);
+        }
+        if (dock_inspector) {
+            dock_inspector->inspect_node(p_nodes.empty() ? nullptr : p_nodes.back());
         }
     });
 
@@ -358,7 +552,14 @@ void EditorWorkspace::_connect_docks() {
         });
     }
 
-    // atajos globales de deshacer y rehacer sobre la pestana de escena activa
+    dock_filesystem->connect("new_scene_requested", [this](const std::vector<Variant>&) {
+        if (workspace_2d) {
+            workspace_2d->new_scene();
+            set_workspace_mode(WorkspaceMode::Mode2D);
+        }
+    });
+
+    // atajos globales del editor sobre la pestana de escena activa
     global_commands.register_command("undo", Key::Z, true, false, false, [this]() {
         if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
             ur->undo();
@@ -373,6 +574,21 @@ void EditorWorkspace::_connect_docks() {
         if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
             ur->redo();
         }
+    });
+    global_commands.register_command("new_scene", Key::N, true, false, false, [this]() {
+        _on_scene_menu_action(SCENE_NEW);
+    });
+    global_commands.register_command("save_all", Key::S, true, false, true, [this]() {
+        _on_scene_menu_action(SCENE_SAVE_ALL);
+    });
+    global_commands.register_command("quit_editor", Key::Q, true, false, false, [this]() {
+        _on_scene_menu_action(SCENE_QUIT);
+    });
+    global_commands.register_command("run_project", Key::F5, false, false, false, [this]() {
+        run_project();
+    });
+    global_commands.register_command("run_scene", Key::F6, false, false, false, [this]() {
+        run_current_scene();
     });
 }
 
@@ -396,11 +612,7 @@ void EditorWorkspace::open_active_project() {
         workspace_2d->clear_all_scenes();
 
         String main_scene = ProjectSettings::get().get_main_scene();
-        if (main_scene.empty()) {
-            main_scene = "res://scenes/main.pzs";
-        }
-
-        if (!workspace_2d->open_scene(main_scene)) {
+        if (main_scene.empty() || !workspace_2d->open_scene(main_scene)) {
             workspace_2d->new_scene();
         }
     }
@@ -573,6 +785,29 @@ void EditorWorkspace::_apply_button_theme(Button* p_btn, bool p_accent, bool p_p
     p_btn->set_style_focus(EditorTheme::button_focus());
 }
 
+void EditorWorkspace::_apply_popup_theme(PopupMenu* p_menu) {
+    if (!p_menu) return;
+
+    static Ref<StyleBox> s_popup_panel = EditorTheme::make_flat(
+        Color(0.095f, 0.112f, 0.148f, 0.98f),
+        EditorTheme::BORDER_SUBTLE,
+        1.0f,
+        6.0f
+    );
+    static Ref<StyleBox> s_popup_hover = EditorTheme::make_flat(
+        EditorTheme::ACCENT_DARK,
+        EditorTheme::ACCENT_MID,
+        1.0f,
+        4.0f
+    );
+
+    p_menu->set_font(FontResource::get_default_font(12));
+    p_menu->add_theme_stylebox_override("panel", s_popup_panel);
+    p_menu->add_theme_stylebox_override("hover", s_popup_hover);
+    p_menu->add_theme_color_override("font_color", EditorTheme::TEXT_MAIN);
+    p_menu->add_theme_color_override("font_accelerator_color", EditorTheme::TEXT_SECONDARY);
+}
+
 /*procesamiento y render*/
 
 void EditorWorkspace::_process(float p_delta) {
@@ -634,4 +869,9 @@ void EditorWorkspace::_draw_overlay(RenderingGeometry* p_geometry) {
 
 void EditorWorkspace::_bind_methods() {
     ClassDB::add_signal<EditorWorkspace>("return_to_project_manager");
+    ClassDB::add_signal<EditorWorkspace>("open_project_settings_requested");
+    ClassDB::add_signal<EditorWorkspace>("open_export_dialog_requested");
+    ClassDB::add_signal<EditorWorkspace>("open_editor_settings_requested");
+    ClassDB::add_signal<EditorWorkspace>("save_all_scenes_requested");
+    ClassDB::add_signal<EditorWorkspace>("quit_editor_requested");
 }

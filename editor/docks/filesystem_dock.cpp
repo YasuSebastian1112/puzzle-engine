@@ -10,14 +10,17 @@
 #include "core/project_settings.h"
 #include "core/class_db.h"
 #include "classes/file_access.h"
+#include "classes/extra/accept_dialog.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/scroll_container.h"
 #include "classes/interface/line_edit.h"
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
+#include "classes/interface/popup_menu.h"
 #include "classes/interface/resource_picker.h"
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
+#include "globals/rendering_global/rendering_global.h"
 #include <filesystem>
 #include <algorithm>
 #include <cmath>
@@ -30,6 +33,14 @@ FileSystemDock::FileSystemDock(const String& p_title)
     : EditorDock(p_title, "") {
     clear_placeholder();
     _build_ui();
+    _build_context_menu();
+}
+
+FileSystemDock::~FileSystemDock() {
+    if (active_confirm_dialog) {
+        RenderingGlobal::get().destroy_window(active_confirm_dialog);
+        active_confirm_dialog.reset();
+    }
 }
 
 void FileSystemDock::_build_ui() {
@@ -91,6 +102,175 @@ void FileSystemDock::_build_ui() {
     });
 }
 
+void FileSystemDock::_build_context_menu() {
+    static Ref<StyleBox> s_popup_panel = EditorTheme::make_flat(
+        Color(0.095f, 0.112f, 0.148f, 0.98f),
+        EditorTheme::BORDER_SUBTLE,
+        1.0f,
+        6.0f
+    );
+    static Ref<StyleBox> s_popup_hover = EditorTheme::make_flat(
+        EditorTheme::ACCENT_DARK,
+        EditorTheme::ACCENT_MID,
+        1.0f,
+        4.0f
+    );
+
+    context_menu = new PopupMenu("FSContextMenu");
+    context_menu->set_font(FontResource::get_default_font(12));
+    context_menu->add_theme_stylebox_override("panel", s_popup_panel);
+    context_menu->add_theme_stylebox_override("hover", s_popup_hover);
+    context_menu->add_theme_color_override("font_color", EditorTheme::TEXT_MAIN);
+    context_menu->add_theme_color_override("font_accelerator_color", EditorTheme::TEXT_SECONDARY);
+    context_menu->set_on_id_pressed([this](int64_t p_id) { _on_context_action(p_id); });
+    add_child(context_menu);
+}
+
+void FileSystemDock::_update_context_menu_input() {
+    if (!is_visible_in_tree() || !list_scroll || !context_menu) return;
+    if (!Input::is_mouse_button_just_pressed(MouseButton::Right)) return;
+
+    Vector2 mouse_pos = Input::get_mouse_position();
+    if (!list_scroll->get_global_rect().has_point(mouse_pos)) return;
+
+    context_target_full_path.clear();
+    context_target_res_path.clear();
+    context_target_is_dir = false;
+
+    for (const auto& row : visible_rows) {
+        if (row.button && row.button->get_global_rect().has_point(mouse_pos)) {
+            context_target_full_path = row.full_path;
+            context_target_res_path  = row.res_path;
+            context_target_is_dir    = row.is_dir;
+
+            if (!row.is_dir && !_is_path_selected(row.res_path)) {
+                selected_path = row.res_path;
+                selected_paths = { row.res_path };
+                _update_selection_visuals();
+            }
+            break;
+        }
+    }
+
+    _open_context_menu(mouse_pos);
+}
+
+void FileSystemDock::_open_context_menu(const Vector2& p_mouse_pos) {
+    if (!context_menu) return;
+
+    bool has_target = !context_target_full_path.empty();
+    context_menu->clear();
+
+    if (has_target) {
+        context_menu->add_item(context_target_is_dir ? "Abrir carpeta" : "Abrir", CTX_OPEN);
+        context_menu->add_separator();
+    }
+
+    context_menu->add_item("Nueva carpeta", CTX_NEW_FOLDER);
+    context_menu->add_item("Nueva escena...", CTX_NEW_SCENE);
+    context_menu->add_item("Nuevo script...", CTX_NEW_SCRIPT);
+    context_menu->add_separator();
+
+    if (has_target) {
+        context_menu->add_item("Renombrar...", CTX_RENAME);
+        context_menu->add_item("Eliminar",     CTX_DELETE);
+        context_menu->add_separator();
+    }
+
+    context_menu->add_item("Actualizar", CTX_REFRESH);
+    context_menu->popup(Vector2(std::floor(p_mouse_pos.x), std::floor(p_mouse_pos.y)));
+}
+
+void FileSystemDock::_on_context_action(int64_t p_id) {
+    switch (p_id) {
+        case CTX_OPEN:
+            if (context_target_is_dir) {
+                navigate_to(context_target_full_path);
+            } else if (!context_target_res_path.empty()) {
+                emit_signal("file_activated");
+                if (on_file_activated_cb) on_file_activated_cb(context_target_res_path);
+            }
+            break;
+
+        case CTX_NEW_FOLDER:
+            create_new_folder();
+            break;
+
+        case CTX_NEW_SCENE:
+            emit_signal("new_scene_requested");
+            break;
+
+        case CTX_NEW_SCRIPT:
+            emit_signal("new_script_requested");
+            break;
+
+        case CTX_RENAME:
+            emit_signal("rename_file_requested");
+            break;
+
+        case CTX_DELETE:
+            if (!context_target_full_path.empty()) {
+                String name = fs::path(context_target_full_path).filename().generic_string();
+                _request_delete_entry(context_target_full_path, name);
+            }
+            break;
+
+        case CTX_REFRESH:
+            refresh();
+            break;
+
+        default:
+            break;
+    }
+}
+
+void FileSystemDock::create_new_folder() {
+    if (current_dir.empty()) return;
+
+    String base = "NuevaCarpeta";
+    String candidate = (fs::path(current_dir) / base).generic_string();
+    int idx = 1;
+    while (FileAccess::dir_exists(candidate)) {
+        candidate = (fs::path(current_dir) / (base + "_" + std::to_string(idx++))).generic_string();
+    }
+
+    if (FileAccess::make_dir_recursive(candidate)) {
+        refresh();
+    }
+}
+
+void FileSystemDock::_request_delete_entry(const String& p_abs_path, const String& p_display_name) {
+    if (p_abs_path.empty() || !_is_within_root(p_abs_path)) return;
+
+    if (active_confirm_dialog) {
+        RenderingGlobal::get().destroy_window(active_confirm_dialog);
+        active_confirm_dialog.reset();
+    }
+
+    active_confirm_dialog = std::make_shared<AcceptDialog>();
+    active_confirm_dialog->set_dialog_title("Eliminar archivo");
+    active_confirm_dialog->set_dialog_text("¿Eliminar permanentemente '" + p_display_name + "'?");
+    active_confirm_dialog->set_ok_button_text("Eliminar");
+    active_confirm_dialog->set_cancel_button_text("Cancelar");
+    active_confirm_dialog->set_cancel_button_visible(true);
+
+    active_confirm_dialog->set_on_confirmed([this, p_abs_path]() {
+        std::error_code ec;
+        fs::remove_all(fs::path(p_abs_path), ec);
+        if (!ec) {
+            refresh();
+        }
+    });
+
+    if (active_confirm_dialog->popup(Size2i(440, 170), Point2i(360, 260))) {
+        active_confirm_dialog->set_title_bar_gradient(EditorTheme::SURFACE_HOVER, EditorTheme::BG_DARKEST, true);
+        active_confirm_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
+        active_confirm_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
+        active_confirm_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_ACTIVE);
+        RenderingGlobal::get().register_window(active_confirm_dialog);
+    }
+}
+
 /*navegacion y control*/
 
 void FileSystemDock::set_root_dir(const String& p_abs_dir) {
@@ -108,7 +288,7 @@ void FileSystemDock::set_root_dir(const String& p_abs_dir) {
 }
 
 void FileSystemDock::refresh() {
-    // Sincroniza automaticamente con la carpeta del proyecto activo en ProjectSettings
+    // sincroniza automaticamente con la carpeta del proyecto activo en ProjectSettings
     const String& proj_dir = ProjectSettings::get().get_project_dir();
     if (!proj_dir.empty()) {
         std::error_code ec;
@@ -155,6 +335,29 @@ void FileSystemDock::navigate_up() {
     if (!parent_str.empty() && _is_within_root(parent_str)) {
         navigate_to(parent_str);
     }
+}
+
+/*seleccion simple y multiple*/
+
+void FileSystemDock::set_multi_select_enabled(bool p_enabled) {
+    if (multi_select_enabled == p_enabled) return;
+    multi_select_enabled = p_enabled;
+
+    if (!multi_select_enabled && selected_paths.size() > 1) {
+        selected_paths.clear();
+        if (!selected_path.empty()) selected_paths.push_back(selected_path);
+        _update_selection_visuals();
+    }
+}
+
+void FileSystemDock::clear_selection() {
+    selected_path.clear();
+    selected_paths.clear();
+    _update_selection_visuals();
+}
+
+bool FileSystemDock::_is_path_selected(const String& p_res_path) const {
+    return std::find(selected_paths.begin(), selected_paths.end(), p_res_path) != selected_paths.end();
 }
 
 /*exploracion y render de lista*/
@@ -213,7 +416,7 @@ void FileSystemDock::_rebuild_list() {
         btn->set_custom_minimum_size(Vector2(0.0f, 26.0f));
         btn->set_size(Vector2(row_w, 26.0f));
 
-        bool is_sel = (!entry.is_dir && entry.res_path == selected_path);
+        bool is_sel = (!entry.is_dir && _is_path_selected(entry.res_path));
         apply_flat_button_style(btn, is_sel);
 
         Entry copy = entry;
@@ -223,7 +426,7 @@ void FileSystemDock::_rebuild_list() {
         });
 
         list_vbox->add_child(btn);
-        visible_rows.push_back({ btn, entry.res_path, entry.is_dir });
+        visible_rows.push_back({ btn, entry.full_path, entry.res_path, entry.is_dir });
     }
 
     list_vbox->queue_sort();
@@ -233,7 +436,7 @@ void FileSystemDock::_rebuild_list() {
 void FileSystemDock::_update_selection_visuals() {
     for (const auto& row : visible_rows) {
         if (row.button) {
-            bool is_sel = (!row.is_dir && row.res_path == selected_path);
+            bool is_sel = (!row.is_dir && _is_path_selected(row.res_path));
             apply_flat_button_style(row.button, is_sel);
         }
     }
@@ -246,15 +449,31 @@ void FileSystemDock::_on_entry_clicked(const Entry& p_entry) {
         return;
     }
 
-    bool is_double_click = (last_clicked_path == p_entry.res_path && double_click_timer > 0.0f);
+    bool is_double_click = (!Input::is_ctrl_pressed() && last_clicked_path == p_entry.res_path && double_click_timer > 0.0f);
     last_clicked_path = p_entry.res_path;
     double_click_timer = 0.35f;
 
-    selected_path = p_entry.res_path;
+    if (multi_select_enabled && Input::is_ctrl_pressed()) {
+        auto it = std::find(selected_paths.begin(), selected_paths.end(), p_entry.res_path);
+        if (it != selected_paths.end()) {
+            selected_paths.erase(it);
+            selected_path = selected_paths.empty() ? "" : selected_paths.back();
+        } else {
+            selected_paths.push_back(p_entry.res_path);
+            selected_path = p_entry.res_path;
+        }
+    } else {
+        selected_path = p_entry.res_path;
+        selected_paths = { p_entry.res_path };
+    }
+
     _update_selection_visuals();
 
     emit_signal("file_selected");
     if (on_file_selected_cb) on_file_selected_cb(selected_path);
+    if (multi_select_enabled && on_files_selected_cb) {
+        on_files_selected_cb(selected_paths);
+    }
 
     if (is_double_click) {
         double_click_timer = 0.0f;
@@ -268,7 +487,7 @@ void FileSystemDock::_on_entry_clicked(const Entry& p_entry) {
 void FileSystemDock::_update_file_drag() {
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    // Detecta el inicio de pulsacion sobre un archivo visible para preparar drag & drop
+    // detecta el inicio de pulsacion sobre un archivo visible para preparar drag & drop
     if (Input::is_mouse_button_just_pressed(MouseButton::Left) && list_scroll && list_scroll->get_global_rect().has_point(mouse_pos)) {
         drag_started_this_press = false;
         for (const auto& row : visible_rows) {
@@ -282,7 +501,7 @@ void FileSystemDock::_update_file_drag() {
         }
     }
 
-    // Cancelacion inmediata con Escape durante el arrastre
+    // cancelacion inmediata con Escape durante el arrastre
     if (ResourcePicker::is_file_dragging() && Input::is_key_just_pressed(Key::Escape)) {
         ResourcePicker::end_file_drag();
         tracking_drag = false;
@@ -305,14 +524,14 @@ void FileSystemDock::_update_file_drag() {
         }
     }
 
-    // Redibuja el overlay flotante solo cuando el cursor se mueve durante el arrastre
+    // redibuja el overlay flotante solo cuando el cursor se mueve durante el arrastre
     if (ResourcePicker::is_file_dragging()) {
         if (mouse_pos != last_drag_mouse_pos) {
             last_drag_mouse_pos = mouse_pos;
             queue_redraw();
         }
 
-        // Finaliza el arrastre global un frame despues de soltar para que ResourcePicker procese el drop
+        // finaliza el arrastre global un frame despues de soltar para que ResourcePicker procese el drop
         if (!Input::is_mouse_button_pressed(MouseButton::Left) &&
             !Input::is_mouse_button_just_released(MouseButton::Left)) {
             ResourcePicker::end_file_drag();
@@ -373,6 +592,11 @@ void FileSystemDock::_process(float p_delta) {
     EditorDock::_process(p_delta);
     _update_responsive_layout();
     _update_file_drag();
+    _update_context_menu_input();
+
+    if (active_confirm_dialog && active_confirm_dialog->should_close()) {
+        active_confirm_dialog.reset();
+    }
 
     if (double_click_timer > 0.0f) {
         double_click_timer = std::max(0.0f, double_click_timer - p_delta);
@@ -417,6 +641,9 @@ Color FileSystemDock::_get_file_tint(const String& p_ext) {
 /*registro de clase*/
 
 void FileSystemDock::_bind_methods() {
-    ClassDB::add_signal<FileSystemDock>("file_selected",  {}, "FileSystem");
-    ClassDB::add_signal<FileSystemDock>("file_activated", {}, "FileSystem");
+    ClassDB::add_signal<FileSystemDock>("file_selected",         {}, "FileSystem");
+    ClassDB::add_signal<FileSystemDock>("file_activated",        {}, "FileSystem");
+    ClassDB::add_signal<FileSystemDock>("new_scene_requested",   {}, "FileSystem");
+    ClassDB::add_signal<FileSystemDock>("new_script_requested",  {}, "FileSystem");
+    ClassDB::add_signal<FileSystemDock>("rename_file_requested", {}, "FileSystem");
 }

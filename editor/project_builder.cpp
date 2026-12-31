@@ -54,7 +54,7 @@ bool ProjectBuilder::is_directory_empty(const String& p_dir_path) {
 /*generadores de plantillas base*/
 
 String ProjectBuilder::_build_main_cpp(const String& p_project_name, const String& p_author) {
-    // genera el punto de entrada del runtime con soporte para --project y --scene
+    // genera el punto de entrada oculto (.puzzle/runtime/main.cpp) con soporte para --project y --scene
     std::ostringstream out;
     out << "// ========================================================================= //\n";
     out << "// " << p_project_name << "\n";
@@ -95,6 +95,11 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
     out << "        return -1;\n";
     out << "    }\n\n";
     out << "    const auto& settings = ProjectSettings::get();\n";
+    out << "    String target_scene = override_scene.empty() ? settings.get_main_scene() : override_scene;\n";
+    out << "    if (target_scene.empty()) {\n";
+    out << "        PZ_LOG_ERROR(\"No hay escena principal configurada en project.pzl.\");\n";
+    out << "        return -1;\n";
+    out << "    }\n\n";
     out << "    auto window = RenderingGlobal::get().create_window(\n";
     out << "        settings.get_window_size(),\n";
     out << "        settings.get_project_name(),\n";
@@ -102,8 +107,6 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
     out << "        Window::Type::Game\n";
     out << "    );\n";
     out << "    if (!window) return -1;\n\n";
-    out << "    // determina la escena inicial (argumento --scene o main_scene de project.pzl)\n";
-    out << "    String target_scene = override_scene.empty() ? settings.get_main_scene() : override_scene;\n";
     out << "    String resolved_scene = settings.resolve_path(target_scene);\n";
     out << "    Ref<Scene> scene = Scene::load(resolved_scene);\n";
     out << "    if (!scene.is_valid() || !scene->can_instantiate()) {\n";
@@ -120,14 +123,6 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
     out << "    SceneTree::get().shutdown();\n";
     out << "    return SceneTree::get().get_exit_code();\n";
     out << "}\n";
-    return out.str();
-}
-
-String ProjectBuilder::_build_main_scene_pzs() {
-    // crea una escena minima valida con un nodo raiz generico
-    std::ostringstream out;
-    out << "[pzs_scene format=1]\n\n";
-    out << "[node name=Main type=Node]\n";
     return out.str();
 }
 
@@ -169,26 +164,17 @@ bool ProjectBuilder::create_project(
         return false;
     }
 
-    // crea la jerarquia modular base del proyecto (assets, scenes, scripts y classes)
+    // crea unicamente la raiz del proyecto y la carpeta oculta .puzzle/runtime para dejar estructura libre
+    fs::path runtime_dir = project_root / ".puzzle" / "runtime";
     if (!FileAccess::make_dir_recursive(root_str) ||
-        !FileAccess::make_dir_recursive((project_root / "assets").generic_string()) ||
-        !FileAccess::make_dir_recursive((project_root / "scenes").generic_string()) ||
-        !FileAccess::make_dir_recursive((project_root / "scripts").generic_string()) ||
-        !FileAccess::make_dir_recursive((project_root / "classes").generic_string())) {
-        r_out_error = "No se pudieron crear las carpetas base del proyecto.";
+        !FileAccess::make_dir_recursive(runtime_dir.generic_string())) {
+        r_out_error = "No se pudo crear el directorio base del proyecto.";
         return false;
     }
 
-    // genera la escena inicial y el script principal en C++
-    String main_scene_path = (project_root / "scenes" / "main.pzs").generic_string();
-    if (!FileAccess::store_string_atomic(main_scene_path, _build_main_scene_pzs())) {
-        r_out_error = "No se pudo crear la escena principal main.pzs.";
-        return false;
-    }
-
-    String main_cpp_path = (project_root / "scripts" / "main.cpp").generic_string();
+    String main_cpp_path = (runtime_dir / "main.cpp").generic_string();
     if (!FileAccess::store_string_atomic(main_cpp_path, _build_main_cpp(p_options.name, p_options.author))) {
-        r_out_error = "No se pudo crear el script principal scripts/main.cpp.";
+        r_out_error = "No se pudo crear el punto de entrada .puzzle/runtime/main.cpp.";
         return false;
     }
 
@@ -203,16 +189,16 @@ bool ProjectBuilder::create_project(
         FileAccess::store_string_atomic((project_root / ".gitignore").generic_string(), _build_gitignore());
     }
 
-    // guarda el manifiesto project.pzl con los metadatos y rutas iniciales
+    // guarda el manifiesto project.pzl sin escena fija para que el usuario elija su organizacion
     ProjectSettings& settings = ProjectSettings::get();
     settings.load_defaults();
     settings.set_setting("application", "name", p_options.name);
     settings.set_setting("application", "author", p_options.author);
-    settings.set_setting("application", "main_scene", "res://scenes/main.pzs");
+    settings.set_setting("application", "main_scene", "");
     settings.set_int("display", "window_width", p_options.window_size.width);
     settings.set_int("display", "window_height", p_options.window_size.height);
     settings.set_setting("build", "target_name", target_name);
-    settings.set_setting("build", "entry_script", "res://scripts/main.cpp");
+    settings.set_setting("build", "entry_script", ".puzzle/runtime/main.cpp");
 
     if (!settings.save_to_file(pzl_path)) {
         r_out_error = settings.get_last_error();
@@ -304,8 +290,20 @@ bool ProjectBuilder::duplicate_project(
         return false;
     }
 
-    // regenera el sdk reservado para la copia nueva
+    // regenera el sdk y el punto de entrada oculto para la copia nueva
     CMakeGenerator::ensure_sdk_files(dst_dir.generic_string(), r_out_error);
+    fs::path runtime_dir = dst_dir / ".puzzle" / "runtime";
+    if (FileAccess::make_dir_recursive(runtime_dir.generic_string())) {
+        ProjectSettings& settings = ProjectSettings::get();
+        String new_pzl_tmp = (dst_dir / "project.pzl").generic_string();
+        if (settings.load_from_file(new_pzl_tmp)) {
+            String proj_name = p_new_name.empty() ? settings.get_project_name() : p_new_name;
+            FileAccess::store_string_atomic(
+                (runtime_dir / "main.cpp").generic_string(),
+                _build_main_cpp(proj_name, settings.get_project_author())
+            );
+        }
+    }
 
     String new_pzl = (dst_dir / "project.pzl").generic_string();
     if (!p_new_name.empty()) {

@@ -49,7 +49,7 @@ Tree::~Tree() {
     clear();
 }
 
-/*gestion de elementos*/
+/*gestion de elementos y seleccion*/
 
 TreeItem* Tree::create_item(TreeItem* p_parent) {
     TreeItem* item = new TreeItem();
@@ -77,12 +77,20 @@ void Tree::remove_item(TreeItem* p_item) {
     }
 
     // limpia referencias activas si apuntan al elemento o a alguno de sus descendientes
-    if (selected_item && p_item->is_ancestor_of(selected_item)) selected_item = nullptr;
-    if (hovered_item  && p_item->is_ancestor_of(hovered_item))  hovered_item  = nullptr;
-    if (editing_item  && p_item->is_ancestor_of(editing_item))  cancel_rename();
-    if (drag_item     && p_item->is_ancestor_of(drag_item))     { drag_item = nullptr; _set_flag(FLAG_DRAGGING, false); }
-    if (drop_target   && p_item->is_ancestor_of(drop_target))   drop_target = nullptr;
-    if (last_click_item && p_item->is_ancestor_of(last_click_item)) last_click_item = nullptr;
+    selected_items.erase(
+        std::remove_if(selected_items.begin(), selected_items.end(),
+            [p_item](const TreeItem* s) { return s && p_item->is_ancestor_of(s); }),
+        selected_items.end()
+    );
+    if (selected_item && p_item->is_ancestor_of(selected_item)) {
+        selected_item = selected_items.empty() ? nullptr : selected_items.back();
+    }
+    if (selection_anchor && p_item->is_ancestor_of(selection_anchor)) selection_anchor = nullptr;
+    if (hovered_item     && p_item->is_ancestor_of(hovered_item))     hovered_item     = nullptr;
+    if (editing_item     && p_item->is_ancestor_of(editing_item))     cancel_rename();
+    if (drag_item        && p_item->is_ancestor_of(drag_item))        { drag_item = nullptr; _set_flag(FLAG_DRAGGING, false); }
+    if (drop_target      && p_item->is_ancestor_of(drop_target))      drop_target      = nullptr;
+    if (last_click_item  && p_item->is_ancestor_of(last_click_item))  last_click_item  = nullptr;
 
     if (p_item->parent) {
         auto& siblings = p_item->parent->children;
@@ -130,13 +138,15 @@ bool Tree::move_item(TreeItem* p_item, TreeItem* p_target, DropMode p_mode) {
 
 void Tree::clear() {
     delete root_item;
-    root_item       = nullptr;
-    selected_item   = nullptr;
-    hovered_item    = nullptr;
-    editing_item    = nullptr;
-    drag_item       = nullptr;
-    drop_target     = nullptr;
-    last_click_item = nullptr;
+    root_item        = nullptr;
+    selected_item    = nullptr;
+    selection_anchor = nullptr;
+    hovered_item     = nullptr;
+    editing_item     = nullptr;
+    drag_item        = nullptr;
+    drop_target      = nullptr;
+    last_click_item  = nullptr;
+    selected_items.clear();
     visible_rows.clear();
     edit_buffer.clear();
     scroll_y = 0.0f;
@@ -145,14 +155,98 @@ void Tree::clear() {
     queue_redraw();
 }
 
-void Tree::select_item(TreeItem* p_item) {
-    if (p_item && !p_item->is_selectable()) return;
-    if (selected_item != p_item) {
-        selected_item = p_item;
-        queue_redraw();
-        emit_signal("item_selected");
-        if (on_item_selected_cb) on_item_selected_cb(selected_item);
+void Tree::_notify_selection_changed() {
+    queue_redraw();
+    emit_signal("item_selected");
+    if (on_item_selected_cb) on_item_selected_cb(selected_item);
+    if (is_multi_select_allowed()) {
+        emit_signal("multi_selected");
+        if (on_multi_selected_cb) on_multi_selected_cb(selected_items);
     }
+}
+
+bool Tree::is_item_selected(const TreeItem* p_item) const {
+    if (!p_item) return false;
+    return std::find(selected_items.begin(), selected_items.end(), p_item) != selected_items.end();
+}
+
+void Tree::select_item(TreeItem* p_item, bool p_additive) {
+    if (p_item && !p_item->is_selectable()) return;
+
+    if (!p_item) {
+        clear_selection();
+        return;
+    }
+
+    if (p_additive && is_multi_select_allowed()) {
+        if (!is_item_selected(p_item)) {
+            selected_items.push_back(p_item);
+        }
+        selected_item = p_item;
+        _notify_selection_changed();
+        return;
+    }
+
+    bool changed = (selected_item != p_item || selected_items.size() != 1 || selected_items[0] != p_item);
+    selected_items.clear();
+    selected_items.push_back(p_item);
+    selected_item = p_item;
+    selection_anchor = p_item;
+
+    if (changed) {
+        _notify_selection_changed();
+    }
+}
+
+void Tree::deselect_item(TreeItem* p_item) {
+    if (!p_item) return;
+    auto it = std::find(selected_items.begin(), selected_items.end(), p_item);
+    if (it == selected_items.end()) return;
+
+    selected_items.erase(it);
+    if (selected_item == p_item) {
+        selected_item = selected_items.empty() ? nullptr : selected_items.back();
+    }
+    _notify_selection_changed();
+}
+
+void Tree::select_range(TreeItem* p_from, TreeItem* p_to) {
+    if (!is_multi_select_allowed() || !p_from || !p_to) {
+        select_item(p_to, false);
+        return;
+    }
+
+    _rebuild_visible_rows();
+    int idx_a = -1, idx_b = -1;
+    for (int i = 0; i < static_cast<int>(visible_rows.size()); ++i) {
+        if (visible_rows[static_cast<size_t>(i)].item == p_from) idx_a = i;
+        if (visible_rows[static_cast<size_t>(i)].item == p_to)   idx_b = i;
+    }
+
+    if (idx_a < 0 || idx_b < 0) {
+        select_item(p_to, false);
+        return;
+    }
+
+    if (idx_a > idx_b) std::swap(idx_a, idx_b);
+
+    selected_items.clear();
+    for (int i = idx_a; i <= idx_b; ++i) {
+        TreeItem* item = visible_rows[static_cast<size_t>(i)].item;
+        if (item && item->is_selectable()) {
+            selected_items.push_back(item);
+        }
+    }
+    selected_item = p_to;
+    _notify_selection_changed();
+}
+
+void Tree::clear_selection() {
+    if (selected_items.empty() && selected_item == nullptr) return;
+    selected_items.clear();
+    selected_item = nullptr;
+    selection_anchor = nullptr;
+    _notify_selection_changed();
 }
 
 /*renombrado inline*/
@@ -223,6 +317,19 @@ void Tree::set_allow_rename(bool p_allow) {
 
 void Tree::set_allow_delete(bool p_allow) {
     _set_flag(FLAG_ALLOW_DELETE, p_allow);
+}
+
+void Tree::set_allow_multi_select(bool p_allow) {
+    if (is_multi_select_allowed() == p_allow) return;
+    _set_flag(FLAG_MULTI_SELECT, p_allow);
+
+    // al deshabilitar multiseleccion conserva unicamente el elemento activo
+    if (!p_allow && selected_items.size() > 1) {
+        TreeItem* keep = selected_item;
+        selected_items.clear();
+        if (keep) selected_items.push_back(keep);
+        _notify_selection_changed();
+    }
 }
 
 void Tree::set_icon_alignment(IconAlignment p_align) {
@@ -426,7 +533,7 @@ void Tree::_process(float p_delta) {
 
     // procesa primero la edicion inline si hay un elemento renombrandose
     if (editing_item) {
-        if (Input::is_mouse_button_just_pressed(MouseButton::Left)) {
+        if (Input::is_mouse_button_just_pressed(MouseButton::Left) || Input::is_mouse_button_just_pressed(MouseButton::Right)) {
             commit_rename();
         } else {
             _process_rename_input(p_delta);
@@ -448,8 +555,9 @@ void Tree::_process(float p_delta) {
 
     Vector2 mouse_pos = Input::get_mouse_position();
     int hovered_row_idx = -1;
+    bool mouse_in_rect = rect.has_point(mouse_pos);
 
-    if (rect.has_point(mouse_pos)) {
+    if (mouse_in_rect) {
         float wheel = Input::get_mouse_scroll().y;
         if (wheel != 0.0f) {
             scroll_y = std::clamp(scroll_y - wheel * row_height * 2.0f, 0.0f, max_scroll_y);
@@ -473,6 +581,18 @@ void Tree::_process(float p_delta) {
         queue_redraw();
     }
 
+    // clic derecho para menus contextuales (selecciona la fila si no estaba en la seleccion)
+    if (mouse_in_rect && Input::is_mouse_button_just_pressed(MouseButton::Right)) {
+        grab_focus();
+        TreeItem* rmb_item = (hovered_row_idx >= 0) ? visible_rows[static_cast<size_t>(hovered_row_idx)].item : nullptr;
+        if (rmb_item && !is_item_selected(rmb_item)) {
+            select_item(rmb_item, false);
+        }
+        emit_signal("item_rmb_selected");
+        if (on_item_rmb_selected_cb) on_item_rmb_selected_cb(rmb_item, mouse_pos);
+        return;
+    }
+
     if (hovered_row_idx >= 0 && Input::is_mouse_button_just_pressed(MouseButton::Left)) {
         const VisibleRow& row = visible_rows[static_cast<size_t>(hovered_row_idx)];
         grab_focus();
@@ -494,7 +614,8 @@ void Tree::_process(float p_delta) {
         }
 
         // prioridad 3: doble clic para renombrar o activar
-        if (last_click_item == row.item && double_click_timer > 0.0f) {
+        if (!Input::is_ctrl_pressed() && !Input::is_shift_pressed() &&
+            last_click_item == row.item && double_click_timer > 0.0f) {
             double_click_timer = 0.0f;
             last_click_item = nullptr;
             if (is_rename_allowed() && row.item->is_editable()) {
@@ -508,7 +629,16 @@ void Tree::_process(float p_delta) {
 
         last_click_item = row.item;
         double_click_timer = 0.35f;
-        select_item(row.item);
+
+        // seleccion simple o multiple con Ctrl / Shift cuando esta habilitada
+        if (is_multi_select_allowed() && Input::is_shift_pressed() && selection_anchor) {
+            select_range(selection_anchor, row.item);
+        } else if (is_multi_select_allowed() && Input::is_ctrl_pressed()) {
+            if (is_item_selected(row.item)) deselect_item(row.item);
+            else                            select_item(row.item, true);
+        } else {
+            select_item(row.item, false);
+        }
 
         if (is_rearrange_allowed() && row.item != root_item) {
             drag_item = row.item;
@@ -598,8 +728,9 @@ void Tree::_draw(RenderingGeometry* p_geometry) {
 
         const VisibleRow& row = visible_rows[i];
         Rect2 row_rect(rect.position.x + 1.0f, y, rect.size.x - 2.0f, row_height);
+        bool row_selected = is_item_selected(row.item);
 
-        if (row.item == selected_item) {
+        if (row_selected) {
             if (sel_sb.is_valid()) sel_sb->draw(p_geometry, row_rect, mod);
             else                   p_geometry->draw_rect(row_rect, Color(0.18f, 0.42f, 0.72f, 1.0f) * mod, true);
         } else if (row.item == hovered_item) {
@@ -666,7 +797,7 @@ void Tree::_draw(RenderingGeometry* p_geometry) {
             } else {
                 Color text_col = row.item->has_color_override()
                     ? row.item->custom_color
-                    : (row.item == selected_item ? col_text_sel : col_text);
+                    : (row_selected ? col_text_sel : col_text);
                 active_font->draw_text(p_geometry, Vector2(std::floor(content_x), text_y), row.item->text, text_col * mod);
             }
         }
@@ -725,9 +856,10 @@ void Tree::_bind_methods() {
     ClassDB::add_property("icon_size",      &Tree::set_icon_size,      &Tree::get_icon_size);
 
     ClassDB::add_property_group<Tree>("Behavior");
-    ClassDB::add_property("allow_rearrange", &Tree::set_allow_rearrange, &Tree::is_rearrange_allowed);
-    ClassDB::add_property("allow_rename",    &Tree::set_allow_rename,    &Tree::is_rename_allowed);
-    ClassDB::add_property("allow_delete",    &Tree::set_allow_delete,    &Tree::is_delete_allowed);
+    ClassDB::add_property("allow_rearrange",    &Tree::set_allow_rearrange,    &Tree::is_rearrange_allowed);
+    ClassDB::add_property("allow_rename",       &Tree::set_allow_rename,       &Tree::is_rename_allowed);
+    ClassDB::add_property("allow_delete",       &Tree::set_allow_delete,       &Tree::is_delete_allowed);
+    ClassDB::add_property("allow_multi_select", &Tree::set_allow_multi_select, &Tree::is_multi_select_allowed);
 
     // elementos de tema equivalentes a tree
     ClassDB::bind_theme_color<Tree>("font_color");
@@ -748,9 +880,12 @@ void Tree::_bind_methods() {
     ClassDB::bind_enum_constant<Tree>("IconAlignment", "Left",  IconAlignment::Left);
     ClassDB::bind_enum_constant<Tree>("IconAlignment", "Right", IconAlignment::Right);
 
-    ClassDB::bind_method("clear", &Tree::clear, "Items");
+    ClassDB::bind_method("clear",           &Tree::clear,           "Items");
+    ClassDB::bind_method("clear_selection", &Tree::clear_selection, "Selection");
 
     ClassDB::add_signal<Tree>("item_selected",         {}, "Input");
+    ClassDB::add_signal<Tree>("multi_selected",        {}, "Input");
+    ClassDB::add_signal<Tree>("item_rmb_selected",     {}, "Input");
     ClassDB::add_signal<Tree>("item_activated",        {}, "Input");
     ClassDB::add_signal<Tree>("item_collapsed",        {}, "Tree");
     ClassDB::add_signal<Tree>("item_renamed",          {}, "Editing");
