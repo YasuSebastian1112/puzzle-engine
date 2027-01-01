@@ -35,17 +35,17 @@ private:
     VBoxContainer* content_vbox = nullptr;
     TextureRect* logo_rect = nullptr;
     Label* title_label = nullptr;
-    Label* status_label = nullptr;
 
-    /*estado de carga simulada*/
+    /*estado de carga y animacion*/
     std::vector<String> discovered_projects;
+    Vector2 last_viewport_size = Vector2(-1.0f, -1.0f);
     float elapsed = 0.0f;
     float duration = 2.8f;
-    float dot_timer = 0.0f;
-    int dot_count = 0;
     bool projects_scanned = false;
     bool finished = false;
 
-    /*espacio reservado para busqueda de proyectos*/
+    /*utilidades internas*/
+    void _sync_responsive_layout();
     void _scan_projects_placeholder();
+    float _compute_fade_alpha() const;
 };
