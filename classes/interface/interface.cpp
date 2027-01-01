@@ -165,7 +165,8 @@ void Interface::set_layout_mode(LayoutMode p_mode) {
 
 void Interface::set_position(const Vector2& p_pos) {
     // los hijos de un container son posicionados y dimensionados exclusivamente por su padre
-    if (is_inside_container() && !Container::is_sorting_children()) return;
+    // (excepto nodos top_level como PopupMenu)
+    if (!is_top_level() && is_inside_container() && !Container::is_sorting_children()) return;
     if (position != p_pos) {
         position = p_pos;
         _invalidate_global_rect();
@@ -174,7 +175,7 @@ void Interface::set_position(const Vector2& p_pos) {
 }
 
 void Interface::set_size(const Vector2& p_size) {
-    if (is_inside_container() && !Container::is_sorting_children()) return;
+    if (!is_top_level() && is_inside_container() && !Container::is_sorting_children()) return;
     // impide tamanos negativos en la geometria base del control
     Vector2 clamped(std::max(0.0f, p_size.x), std::max(0.0f, p_size.y));
     if (size != clamped) {

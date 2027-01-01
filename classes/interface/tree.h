@@ -218,6 +218,7 @@ private:
     TreeItem* drag_item        = nullptr;
     TreeItem* drop_target      = nullptr;
     TreeItem* last_click_item  = nullptr;
+    bool rename_just_started = false;
 
     std::vector<TreeItem*> selected_items;
     mutable std::vector<VisibleRow> visible_rows;

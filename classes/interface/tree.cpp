@@ -257,6 +257,7 @@ void Tree::begin_rename(TreeItem* p_item) {
     edit_buffer = p_item->get_text();
     caret_column = edit_buffer.size();
     caret_blink_timer = 0.0f;
+    rename_just_started = true;
     _set_flag(FLAG_CARET_VISIBLE, true);
     _set_flag(FLAG_ALL_SELECTED, !edit_buffer.empty());
     Input::clear_text_input();
@@ -533,6 +534,10 @@ void Tree::_process(float p_delta) {
 
     // procesa primero la edicion inline si hay un elemento renombrandose
     if (editing_item) {
+        if (rename_just_started) {
+            rename_just_started = false;
+            return;
+        }
         if (Input::is_mouse_button_just_pressed(MouseButton::Left) || Input::is_mouse_button_just_pressed(MouseButton::Right)) {
             commit_rename();
         } else {
