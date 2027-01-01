@@ -8,6 +8,11 @@
 #include "classes/interface/container.h"
 #include "core/class_db.h"
 #include <algorithm>
+#include <cmath>
+
+/*estado estatico*/
+
+int Container::s_sorting_depth = 0;
 
 /*ciclo de vida*/
 
@@ -26,10 +31,8 @@ void Container::_process(float p_delta) {
 
 void Container::_draw(RenderingGeometry* p_geometry) {
     (void)p_geometry;
-    // solo reordena durante _draw si quedo un ordenamiento pendiente
-    if (pending_sort) {
-        _check_and_sort();
-    }
+    // detecta cambios de hijos o tamano tambien en el editor donde no corre _process()
+    _check_and_sort();
 }
 
 /*ordenamiento y layout*/
@@ -49,15 +52,20 @@ void Container::queue_sort() {
 }
 
 void Container::sort_children() {
+    s_sorting_depth++;
     _sort_children();
+    s_sorting_depth--;
+
     pending_sort = false;
-    last_layout_size = get_global_rect().size;
+    last_layout_size = get_size();
     last_min_size = get_minimum_size();
     last_child_count = get_child_count();
 }
 
 void Container::fit_child_in_rect(Interface* p_child, const Rect2& p_rect) {
     if (!p_child) return;
+
+    s_sorting_depth++;
 
     // bloquea la rotacion local del hijo para que herede unicamente la del contenedor
     p_child->set_rotation_locked(true);
@@ -94,8 +102,10 @@ void Container::fit_child_in_rect(Interface* p_child, const Rect2& p_rect) {
         }
     }
 
-    p_child->set_position(Vector2(x, y));
-    p_child->set_size(Vector2(w, h));
+    p_child->set_position(Vector2(std::floor(x), std::floor(y)));
+    p_child->set_size(Vector2(std::floor(std::max(0.0f, w)), std::floor(std::max(0.0f, h))));
+
+    s_sorting_depth--;
 }
 
 std::vector<Interface*> Container::get_visible_children() const {
@@ -119,7 +129,7 @@ void Container::_sort_children() {
 void Container::_check_and_sort() {
     size_t current_children = get_child_count();
     bool count_changed = (current_children != last_child_count);
-    Vector2 current_size = get_global_rect().size;
+    Vector2 current_size = get_size();
     bool size_changed = (current_size != last_layout_size);
 
     // salida rapida en O(1) cuando nada cambio (evita llamadas recursivas a get_minimum_size)
@@ -130,14 +140,15 @@ void Container::_check_and_sort() {
     Vector2 min_sz = get_minimum_size();
     bool min_changed = (min_sz != last_min_size);
 
-    // invalida el rectangulo global y expande size si el contenido requiere mas espacio
+    // expande el tamano logico del contenedor si sus hijos requieren mas espacio
     if (count_changed || min_changed) {
         _invalidate_global_rect();
         _notify_parent_container();
 
-        Vector2 cur_sz = get_size();
-        if (cur_sz.x < min_sz.x || cur_sz.y < min_sz.y) {
-            set_size(Vector2(std::max(cur_sz.x, min_sz.x), std::max(cur_sz.y, min_sz.y)));
+        if (current_size.x < min_sz.x || current_size.y < min_sz.y) {
+            s_sorting_depth++;
+            set_size(Vector2(std::max(current_size.x, min_sz.x), std::max(current_size.y, min_sz.y)));
+            s_sorting_depth--;
         }
     }
 

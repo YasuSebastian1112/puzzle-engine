@@ -358,6 +358,10 @@ void Window::close() {
     GLFWwindow* win = static_cast<GLFWwindow*>(rendering_device.get_native_handle());
     if (win) {
         glfwSetWindowShouldClose(win, GLFW_TRUE);
+#if !defined(__EMSCRIPTEN__)
+        glfwHideWindow(win);
+        glfwPostEmptyEvent();
+#endif
     }
 }
 

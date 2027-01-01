@@ -6,6 +6,7 @@
 // ========================================================================= //
 
 #include "classes/interface/interface.h"
+#include "classes/interface/container.h"
 #include "core/class_db.h"
 #include "core/scene_tree.h"
 #include "globals/input/input.h"
@@ -115,9 +116,15 @@ void Interface::set_default_viewport_size(const Vector2& p_size) {
 
 void Interface::_invalidate_global_rect() {
     s_hover_dirty = true;
+
+    // notifica al contenedor padre si un hijo cambia su tamano minimo, visibilidad o flags
+    if (!Container::is_sorting_children()) {
+        if (Container* parent_c = Object::cast_to<Container>(get_parent())) {
+            parent_c->queue_sort();
+        }
+    }
     if (ui_flags & FLAG_GLOBAL_RECT_DIRTY) return;
     ui_flags |= FLAG_GLOBAL_RECT_DIRTY;
-
     // propaga la invalidacion hacia los hijos interface para refrescar sus anclajes
     for (size_t i = 0; i < get_child_count(); ++i) {
         if (Interface* child_ui = Object::cast_to<Interface>(get_child(i))) {
@@ -157,6 +164,8 @@ void Interface::set_layout_mode(LayoutMode p_mode) {
 }
 
 void Interface::set_position(const Vector2& p_pos) {
+    // los hijos de un container son posicionados y dimensionados exclusivamente por su padre
+    if (is_inside_container() && !Container::is_sorting_children()) return;
     if (position != p_pos) {
         position = p_pos;
         _invalidate_global_rect();
@@ -165,6 +174,7 @@ void Interface::set_position(const Vector2& p_pos) {
 }
 
 void Interface::set_size(const Vector2& p_size) {
+    if (is_inside_container() && !Container::is_sorting_children()) return;
     // impide tamanos negativos en la geometria base del control
     Vector2 clamped(std::max(0.0f, p_size.x), std::max(0.0f, p_size.y));
     if (size != clamped) {
@@ -789,6 +799,13 @@ void Interface::set_visible(bool p_visible) {
             release_focus();
         }
         s_hover_dirty = true;
+
+        if (!Container::is_sorting_children()) {
+            if (Container* parent_c = Object::cast_to<Container>(get_parent())) {
+                parent_c->queue_sort();
+            }
+        }
+
         queue_redraw();
         emit_signal("visibility_changed");
     }
@@ -1084,7 +1101,7 @@ Interface* Interface::_find_auto_neighbor(Interface* p_root, Interface* p_curren
     focusables.reserve(32);
 
     // recorre desde la raiz global de scenetree para permitir navegar entre hermanos bajo node2d/node
-    Node* search_root = SceneTree::get().get_root();
+    Node* search_root = p_current->is_inside_tree() ? SceneTree::get().get_root() : nullptr;
     if (search_root) {
         collect_focusable_nodes_in_tree(search_root, focusables);
     } else if (p_root) {
@@ -1129,7 +1146,7 @@ void Interface::_process(float p_delta) {
             s_last_mouse_pos = mouse_pos;
             s_hover_dirty = false;
 
-            Node* search_root = SceneTree::get().get_root();
+            Node* search_root = is_inside_tree() ? SceneTree::get().get_root() : nullptr;
             if (!search_root) search_root = this;
 
             current_hovered = pick_top_overlay_in_tree(search_root, mouse_pos, &Interface::_pick_top_overlay);
@@ -1248,3 +1265,4 @@ void Interface::_bind_methods() {
     ClassDB::add_signal<Interface>("focus_exited",       {}, "Focus");
     ClassDB::add_signal<Interface>("draw",               {}, "Rendering");
 }
+

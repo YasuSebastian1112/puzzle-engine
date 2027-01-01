@@ -34,6 +34,9 @@ public:
     // ajusta posicion y tamano de un hijo dentro de la celda respetando sus size_flags
     void fit_child_in_rect(Interface* p_child, const Rect2& p_rect);
 
+    // indica si un contenedor esta aplicando layout activamente (permite a fit_child_in_rect mover hijos)
+    static bool is_sorting_children() { return s_sorting_depth > 0; }
+
 protected:
     /*metodos internos*/
 
@@ -49,6 +52,8 @@ private:
     Vector2 last_min_size = Vector2(-1.0f, -1.0f);
     size_t last_child_count = 0;
     bool pending_sort = true;
+
+    static int s_sorting_depth;
 
     // avisa al container padre (si existe) para que tambien reordene su layout
     void _notify_parent_container();

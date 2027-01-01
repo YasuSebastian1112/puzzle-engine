@@ -72,7 +72,14 @@ void BoxContainer::_sort_children() {
     const size_t count = get_child_count();
     if (count == 0) return;
 
-    Vector2 container_size = get_global_rect().size;
+    // usa el tamano logico del contenedor (sin escalar) garantizando al menos su tamano minimo
+    Vector2 min_total = get_minimum_size();
+    Vector2 cur_sz    = get_size();
+    Vector2 container_size(
+        std::max(cur_sz.x, min_total.x),
+        std::max(cur_sz.y, min_total.y)
+    );
+
     constexpr uint8_t FLAG_EXPAND = static_cast<uint8_t>(SizeFlags::Expand);
 
     // primera pasada: calcula tamano minimo total y suma de stretch_ratio para hijos expandibles
