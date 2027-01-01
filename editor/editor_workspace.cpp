@@ -32,6 +32,9 @@
 #include "core/project_settings.h"
 #include "core/scene_tree.h"
 #include "core/class_db.h"
+#include "editor/editor_settings.h"
+#include "editor/settings_dialog.h"
+#include "globals/rendering_global/rendering_global.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -58,6 +61,10 @@ EditorWorkspace::EditorWorkspace(const String& p_name) : Interface(p_name) {
 
     set_workspace_mode(WorkspaceMode::Mode2D);
     _update_responsive_layout();
+}
+
+EditorWorkspace::~EditorWorkspace() {
+    _close_settings_dialog();
 }
 
 /*construccion de interfaz*/
@@ -311,6 +318,7 @@ void EditorWorkspace::_on_scene_menu_action(int64_t p_id) {
 void EditorWorkspace::_on_project_menu_action(int64_t p_id) {
     switch (p_id) {
         case PROJECT_SETTINGS:
+            _open_project_settings();
             emit_signal("open_project_settings_requested");
             break;
 
@@ -332,6 +340,7 @@ void EditorWorkspace::_on_project_menu_action(int64_t p_id) {
 
         case PROJECT_RETURN_TO_MANAGER:
             stop_execution();
+            _close_settings_dialog();
             emit_signal("return_to_project_manager");
             break;
 
@@ -343,6 +352,7 @@ void EditorWorkspace::_on_project_menu_action(int64_t p_id) {
 void EditorWorkspace::_on_editor_menu_action(int64_t p_id) {
     switch (p_id) {
         case EDITOR_SETTINGS:
+            _open_editor_settings();
             emit_signal("open_editor_settings_requested");
             break;
 
@@ -360,12 +370,46 @@ void EditorWorkspace::_on_editor_menu_action(int64_t p_id) {
 
         case EDITOR_QUIT:
             stop_execution();
+            _close_settings_dialog();
             emit_signal("quit_editor_requested");
             SceneTree::get().quit();
             break;
 
         default:
             break;
+    }
+}
+
+/*ventanas de configuracion*/
+
+void EditorWorkspace::_close_settings_dialog() {
+    if (active_settings_dialog) {
+        RenderingGlobal::get().destroy_window(active_settings_dialog);
+        active_settings_dialog.reset();
+    }
+}
+
+void EditorWorkspace::_open_project_settings() {
+    _close_settings_dialog();
+
+    // abre la ventana generica cargando el esquema de ProjectSettings
+    active_settings_dialog = std::make_shared<SettingsDialog>();
+    if (active_settings_dialog->popup(ProjectSettings::get().build_schema())) {
+        RenderingGlobal::get().register_window(active_settings_dialog);
+    } else {
+        active_settings_dialog.reset();
+    }
+}
+
+void EditorWorkspace::_open_editor_settings() {
+    _close_settings_dialog();
+
+    // abre la ventana generica cargando el esquema de EditorSettings
+    active_settings_dialog = std::make_shared<SettingsDialog>();
+    if (active_settings_dialog->popup(EditorSettings::get().build_schema())) {
+        RenderingGlobal::get().register_window(active_settings_dialog);
+    } else {
+        active_settings_dialog.reset();
     }
 }
 
@@ -867,11 +911,17 @@ void EditorWorkspace::_apply_popup_theme(PopupMenu* p_menu) {
     p_menu->add_theme_color_override("font_accelerator_color", EditorTheme::TEXT_SECONDARY);
 }
 
+
 /*procesamiento y render*/
 
 void EditorWorkspace::_process(float p_delta) {
     Interface::_process(p_delta);
     _update_responsive_layout();
+
+    // libera la referencia local cuando la ventana de configuracion se cierra
+    if (active_settings_dialog && active_settings_dialog->should_close()) {
+        active_settings_dialog.reset();
+    }
 
     if (is_visible_in_tree()) {
         Interface* focused = Interface::get_focused_node();

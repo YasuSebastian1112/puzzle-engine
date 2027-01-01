@@ -453,3 +453,70 @@ void ProjectSettings::set_vector2(const String& p_section, const String& p_key, 
         std::to_string(p_value.x) + " " + std::to_string(p_value.y)
     );
 }
+
+ConfigSchema ProjectSettings::build_schema() {
+    ConfigSchema s;
+    s.title = "Configuracion del Proyecto";
+
+    // aplicacion
+    s.add_string("application", "Aplicacion", "name", "Nombre del proyecto", "Puzzle Project");
+    s.add_string("application", "Aplicacion", "description", "Descripcion", "");
+    s.add_string("application", "Aplicacion", "author", "Autor(es)", "");
+    s.add_string("application", "Aplicacion", "version", "Version", "0.1.0");
+    s.add_file_path("application", "Aplicacion", "main_scene", "Escena principal", "", "*.pzs");
+    s.add_file_path("application", "Aplicacion", "icon", "Icono de aplicacion", "", "*.png;*.jpg");
+    s.add_color("application", "Aplicacion", "boot_splash_bg_color", "Color de fondo splash", Color(0.08f, 0.08f, 0.10f, 1.0f));
+
+    // pantalla y ventana
+    s.add_int("display", "Pantalla", "window_width", "Ancho de ventana", 1280, 160, 7680);
+    s.add_int("display", "Pantalla", "window_height", "Alto de ventana", 720, 120, 4320);
+    s.add_int("display", "Pantalla", "window_min_width", "Ancho minimo", 320, 64, 4096);
+    s.add_int("display", "Pantalla", "window_min_height", "Alto minimo", 200, 64, 4096);
+    s.add_bool("display", "Pantalla", "window_resizable", "Ventana redimensionable", true);
+    s.add_bool("display", "Pantalla", "window_fullscreen", "Pantalla completa", false);
+    s.add_bool("display", "Pantalla", "window_borderless", "Sin bordes", false);
+    s.add_bool("display", "Pantalla", "window_vsync", "Sincronizacion vertical (VSync)", true);
+    s.add_enum("display", "Pantalla", "stretch_mode", "Modo de escalado", { "Disabled", "CanvasItems", "Viewport" }, "1", false);
+    s.add_enum("display", "Pantalla", "stretch_aspect", "Aspecto de escalado", { "Ignore", "Keep", "KeepWidth", "KeepHeight", "Expand" }, "1", false);
+    s.add_float("display", "Pantalla", "stretch_scale", "Escala base", 1.0f, 0.25f, 4.0f, 0.25f);
+    s.add_color("display", "Pantalla", "clear_color", "Color de fondo (Clear)", Color(0.08f, 0.08f, 0.10f, 1.0f));
+
+    // renderizado
+    s.add_int("rendering", "Renderizado", "target_fps", "FPS objetivo", 60, 0, 360);
+    s.add_enum("rendering", "Renderizado", "default_texture_filter", "Filtro de textura", { "nearest", "linear" }, "nearest", true);
+    s.add_int("rendering", "Renderizado", "msaa_2d", "MSAA 2D", 0, 0, 8);
+    s.add_bool("rendering", "Renderizado", "snap_2d_transforms_to_pixel", "Snap 2D a pixeles", false);
+
+    // fisica
+    s.add_int("physics", "Fisica", "physics_ticks_per_second", "Ticks fisicos por segundo", 60, 15, 240);
+    s.add_int("physics", "Fisica", "max_physics_steps_per_frame", "Pasos maximos por frame", 8, 1, 32);
+    s.add_float("physics", "Fisica", "default_gravity_2d", "Gravedad 2D", 980.0f, -10000.0f, 10000.0f, 10.0f);
+    s.add_vector2("physics", "Fisica", "default_gravity_vector_2d", "Vector de gravedad 2D", Vector2(0.0f, 1.0f));
+
+    // audio
+    s.add_float("audio", "Audio", "master_volume", "Volumen maestro", 1.0f, 0.0f, 1.0f, 0.05f);
+    s.add_float("audio", "Audio", "music_volume", "Volumen musica", 1.0f, 0.0f, 1.0f, 0.05f);
+    s.add_float("audio", "Audio", "sfx_volume", "Volumen efectos", 1.0f, 0.0f, 1.0f, 0.05f);
+    s.add_bool("audio", "Audio", "mute_on_focus_loss", "Silenciar al perder foco", false);
+
+    // depuracion y compilacion
+    s.add_bool("debug", "Depuracion", "show_fps", "Mostrar contador de FPS", false);
+    s.add_bool("debug", "Depuracion", "show_collision_shapes", "Mostrar colisiones", false);
+    s.add_bool("debug", "Depuracion", "file_logging_enabled", "Guardar logs en archivo", true);
+    s.add_enum("debug", "Depuracion", "log_level", "Nivel de log", { "debug", "info", "warn", "error" }, "info", true);
+
+    s.add_string("build", "Compilacion", "target_name", "Nombre del ejecutable", "PuzzleGame");
+    s.add_bool("build", "Compilacion", "export_web_canvas_resize", "Ajustar canvas en Web", true);
+
+    s.get_value = [this](const String& p_sec, const String& p_key, const String& p_def) {
+        return get_string(p_sec, p_key, p_def);
+    };
+    s.set_value = [this](const String& p_sec, const String& p_key, const String& p_val) {
+        set_setting(p_sec, p_key, p_val);
+    };
+    s.save = [this]() {
+        return save_to_file();
+    };
+
+    return s;
+}

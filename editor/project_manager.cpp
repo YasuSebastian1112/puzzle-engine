@@ -10,6 +10,8 @@
 #include "editor/project_builder.h"
 #include "editor/project_item.h"
 #include "editor/create_project_dialog.h"
+#include "editor/editor_settings.h"
+#include "editor/settings_dialog.h"
 #include "core/project_settings.h"
 #include "classes/extra/file_dialog.h"
 #include "classes/extra/accept_dialog.h"
@@ -266,7 +268,7 @@ ProjectManager::ProjectManager(const String& p_name) : Interface(p_name) {
         _set_status("Vista conceptual: Biblioteca de recursos.", EditorTheme::DETAIL_YELLOW);
     });
     btn_settings->set_on_pressed([this]() {
-        _set_status("Accion conceptual: Configuracion del editor.", EditorTheme::TEXT_SECONDARY);
+        _open_settings_dialog();
     });
 
     btn_create->set_on_pressed([this]() { _open_create_dialog(); });
@@ -559,6 +561,26 @@ void ProjectManager::_close_secondary_dialogs() {
         RenderingGlobal::get().destroy_window(active_accept_dialog);
         active_accept_dialog.reset();
     }
+    if (active_settings_dialog) {
+        RenderingGlobal::get().destroy_window(active_settings_dialog);
+        active_settings_dialog.reset();
+    }
+}
+
+void ProjectManager::_open_settings_dialog() {
+    _close_secondary_dialogs();
+
+    // abre la ventana de configuracion del editor desde el gestor de proyectos
+    active_settings_dialog = std::make_shared<SettingsDialog>();
+    active_settings_dialog->set_on_saved([this]() {
+        _set_status("Configuracion del editor guardada.", EditorTheme::DETAIL_GREEN);
+    });
+
+    if (active_settings_dialog->popup(EditorSettings::get().build_schema(), Size2i(820, 560), Point2i(220, 120))) {
+        RenderingGlobal::get().register_window(active_settings_dialog);
+    } else {
+        active_settings_dialog.reset();
+    }
 }
 
 void ProjectManager::_open_create_dialog() {
@@ -761,11 +783,13 @@ void ProjectManager::_set_status(const String& p_msg, const Color& p_color) {
 
 /*procesamiento y render*/
 
+/*procesamiento y render*/
+
 void ProjectManager::_process(float p_delta) {
     Interface::_process(p_delta);
     _update_responsive_layout();
 
-    // Libera referencias locales cuando los dialogos secundarios hayan sido cerrados
+    // libera referencias locales cuando los dialogos secundarios hayan sido cerrados
     if (active_file_dialog && active_file_dialog->should_close()) {
         active_file_dialog.reset();
     }
@@ -774,6 +798,9 @@ void ProjectManager::_process(float p_delta) {
     }
     if (active_accept_dialog && active_accept_dialog->should_close()) {
         active_accept_dialog.reset();
+    }
+    if (active_settings_dialog && active_settings_dialog->should_close()) {
+        active_settings_dialog.reset();
     }
 }
 

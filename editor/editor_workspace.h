@@ -10,6 +10,7 @@
 #include "classes/interface/interface.h"
 #include "editor/editor_commands.h"
 #include <cstdint>
+#include <memory>
 
 class MarginContainer;
 class VBoxContainer;
@@ -29,6 +30,7 @@ class InspectorDock;
 class HistoryDock;
 class CMakeDock;
 class DebuggerDock;
+class SettingsDialog;
 
 class EditorWorkspace : public Interface {
     CLASS_TYPE(EditorWorkspace, Interface);
@@ -51,7 +53,7 @@ public:
 
     /*ciclo de vida*/
     EditorWorkspace(const String& p_name = "EditorWorkspace");
-    virtual ~EditorWorkspace() override = default;
+    virtual ~EditorWorkspace() override;
 
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
@@ -175,6 +177,7 @@ private:
     RunPlatform current_run_platform = RunPlatform::System;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
     EditorCommands global_commands;
+    std::shared_ptr<SettingsDialog> active_settings_dialog;
 
     // dimensiones preservadas de los docks perifericos al redimensionar la ventana
     float right_dock_width   = 300.0f;
@@ -194,6 +197,9 @@ private:
     void _on_project_menu_action(int64_t p_id);
     void _on_editor_menu_action(int64_t p_id);
     void _on_run_platform_action(int64_t p_id);
+    void _open_project_settings();
+    void _open_editor_settings();
+    void _close_settings_dialog();
     void _refresh_run_platform_button();
     void _update_responsive_layout();
     void _sync_dock_sizes_from_splits();

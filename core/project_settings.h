@@ -9,6 +9,7 @@
 
 #include "classes/object.h"
 #include "core/mathematics/math_2d.h"
+#include "core/config_schema.h"
 #include "core/color.h"
 #include <map>
 #include <string>
@@ -26,6 +27,8 @@ public:
     bool save_to_file(const String& p_path = "");
     void load_defaults();
     void clear();
+
+    ConfigSchema build_schema();
 
     /*rutas del proyecto*/
     bool is_loaded() const { return loaded; }
