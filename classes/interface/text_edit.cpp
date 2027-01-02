@@ -20,6 +20,11 @@ static bool is_word_char_te(char p_c) {
     return std::isalnum(uc) != 0 || p_c == '_';
 }
 
+static bool is_ident_start_te(char p_c) {
+    unsigned char uc = static_cast<unsigned char>(p_c);
+    return std::isalpha(uc) != 0 || p_c == '_';
+}
+
 static String to_lower_te(const String& p_s) {
     String out = p_s;
     for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -48,7 +53,7 @@ TextEdit::TextEdit(const String& p_name) : Interface(p_name) {
 /*utilidades internas*/
 
 float TextEdit::_get_gutter_width() const {
-    if (!draw_line_numbers) return 0.0f;
+    if (!is_drawing_line_numbers()) return 0.0f;
     Ref<FontResource> active_font = get_theme_font("font");
     String max_num = std::to_string(std::max<size_t>(99, lines.size()));
     float w = active_font.is_valid() ? active_font->get_string_size(max_num).x : 24.0f;
@@ -71,7 +76,7 @@ void TextEdit::_clamp_caret() {
 
 void TextEdit::_reset_caret_blink() {
     caret_blink_timer = 0.0f;
-    caret_visible = true;
+    _set_flag(FLAG_CARET_VISIBLE, true);
 }
 
 void TextEdit::_ensure_caret_visible() {
@@ -105,6 +110,20 @@ void TextEdit::_ensure_caret_visible() {
             scroll_x = std::max(0.0f, caret_px - view_w + 24.0f);
         }
     }
+}
+
+void TextEdit::center_viewport_to_caret() {
+    _clamp_caret();
+    Rect2 rect = get_global_rect();
+    float row_h = _get_row_height();
+    float view_h = std::max(row_h, rect.size.y - PADDING_Y * 2.0f);
+    float total_h = static_cast<float>(lines.size()) * row_h;
+    max_scroll_y = std::max(0.0f, total_h - view_h);
+
+    float target_y = static_cast<float>(caret_line) * row_h - view_h * 0.4f;
+    scroll_y = std::clamp(target_y, 0.0f, max_scroll_y);
+    _ensure_caret_visible();
+    queue_redraw();
 }
 
 void TextEdit::_get_pos_from_mouse(const Vector2& p_mouse_pos, size_t& r_line, size_t& r_col) const {
@@ -193,6 +212,63 @@ bool TextEdit::_find_matching_bracket(size_t p_line, size_t p_col, size_t& r_mat
     return false;
 }
 
+bool TextEdit::_compute_ctrl_hover_span(size_t p_line, size_t p_col, size_t& r_from, size_t& r_to) const {
+    if (p_line >= lines.size()) return false;
+    const String& s = lines[p_line];
+    if (s.empty()) return false;
+
+    size_t col = std::min(p_col, s.size() - 1);
+
+    // detecta rutas dentro de directivas include
+    size_t first_nw = 0;
+    while (first_nw < s.size() && std::isspace(static_cast<unsigned char>(s[first_nw]))) first_nw++;
+    if (first_nw < s.size() && s[first_nw] == '#') {
+        size_t q1 = s.find_first_of("\"<", first_nw + 1);
+        if (q1 != String::npos) {
+            char close_ch = (s[q1] == '<') ? '>' : '"';
+            size_t q2 = s.find(close_ch, q1 + 1);
+            if (q2 != String::npos && col >= q1 && col <= q2) {
+                r_from = q1 + 1;
+                r_to   = q2;
+                return r_to > r_from;
+            }
+        }
+    }
+
+    // detecta rutas virtuales de recursos
+    size_t res_pos = s.find("res://");
+    if (res_pos != String::npos) {
+        size_t end_res = res_pos;
+        while (end_res < s.size() && s[end_res] != '"' && s[end_res] != '\'' &&
+               !std::isspace(static_cast<unsigned char>(s[end_res]))) {
+            end_res++;
+        }
+        if (col >= res_pos && col <= end_res) {
+            r_from = res_pos;
+            r_to   = end_res;
+            return r_to > r_from;
+        }
+    }
+
+    // detecta identificadores navegables
+    size_t ws = col;
+    if (!is_word_char_te(s[ws]) && ws > 0 && is_word_char_te(s[ws - 1])) {
+        ws--;
+    }
+    if (!is_word_char_te(s[ws])) return false;
+
+    while (ws > 0 && is_word_char_te(s[ws - 1])) ws--;
+    size_t we = col;
+    while (we < s.size() && is_word_char_te(s[we])) we++;
+
+    if (we > ws && is_ident_start_te(s[ws])) {
+        r_from = ws;
+        r_to   = we;
+        return true;
+    }
+    return false;
+}
+
 void TextEdit::_push_undo_state() {
     undo_stack.push_back({ lines, caret_line, caret_column });
     if (undo_stack.size() > MAX_UNDO_STEPS) {
@@ -201,7 +277,7 @@ void TextEdit::_push_undo_state() {
     redo_stack.clear();
 }
 
-/*propiedades de texto*/
+/*propiedades de texto y visualizacion*/
 
 void TextEdit::set_text(const String& p_text) {
     lines.clear();
@@ -220,6 +296,7 @@ void TextEdit::set_text(const String& p_text) {
     if (lines.empty()) lines.push_back("");
     caret_line = 0;
     caret_column = 0;
+    _set_flag(FLAG_CTRL_HOVER, false);
     deselect();
     scroll_x = 0.0f;
     scroll_y = 0.0f;
@@ -245,23 +322,37 @@ void TextEdit::set_placeholder_text(const String& p_placeholder) {
 }
 
 void TextEdit::set_editable(bool p_editable) {
-    if (editable != p_editable) {
-        editable = p_editable;
-        if (!editable) release_focus();
+    if (is_editable() != p_editable) {
+        _set_flag(FLAG_EDITABLE, p_editable);
+        if (!p_editable) release_focus();
         queue_redraw();
     }
 }
 
 void TextEdit::set_draw_line_numbers(bool p_draw) {
-    if (draw_line_numbers != p_draw) {
-        draw_line_numbers = p_draw;
+    if (is_drawing_line_numbers() != p_draw) {
+        _set_flag(FLAG_LINE_NUMBERS, p_draw);
         queue_redraw();
     }
 }
 
 void TextEdit::set_highlight_current_line(bool p_highlight) {
-    if (highlight_current_line != p_highlight) {
-        highlight_current_line = p_highlight;
+    if (is_highlighting_current_line() != p_highlight) {
+        _set_flag(FLAG_HIGHLIGHT_LINE, p_highlight);
+        queue_redraw();
+    }
+}
+
+void TextEdit::set_draw_indent_guides(bool p_draw) {
+    if (is_drawing_indent_guides() != p_draw) {
+        _set_flag(FLAG_INDENT_GUIDES, p_draw);
+        queue_redraw();
+    }
+}
+
+void TextEdit::set_highlight_word_occurrences(bool p_enable) {
+    if (is_highlighting_word_occurrences() != p_enable) {
+        _set_flag(FLAG_WORD_OCCURRENCES, p_enable);
         queue_redraw();
     }
 }
@@ -393,17 +484,17 @@ void TextEdit::select_all() {
     sel_anchor_col  = 0;
     caret_line      = lines.size() - 1;
     caret_column    = lines[caret_line].size();
-    selection_active = (caret_line > 0 || caret_column > 0);
+    _set_flag(FLAG_SELECTION_ACTIVE, caret_line > 0 || caret_column > 0);
     queue_redraw();
 }
 
 void TextEdit::select_range(size_t p_from_line, size_t p_from_col, size_t p_to_line, size_t p_to_col) {
     if (lines.empty()) lines.push_back("");
-    sel_anchor_line  = std::min(p_from_line, lines.size() - 1);
-    sel_anchor_col   = std::min(p_from_col, lines[sel_anchor_line].size());
-    caret_line       = std::min(p_to_line, lines.size() - 1);
-    caret_column     = std::min(p_to_col, lines[caret_line].size());
-    selection_active = (sel_anchor_line != caret_line || sel_anchor_col != caret_column);
+    sel_anchor_line = std::min(p_from_line, lines.size() - 1);
+    sel_anchor_col  = std::min(p_from_col, lines[sel_anchor_line].size());
+    caret_line      = std::min(p_to_line, lines.size() - 1);
+    caret_column    = std::min(p_to_col, lines[caret_line].size());
+    _set_flag(FLAG_SELECTION_ACTIVE, sel_anchor_line != caret_line || sel_anchor_col != caret_column);
     _ensure_caret_visible();
     _reset_caret_blink();
     queue_redraw();
@@ -411,7 +502,7 @@ void TextEdit::select_range(size_t p_from_line, size_t p_from_col, size_t p_to_l
 }
 
 void TextEdit::deselect() {
-    selection_active = false;
+    _set_flag(FLAG_SELECTION_ACTIVE, false);
     sel_anchor_line = caret_line;
     sel_anchor_col  = caret_column;
     queue_redraw();
@@ -455,12 +546,16 @@ void TextEdit::delete_selection() {
     deselect();
 }
 
-/*utilidades de codigo, autocompletado y refactorizacion*/
+/*utilidades de codigo, busqueda visual y refactorizacion*/
 
 String TextEdit::get_word_under_caret() const {
-    if (caret_line >= lines.size()) return "";
-    const String& s = lines[caret_line];
-    size_t col = std::min(caret_column, s.size());
+    return get_word_at_pos(caret_line, caret_column);
+}
+
+String TextEdit::get_word_at_pos(size_t p_line, size_t p_col) const {
+    if (p_line >= lines.size()) return "";
+    const String& s = lines[p_line];
+    size_t col = std::min(p_col, s.size());
 
     size_t start = col;
     while (start > 0 && is_word_char_te(s[start - 1])) start--;
@@ -499,32 +594,153 @@ void TextEdit::replace_word_prefix_at_caret(const String& p_replacement) {
     emit_signal("caret_changed");
 }
 
+void TextEdit::replace_range_in_line(size_t p_line, size_t p_from_col, size_t p_to_col, const String& p_replacement) {
+    if (p_line >= lines.size()) return;
+    _push_undo_state();
+    deselect();
+
+    String& s = lines[p_line];
+    size_t from = std::min(p_from_col, s.size());
+    size_t to   = std::clamp(p_to_col, from, s.size());
+
+    s.erase(from, to - from);
+    s.insert(from, p_replacement);
+    caret_line   = p_line;
+    caret_column = from + p_replacement.size();
+
+    _reset_caret_blink();
+    _ensure_caret_visible();
+    queue_redraw();
+    emit_signal("text_changed");
+    emit_signal("caret_changed");
+}
+
+String TextEdit::replace_identifier_in_code(
+    const String& p_code,
+    const String& p_old_name,
+    const String& p_new_name,
+    size_t* r_replaced_count
+) {
+    if (r_replaced_count) *r_replaced_count = 0;
+    if (p_old_name.empty() || p_old_name == p_new_name || p_code.empty()) return p_code;
+
+    String out;
+    out.reserve(p_code.size() + 64);
+
+    size_t replaced = 0;
+    const size_t n = p_code.size();
+    size_t i = 0;
+
+    while (i < n) {
+        char c = p_code[i];
+
+        // omite comentarios de linea
+        if (c == '/' && i + 1 < n && p_code[i + 1] == '/') {
+            size_t nl = p_code.find('\n', i + 2);
+            if (nl == String::npos) {
+                out.append(p_code, i, n - i);
+                break;
+            }
+            out.append(p_code, i, nl - i);
+            i = nl;
+            continue;
+        }
+
+        // omite comentarios de bloque
+        if (c == '/' && i + 1 < n && p_code[i + 1] == '*') {
+            size_t end_blk = p_code.find("*/", i + 2);
+            if (end_blk == String::npos) {
+                out.append(p_code, i, n - i);
+                break;
+            }
+            out.append(p_code, i, (end_blk + 2) - i);
+            i = end_blk + 2;
+            continue;
+        }
+
+        // omite literales de cadena y caracter
+        if (c == '"' || c == '\'') {
+            char quote = c;
+            size_t start = i++;
+            while (i < n) {
+                if (p_code[i] == '\\' && i + 1 < n) { i += 2; continue; }
+                if (p_code[i] == quote) { i++; break; }
+                if (p_code[i] == '\n') break;
+                i++;
+            }
+            out.append(p_code, start, i - start);
+            continue;
+        }
+
+        // omite directivas include para no alterar rutas de archivos
+        if (c == '#') {
+            size_t probe = i + 1;
+            while (probe < n && (p_code[probe] == ' ' || p_code[probe] == '\t')) probe++;
+            if (p_code.compare(probe, 7, "include") == 0) {
+                size_t nl = p_code.find('\n', probe);
+                if (nl == String::npos) {
+                    out.append(p_code, i, n - i);
+                    break;
+                }
+                out.append(p_code, i, nl - i);
+                i = nl;
+                continue;
+            }
+        }
+
+        // procesa identificadores completos
+        if (is_ident_start_te(c)) {
+            size_t start = i++;
+            while (i < n && is_word_char_te(p_code[i])) i++;
+            size_t len = i - start;
+
+            if (len == p_old_name.size() && p_code.compare(start, len, p_old_name) == 0) {
+                out += p_new_name;
+                replaced++;
+            } else {
+                out.append(p_code, start, len);
+            }
+            continue;
+        }
+
+        out.push_back(c);
+        i++;
+    }
+
+    if (r_replaced_count) *r_replaced_count = replaced;
+    return out;
+}
+
 size_t TextEdit::replace_all_identifier(const String& p_old_name, const String& p_new_name) {
     if (p_old_name.empty() || p_old_name == p_new_name) return 0;
 
     size_t replaced = 0;
-    std::vector<String> next_lines = lines;
-
-    for (String& line : next_lines) {
-        size_t pos = 0;
-        while ((pos = line.find(p_old_name, pos)) != String::npos) {
-            bool left_ok  = (pos == 0) || !is_word_char_te(line[pos - 1]);
-            size_t end_p  = pos + p_old_name.size();
-            bool right_ok = (end_p >= line.size()) || !is_word_char_te(line[end_p]);
-
-            if (left_ok && right_ok) {
-                line.replace(pos, p_old_name.size(), p_new_name);
-                pos += p_new_name.size();
-                replaced++;
-            } else {
-                pos += p_old_name.size();
-            }
-        }
-    }
+    String full = get_text();
+    String updated = replace_identifier_in_code(full, p_old_name, p_new_name, &replaced);
 
     if (replaced > 0) {
+        size_t saved_line = caret_line;
+        size_t saved_col  = caret_column;
+        float saved_sx    = scroll_x;
+        float saved_sy    = scroll_y;
+
         _push_undo_state();
-        lines = std::move(next_lines);
+
+        lines.clear();
+        size_t start = 0;
+        for (size_t i = 0; i < updated.size(); ++i) {
+            if (updated[i] == '\n') {
+                lines.push_back(updated.substr(start, i - start));
+                start = i + 1;
+            }
+        }
+        lines.push_back(updated.substr(start));
+        if (lines.empty()) lines.push_back("");
+
+        caret_line   = saved_line;
+        caret_column = saved_col;
+        scroll_x     = saved_sx;
+        scroll_y     = saved_sy;
         _clamp_caret();
         deselect();
         _reset_caret_blink();
@@ -535,7 +751,7 @@ size_t TextEdit::replace_all_identifier(const String& p_old_name, const String& 
     return replaced;
 }
 
-size_t TextEdit::replace_all_text(const String& p_needle, const String& p_replacement, bool p_case_sensitive) {
+size_t TextEdit::replace_all_text(const String& p_needle, const String& p_replacement, bool p_case_sensitive, bool p_whole_word) {
     if (p_needle.empty()) return 0;
 
     String search_needle = p_case_sensitive ? p_needle : to_lower_te(p_needle);
@@ -550,11 +766,24 @@ size_t TextEdit::replace_all_text(const String& p_needle, const String& p_replac
         bool line_changed = false;
 
         while ((pos = hay.find(search_needle, last)) != String::npos) {
-            out += line.substr(last, pos - last);
-            out += p_replacement;
-            last = pos + p_needle.size();
-            replaced++;
-            line_changed = true;
+            bool bounds_ok = true;
+            if (p_whole_word) {
+                bool left_ok  = (pos == 0) || !is_word_char_te(line[pos - 1]);
+                size_t end_p  = pos + p_needle.size();
+                bool right_ok = (end_p >= line.size()) || !is_word_char_te(line[end_p]);
+                bounds_ok = left_ok && right_ok;
+            }
+
+            if (bounds_ok) {
+                out += line.substr(last, pos - last);
+                out += p_replacement;
+                last = pos + p_needle.size();
+                replaced++;
+                line_changed = true;
+            } else {
+                out += line.substr(last, (pos + 1) - last);
+                last = pos + 1;
+            }
         }
         if (line_changed) {
             out += line.substr(last);
@@ -575,6 +804,17 @@ size_t TextEdit::replace_all_text(const String& p_needle, const String& p_replac
     return replaced;
 }
 
+void TextEdit::set_search_highlight(const String& p_needle, bool p_case_sensitive, bool p_whole_word) {
+    if (search_highlight_needle != p_needle ||
+        search_case_sensitive != p_case_sensitive ||
+        search_whole_word != p_whole_word) {
+        search_highlight_needle = p_needle;
+        search_case_sensitive   = p_case_sensitive;
+        search_whole_word       = p_whole_word;
+        queue_redraw();
+    }
+}
+
 void TextEdit::toggle_comment(const String& p_prefix) {
     if (p_prefix.empty()) return;
     _clamp_caret();
@@ -585,7 +825,6 @@ void TextEdit::toggle_comment(const String& p_prefix) {
         _get_selection_bounds(fl, fc, tl, tc);
     }
 
-    // verifica si todas las lineas no vacias del rango ya estan comentadas
     bool all_commented = true;
     for (size_t i = fl; i <= tl; ++i) {
         size_t first = 0;
@@ -721,7 +960,7 @@ void TextEdit::move_lines_up() {
     lines.insert(lines.begin() + static_cast<ptrdiff_t>(tl), std::move(above));
 
     caret_line--;
-    if (selection_active) sel_anchor_line--;
+    if (te_flags & FLAG_SELECTION_ACTIVE) sel_anchor_line--;
     _reset_caret_blink();
     _ensure_caret_visible();
     queue_redraw();
@@ -741,7 +980,7 @@ void TextEdit::move_lines_down() {
     lines.insert(lines.begin() + static_cast<ptrdiff_t>(fl), std::move(below));
 
     caret_line++;
-    if (selection_active) sel_anchor_line++;
+    if (te_flags & FLAG_SELECTION_ACTIVE) sel_anchor_line++;
     _reset_caret_blink();
     _ensure_caret_visible();
     queue_redraw();
@@ -823,36 +1062,64 @@ void TextEdit::_input(const Variant& p_event) {
 
     if (!is_visible_in_tree()) {
         if (has_focus()) release_focus();
-        mouse_selecting = false;
+        _set_flag(FLAG_MOUSE_SELECTING, false);
+        _set_flag(FLAG_CTRL_HOVER, false);
         return;
     }
 
     const Input::Event& ev = Input::get_current_event();
     Vector2 mouse_pos = Input::get_mouse_position();
 
-    // arrastre de seleccion con el mouse
+    // arrastre de seleccion o vista previa de enlace con ctrl y mouse
     if (ev.type == Input::EventType::MouseMotion) {
-        if (mouse_selecting) {
+        if (te_flags & FLAG_MOUSE_SELECTING) {
             size_t line = 0, col = 0;
             _get_pos_from_mouse(mouse_pos, line, col);
             if (line != caret_line || col != caret_column) {
                 caret_line = line;
                 caret_column = col;
-                selection_active = (sel_anchor_line != caret_line || sel_anchor_col != caret_column);
+                _set_flag(FLAG_SELECTION_ACTIVE, sel_anchor_line != caret_line || sel_anchor_col != caret_column);
                 _ensure_caret_visible();
                 queue_redraw();
             }
+        } else if (Input::is_ctrl_pressed() && is_mouse_hovered() && ctrl_click_callback) {
+            size_t line = 0, col = 0, h_from = 0, h_to = 0;
+            _get_pos_from_mouse(mouse_pos, line, col);
+            bool valid = _compute_ctrl_hover_span(line, col, h_from, h_to);
+            bool was_hover = (te_flags & FLAG_CTRL_HOVER) != 0;
+            if (valid != was_hover || line != ctrl_hover_line || h_from != ctrl_hover_from || h_to != ctrl_hover_to) {
+                _set_flag(FLAG_CTRL_HOVER, valid);
+                ctrl_hover_line = line;
+                ctrl_hover_from = h_from;
+                ctrl_hover_to   = h_to;
+                queue_redraw();
+            }
+        } else if (te_flags & FLAG_CTRL_HOVER) {
+            _set_flag(FLAG_CTRL_HOVER, false);
+            queue_redraw();
         }
         return;
     }
 
-    // foco y seleccion por clic izquierdo
+    // foco, ctrl clic para ir a definicion y seleccion con clic izquierdo
     if (ev.type == Input::EventType::MouseButton && ev.mouse_button == MouseButton::Left) {
         if (ev.pressed) {
-            if (!Input::is_input_handled() && is_mouse_hovered() && editable) {
+            if (!Input::is_input_handled() && is_mouse_hovered() && is_editable()) {
                 grab_focus();
                 size_t line = 0, col = 0;
                 _get_pos_from_mouse(mouse_pos, line, col);
+
+                if ((ev.ctrl || Input::is_ctrl_pressed()) && ctrl_click_callback) {
+                    caret_line = line;
+                    caret_column = col;
+                    deselect();
+                    _set_flag(FLAG_CTRL_HOVER, false);
+                    emit_signal("caret_changed");
+                    if (ctrl_click_callback(line, col)) {
+                        Input::set_input_as_handled();
+                        return;
+                    }
+                }
 
                 click_count = (click_timer > 0.0f) ? (click_count + 1) : 1;
                 click_timer = 0.35f;
@@ -862,8 +1129,8 @@ void TextEdit::_input(const Variant& p_event) {
                     sel_anchor_col  = 0;
                     caret_line      = line;
                     caret_column    = lines[line].size();
-                    selection_active = true;
-                    mouse_selecting = false;
+                    _set_flag(FLAG_SELECTION_ACTIVE, true);
+                    _set_flag(FLAG_MOUSE_SELECTING, false);
                 } else if (click_count == 2) {
                     const String& s = lines[line];
                     size_t ws = col, we = col;
@@ -873,23 +1140,23 @@ void TextEdit::_input(const Variant& p_event) {
                     sel_anchor_col  = ws;
                     caret_line      = line;
                     caret_column    = we;
-                    selection_active = (ws != we);
-                    mouse_selecting = false;
+                    _set_flag(FLAG_SELECTION_ACTIVE, ws != we);
+                    _set_flag(FLAG_MOUSE_SELECTING, false);
                 } else {
                     if (Input::is_shift_pressed()) {
-                        if (!selection_active) {
+                        if (!(te_flags & FLAG_SELECTION_ACTIVE)) {
                             sel_anchor_line = caret_line;
                             sel_anchor_col  = caret_column;
                         }
                         caret_line = line;
                         caret_column = col;
-                        selection_active = (sel_anchor_line != caret_line || sel_anchor_col != caret_column);
+                        _set_flag(FLAG_SELECTION_ACTIVE, sel_anchor_line != caret_line || sel_anchor_col != caret_column);
                     } else {
                         caret_line = line;
                         caret_column = col;
                         deselect();
                     }
-                    mouse_selecting = true;
+                    _set_flag(FLAG_MOUSE_SELECTING, true);
                 }
 
                 _reset_caret_blink();
@@ -899,21 +1166,20 @@ void TextEdit::_input(const Variant& p_event) {
                 Input::set_input_as_handled();
             } else if (has_focus()) {
                 release_focus();
-                mouse_selecting = false;
+                _set_flag(FLAG_MOUSE_SELECTING, false);
             }
-        } else if (mouse_selecting) {
-            mouse_selecting = false;
+        } else if (te_flags & FLAG_MOUSE_SELECTING) {
+            _set_flag(FLAG_MOUSE_SELECTING, false);
         }
         return;
     }
 
     // navegacion, atajos y edicion por teclado
-    if (ev.type == Input::EventType::Key && ev.pressed && has_focus() && editable && !Input::is_input_handled()) {
+    if (ev.type == Input::EventType::Key && ev.pressed && has_focus() && is_editable() && !Input::is_input_handled()) {
         bool ctrl  = ev.ctrl || Input::is_ctrl_pressed();
         bool shift = Input::is_shift_pressed();
         bool alt   = ev.alt || Input::is_alt_pressed();
 
-        // permite que el editor de scripts intercepte teclas para autocompletado o atajos propios
         if (key_interceptor && key_interceptor(ev.key, ctrl, shift, alt)) {
             Input::set_input_as_handled();
             return;
@@ -988,13 +1254,13 @@ void TextEdit::_input(const Variant& p_event) {
 
         auto move_caret_to = [&](size_t p_line, size_t p_col) {
             if (shift) {
-                if (!selection_active) {
+                if (!(te_flags & FLAG_SELECTION_ACTIVE)) {
                     sel_anchor_line = caret_line;
                     sel_anchor_col  = caret_column;
                 }
                 caret_line = p_line;
                 caret_column = p_col;
-                selection_active = (sel_anchor_line != caret_line || sel_anchor_col != caret_column);
+                _set_flag(FLAG_SELECTION_ACTIVE, sel_anchor_line != caret_line || sel_anchor_col != caret_column);
             } else {
                 caret_line = p_line;
                 caret_column = p_col;
@@ -1021,7 +1287,6 @@ void TextEdit::_input(const Variant& p_event) {
             String remainder = lines[caret_line].substr(caret_column);
             lines[caret_line].erase(caret_column);
 
-            // expande {|} en bloque de 3 lineas con cierre alineado
             if (open_brace && close_brace) {
                 lines.insert(lines.begin() + static_cast<ptrdiff_t>(caret_line + 1), auto_indent + extra);
                 lines.insert(lines.begin() + static_cast<ptrdiff_t>(caret_line + 2), auto_indent + remainder);
@@ -1050,8 +1315,7 @@ void TextEdit::_input(const Variant& p_event) {
                 caret_moved = true;
             } else if (caret_column > 0) {
                 _push_undo_state();
-                // si borra el caracter de apertura de un par vacio (), {}, [], "", borra ambos
-                if (auto_brace_completion && !ctrl && caret_column < lines[caret_line].size()) {
+                if (is_auto_brace_completion_enabled() && !ctrl && caret_column < lines[caret_line].size()) {
                     char prev_c = lines[caret_line][caret_column - 1];
                     char next_c = lines[caret_line][caret_column];
                     if (matching_closing_brace(prev_c) == next_c) {
@@ -1166,7 +1430,6 @@ void TextEdit::_input(const Variant& p_event) {
             if (ctrl) {
                 move_caret_to(0, 0);
             } else {
-                // Home inteligente: alterna entre primer caracter no-espacio y columna 0
                 const String& s = lines[caret_line];
                 size_t first_non_ws = 0;
                 while (first_non_ws < s.size() && (s[first_non_ws] == ' ' || s[first_non_ws] == '\t')) first_non_ws++;
@@ -1216,18 +1479,23 @@ void TextEdit::_process(float p_delta) {
 
     if (!is_visible_in_tree()) return;
 
+    if ((te_flags & FLAG_CTRL_HOVER) && (!Input::is_ctrl_pressed() || !is_mouse_hovered())) {
+        _set_flag(FLAG_CTRL_HOVER, false);
+        queue_redraw();
+    }
+
     if (click_timer > 0.0f) {
         click_timer = std::max(0.0f, click_timer - p_delta);
         if (click_timer == 0.0f) click_count = 0;
     }
 
-    // zoom con ctrl + rueda o desplazamiento vertical/horizontal normal
+    // desplazamiento vertical, horizontal o zoom con rueda del mouse
     Vector2 wheel = Input::get_mouse_scroll();
     if (wheel.x != 0.0f || wheel.y != 0.0f) {
         Rect2 rect = get_global_rect();
-        if (rect.has_point(Input::get_mouse_position())) {
+        if (rect.has_point(Input::get_mouse_position()) && !Input::is_input_handled()) {
             if (wheel.y != 0.0f) {
-                if (zoom_enabled && Input::is_ctrl_pressed()) {
+                if (is_zoom_enabled() && Input::is_ctrl_pressed()) {
                     set_font_size(font_size + (wheel.y > 0.0f ? 1 : -1));
                 } else {
                     float row_h = _get_row_height();
@@ -1244,9 +1512,9 @@ void TextEdit::_process(float p_delta) {
         }
     }
 
-    if (!has_focus() || !editable) return;
+    if (!has_focus() || !is_editable()) return;
 
-    // inserta caracteres tecleados con auto-cierre y salto inteligente de cierres
+    // inserta caracteres tecleados con auto cierre y salto inteligente
     const std::string& typed = Input::get_text_input();
     if (!typed.empty()) {
         if (!Input::is_ctrl_pressed() && !Input::is_alt_pressed()) {
@@ -1258,8 +1526,7 @@ void TextEdit::_process(float p_delta) {
             }
             _clamp_caret();
             for (char c : typed) {
-                // si el usuario teclea un cierre que ya esta justo delante, solo avanza el cursor
-                if (auto_brace_completion &&
+                if (is_auto_brace_completion_enabled() &&
                     (c == ')' || c == '}' || c == ']' || c == '"' || c == '\'') &&
                     caret_column < lines[caret_line].size() &&
                     lines[caret_line][caret_column] == c) {
@@ -1271,7 +1538,7 @@ void TextEdit::_process(float p_delta) {
                 lines[caret_line].insert(caret_column, 1, c);
                 caret_column++;
 
-                if (auto_brace_completion) {
+                if (is_auto_brace_completion_enabled()) {
                     char closing = matching_closing_brace(c);
                     if (closing != 0) {
                         lines[caret_line].insert(caret_column, 1, closing);
@@ -1294,7 +1561,7 @@ void TextEdit::_process(float p_delta) {
     caret_blink_timer += p_delta;
     if (caret_blink_timer >= 0.5f) {
         caret_blink_timer = 0.0f;
-        caret_visible = !caret_visible;
+        _set_flag(FLAG_CARET_VISIBLE, !(te_flags & FLAG_CARET_VISIBLE));
         queue_redraw();
     }
 }
@@ -1304,15 +1571,16 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
 
     Rect2 rect = get_global_rect();
     Color mod = get_global_modulate();
+    bool editable_now = is_editable();
 
-    Ref<StyleBox> active_style = editable ? get_theme_stylebox("normal") : get_theme_stylebox("read_only");
+    Ref<StyleBox> active_style = editable_now ? get_theme_stylebox("normal") : get_theme_stylebox("read_only");
     if (!active_style.is_valid()) active_style = get_theme_stylebox("normal");
     if (active_style.is_valid()) {
         active_style->draw(p_geometry, rect, mod);
     } else {
         Color bg = has_theme_color_override("background_color")
             ? get_theme_color("background_color")
-            : (editable ? Color(0.10f, 0.11f, 0.14f, 1.0f) : Color(0.08f, 0.09f, 0.11f, 0.80f));
+            : (editable_now ? Color(0.10f, 0.11f, 0.14f, 1.0f) : Color(0.08f, 0.09f, 0.11f, 0.80f));
         p_geometry->draw_rect(rect, bg * mod, true);
         p_geometry->draw_rect(rect, Color(0.28f, 0.31f, 0.38f, 1.0f) * mod, false, 1.0f);
     }
@@ -1343,7 +1611,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
     p_geometry->push_clip_rect(Rect2(rect.position.x + 1.0f, rect.position.y + 1.0f,
                                      std::max(0.0f, rect.size.x - 2.0f), std::max(0.0f, rect.size.y - 2.0f)));
 
-    if (draw_line_numbers && gutter_w > 0.0f) {
+    if (is_drawing_line_numbers() && gutter_w > 0.0f) {
         p_geometry->draw_rect(Rect2(rect.position.x, rect.position.y, gutter_w, rect.size.y), Color(0.08f, 0.09f, 0.12f, 1.0f) * mod, true);
         p_geometry->draw_line(
             Vector2(rect.position.x + gutter_w, rect.position.y),
@@ -1353,7 +1621,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
     }
 
     bool is_empty = (lines.size() == 1 && lines[0].empty());
-    Color active_text_col = editable ? col_text : col_readonly;
+    Color active_text_col = editable_now ? col_text : col_readonly;
 
     size_t first_visible = static_cast<size_t>(std::max(0.0f, std::floor(scroll_y / row_h)));
     size_t visible_count = static_cast<size_t>(std::ceil(rect.size.y / row_h)) + 2;
@@ -1362,14 +1630,14 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
     for (size_t i = first_visible; i < last_visible; ++i) {
         float row_y = rect.position.y + PADDING_Y + static_cast<float>(i) * row_h - scroll_y;
 
-        if (highlight_current_line && has_focus() && i == caret_line) {
+        if (is_highlighting_current_line() && has_focus() && i == caret_line) {
             p_geometry->draw_rect(
                 Rect2(rect.position.x + gutter_w, row_y, std::max(0.0f, rect.size.x - gutter_w), row_h),
                 col_cur_line * mod, true
             );
         }
 
-        if (draw_line_numbers && gutter_w > 0.0f) {
+        if (is_drawing_line_numbers() && gutter_w > 0.0f) {
             String num_str = std::to_string(i + 1);
             Vector2 num_sz = active_font->get_string_size(num_str);
             Color num_col = (has_focus() && i == caret_line) ? Color(0.82f, 0.86f, 0.94f, 1.0f) : col_line_num;
@@ -1390,7 +1658,96 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
     );
     p_geometry->push_clip_rect(text_area);
 
-    // resalta llaves/parentesis emparejados adyacentes al cursor
+    float base_text_x = rect.position.x + gutter_w + PADDING_X - scroll_x;
+
+    // guias verticales de indentacion
+    if (is_drawing_indent_guides() && !is_empty && tab_size > 0) {
+        float space_w = active_font->get_string_size(" ").x;
+        float step_w  = space_w * static_cast<float>(tab_size);
+        if (step_w >= 8.0f) {
+            for (size_t i = first_visible; i < last_visible; ++i) {
+                size_t lead_spaces = 0;
+                for (char ch : lines[i]) {
+                    if (ch == ' ') lead_spaces++;
+                    else if (ch == '\t') lead_spaces += static_cast<size_t>(tab_size);
+                    else break;
+                }
+                if (lead_spaces > static_cast<size_t>(tab_size)) {
+                    float row_y = rect.position.y + PADDING_Y + static_cast<float>(i) * row_h - scroll_y;
+                    size_t guides = (lead_spaces - 1) / static_cast<size_t>(tab_size);
+                    for (size_t g = 1; g <= guides; ++g) {
+                        float gx = std::floor(base_text_x + static_cast<float>(g) * step_w);
+                        p_geometry->draw_line(
+                            Vector2(gx, row_y),
+                            Vector2(gx, row_y + row_h),
+                            Color(0.24f, 0.28f, 0.36f, 0.45f) * mod,
+                            1.0f
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // resaltado de coincidencias de la barra de busqueda activa
+    if (!search_highlight_needle.empty()) {
+        String needle_cmp = search_case_sensitive ? search_highlight_needle : to_lower_te(search_highlight_needle);
+        for (size_t i = first_visible; i < last_visible; ++i) {
+            if (lines[i].empty()) continue;
+            String hay = search_case_sensitive ? lines[i] : to_lower_te(lines[i]);
+            size_t pos = 0;
+            float row_y = rect.position.y + PADDING_Y + static_cast<float>(i) * row_h - scroll_y;
+
+            while ((pos = hay.find(needle_cmp, pos)) != String::npos) {
+                bool ok = true;
+                if (search_whole_word) {
+                    bool l_ok = (pos == 0) || !is_word_char_te(lines[i][pos - 1]);
+                    size_t ep = pos + search_highlight_needle.size();
+                    bool r_ok = (ep >= lines[i].size()) || !is_word_char_te(lines[i][ep]);
+                    ok = l_ok && r_ok;
+                }
+                if (ok) {
+                    float x0 = base_text_x + active_font->get_string_size(lines[i].substr(0, pos)).x;
+                    float x1 = base_text_x + active_font->get_string_size(lines[i].substr(0, pos + search_highlight_needle.size())).x;
+                    p_geometry->draw_rect(Rect2(std::floor(x0), std::floor(row_y + 1.0f), std::ceil(x1 - x0), row_h - 2.0f),
+                                          Color(0.95f, 0.72f, 0.15f, 0.32f) * mod, true);
+                    p_geometry->draw_rect(Rect2(std::floor(x0), std::floor(row_y + 1.0f), std::ceil(x1 - x0), row_h - 2.0f),
+                                          Color(0.98f, 0.80f, 0.25f, 0.75f) * mod, false, 1.0f);
+                    pos += search_highlight_needle.size();
+                } else {
+                    pos++;
+                }
+            }
+        }
+    }
+
+    // resaltado automatico de ocurrencias de la palabra bajo el cursor
+    if (is_highlighting_word_occurrences() && has_focus() && !has_selection() && search_highlight_needle.empty()) {
+        String active_word = get_word_under_caret();
+        if (active_word.size() >= 2 && is_ident_start_te(active_word[0])) {
+            for (size_t i = first_visible; i < last_visible; ++i) {
+                const String& ln = lines[i];
+                size_t pos = 0;
+                float row_y = rect.position.y + PADDING_Y + static_cast<float>(i) * row_h - scroll_y;
+                while ((pos = ln.find(active_word, pos)) != String::npos) {
+                    bool l_ok = (pos == 0) || !is_word_char_te(ln[pos - 1]);
+                    size_t ep = pos + active_word.size();
+                    bool r_ok = (ep >= ln.size()) || !is_word_char_te(ln[ep]);
+                    if (l_ok && r_ok) {
+                        float x0 = base_text_x + active_font->get_string_size(ln.substr(0, pos)).x;
+                        float x1 = base_text_x + active_font->get_string_size(ln.substr(0, ep)).x;
+                        p_geometry->draw_rect(Rect2(std::floor(x0), std::floor(row_y + 1.0f), std::ceil(x1 - x0), row_h - 2.0f),
+                                              Color(0.35f, 0.55f, 0.78f, 0.22f) * mod, true);
+                        pos += active_word.size();
+                    } else {
+                        pos++;
+                    }
+                }
+            }
+        }
+    }
+
+    // resaltado de llaves y parentesis emparejados adyacentes al cursor
     if (has_focus() && !has_selection() && caret_line < lines.size()) {
         size_t br_col = caret_column;
         size_t ml = 0, mc = 0;
@@ -1402,7 +1759,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
         if (found_match) {
             auto draw_br_box = [&](size_t p_l, size_t p_c) {
                 if (p_l < first_visible || p_l >= last_visible) return;
-                float bx = rect.position.x + gutter_w + PADDING_X - scroll_x + active_font->get_string_size(lines[p_l].substr(0, p_c)).x;
+                float bx = base_text_x + active_font->get_string_size(lines[p_l].substr(0, p_c)).x;
                 float bw = std::max(6.0f, active_font->get_string_size(lines[p_l].substr(p_c, 1)).x);
                 float by = rect.position.y + PADDING_Y + static_cast<float>(p_l) * row_h - scroll_y;
                 p_geometry->draw_rect(Rect2(std::floor(bx), std::floor(by), std::ceil(bw), row_h), Color(0.28f, 0.54f, 0.82f, 0.30f) * mod, true);
@@ -1413,21 +1770,21 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
         }
     }
 
+    // seleccion de texto multilinea
     if (has_selection()) {
         size_t fl = 0, fc = 0, tl = 0, tc = 0;
         _get_selection_bounds(fl, fc, tl, tc);
 
         size_t draw_from = std::max(first_visible, fl);
         size_t draw_to   = std::min(last_visible, tl + 1);
-        float base_x = rect.position.x + gutter_w + PADDING_X - scroll_x;
 
         for (size_t i = draw_from; i < draw_to; ++i) {
             float row_y = rect.position.y + PADDING_Y + static_cast<float>(i) * row_h - scroll_y;
             size_t c0 = (i == fl) ? fc : 0;
             size_t c1 = (i == tl) ? tc : lines[i].size();
 
-            float x0 = base_x + active_font->get_string_size(lines[i].substr(0, c0)).x;
-            float x1 = base_x + active_font->get_string_size(lines[i].substr(0, c1)).x;
+            float x0 = base_text_x + active_font->get_string_size(lines[i].substr(0, c0)).x;
+            float x1 = base_text_x + active_font->get_string_size(lines[i].substr(0, c1)).x;
             if (i < tl) x1 += 8.0f;
 
             if (x1 > x0) {
@@ -1436,6 +1793,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
         }
     }
 
+    // texto principal con resaltado de sintaxis o placeholder
     if (is_empty && !placeholder_text.empty()) {
         active_font->draw_text(
             p_geometry,
@@ -1448,7 +1806,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
             if (lines[i].empty()) continue;
 
             float row_y = rect.position.y + PADDING_Y + static_cast<float>(i) * row_h - scroll_y;
-            float base_x = std::floor(rect.position.x + gutter_w + PADDING_X - scroll_x);
+            float base_x = std::floor(base_text_x);
             float draw_y = std::floor(row_y + text_y_offset);
 
             if (syntax_highlighter) {
@@ -1465,7 +1823,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
                     if (sp.start < lines[i].size() && sp.length > 0) {
                         size_t len = std::min(sp.length, lines[i].size() - sp.start);
                         String seg = lines[i].substr(sp.start, len);
-                        Color col = editable ? sp.color : Color(sp.color.r, sp.color.g, sp.color.b, sp.color.a * 0.55f);
+                        Color col = editable_now ? sp.color : Color(sp.color.r, sp.color.g, sp.color.b, sp.color.a * 0.55f);
                         active_font->draw_text(p_geometry, Vector2(std::floor(cur_x), draw_y), seg, col * mod);
                         cur_x += active_font->get_string_size(seg).x;
                         cursor = sp.start + len;
@@ -1481,9 +1839,20 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
         }
     }
 
-    if (has_focus() && editable && caret_visible) {
+    // subrayado de enlace interactivo al mantener ctrl sobre ruta o simbolo
+    if ((te_flags & FLAG_CTRL_HOVER) && ctrl_hover_line >= first_visible && ctrl_hover_line < last_visible &&
+        ctrl_hover_line < lines.size() && ctrl_hover_to <= lines[ctrl_hover_line].size()) {
+        float row_y = rect.position.y + PADDING_Y + static_cast<float>(ctrl_hover_line) * row_h - scroll_y;
+        float x0 = base_text_x + active_font->get_string_size(lines[ctrl_hover_line].substr(0, ctrl_hover_from)).x;
+        float x1 = base_text_x + active_font->get_string_size(lines[ctrl_hover_line].substr(0, ctrl_hover_to)).x;
+        float uy = std::floor(row_y + text_y_offset + line_h);
+        p_geometry->draw_line(Vector2(std::floor(x0), uy), Vector2(std::ceil(x1), uy), Color(0.25f, 0.85f, 1.0f, 0.95f) * mod, 1.5f);
+    }
+
+    // cursor vertical
+    if (has_focus() && editable_now && (te_flags & FLAG_CARET_VISIBLE)) {
         _clamp_caret();
-        float caret_x = rect.position.x + gutter_w + PADDING_X - scroll_x;
+        float caret_x = base_text_x;
         if (caret_column > 0) {
             caret_x += active_font->get_string_size(lines[caret_line].substr(0, caret_column)).x;
         }
@@ -1491,7 +1860,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
         p_geometry->draw_rect(Rect2(std::floor(caret_x), std::floor(caret_y), 1.5f, line_h), col_caret * mod, true);
     }
 
-    // barra de desplazamiento vertical sutil cuando el documento excede el alto
+    // barra de desplazamiento vertical
     if (max_scroll_y > 0.5f && text_area.size.y > 24.0f) {
         float total_h = static_cast<float>(lines.size()) * row_h + PADDING_Y * 2.0f;
         float thumb_h = std::max(22.0f, text_area.size.y * (text_area.size.y / total_h));
@@ -1507,7 +1876,7 @@ void TextEdit::_draw(RenderingGeometry* p_geometry) {
     p_geometry->pop_clip_rect();
     p_geometry->pop_clip_rect();
 
-    if (has_focus() && editable) {
+    if (has_focus() && editable_now) {
         Ref<StyleBox> focus_sb = get_theme_stylebox("focus");
         if (focus_sb.is_valid()) {
             focus_sb->draw(p_geometry, rect, mod);
@@ -1526,9 +1895,11 @@ void TextEdit::_bind_methods() {
     ClassDB::add_property("editable",         &TextEdit::set_editable,         &TextEdit::is_editable);
 
     ClassDB::add_property_group<TextEdit>("Display");
-    ClassDB::add_property("draw_line_numbers",      &TextEdit::set_draw_line_numbers,      &TextEdit::is_drawing_line_numbers);
-    ClassDB::add_property("highlight_current_line", &TextEdit::set_highlight_current_line, &TextEdit::is_highlighting_current_line);
-    ClassDB::add_property("tab_size",               &TextEdit::set_tab_size,               &TextEdit::get_tab_size);
+    ClassDB::add_property("draw_line_numbers",          &TextEdit::set_draw_line_numbers,          &TextEdit::is_drawing_line_numbers);
+    ClassDB::add_property("highlight_current_line",     &TextEdit::set_highlight_current_line,     &TextEdit::is_highlighting_current_line);
+    ClassDB::add_property("draw_indent_guides",         &TextEdit::set_draw_indent_guides,         &TextEdit::is_drawing_indent_guides);
+    ClassDB::add_property("highlight_word_occurrences", &TextEdit::set_highlight_word_occurrences, &TextEdit::is_highlighting_word_occurrences);
+    ClassDB::add_property("tab_size",                   &TextEdit::set_tab_size,                   &TextEdit::get_tab_size);
 
     ClassDB::add_property_group<TextEdit>("Zoom");
     ClassDB::add_property("zoom_enabled", &TextEdit::set_zoom_enabled, &TextEdit::is_zoom_enabled);
