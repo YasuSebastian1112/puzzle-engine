@@ -9,9 +9,9 @@
 
 #include "classes/interface/interface.h"
 #include "classes/resources/font_resource.h"
-#include <vector>
-#include <functional>
 #include <cstdint>
+#include <functional>
+#include <vector>
 
 /*elemento de menu desplegable*/
 
@@ -79,6 +79,8 @@ private:
     float item_height = 26.0f;
     float separator_height = 9.0f;
 
+    Vector2 _get_viewport_size() const;
+    Vector2 _fit_position_in_viewport(const Vector2& p_position, const Vector2& p_menu_size) const;
     void _recalculate_size();
     int _get_item_at_y(float p_local_y) const;
     void _activate_item(int p_idx);

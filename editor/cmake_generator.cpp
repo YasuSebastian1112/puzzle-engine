@@ -28,7 +28,7 @@ String CMakeGenerator::build_header(const String& p_project_name, const String& 
 }
 
 String CMakeGenerator::build_sdk_cmake() {
-    // archivo oculto y reservado: enlaza el proyecto con puzzle_runtime sin compilar el editor
+    // archivo oculto y reservado que enlaza el proyecto con puzzle_runtime sin compilar el editor
     std::ostringstream out;
     out << "# ========================================================================= #\n";
     out << "# PUZZLE ENGINE SDK - ARCHIVO RESERVADO (NO MODIFICAR MANUALMENTE)\n";
@@ -45,6 +45,7 @@ String CMakeGenerator::build_sdk_cmake() {
     out << "add_subdirectory(\"${PUZZLE_ENGINE_ROOT}\" \"${CMAKE_BINARY_DIR}/_puzzle_runtime\" EXCLUDE_FROM_ALL)\n\n";
     out << "function(puzzle_link_runtime TARGET_NAME)\n";
     out << "    target_link_libraries(${TARGET_NAME} PRIVATE puzzle_runtime)\n";
+    out << "    target_include_directories(${TARGET_NAME} PRIVATE \"${PUZZLE_ENGINE_ROOT}\")\n";
     out << "endfunction()\n";
     return out.str();
 }

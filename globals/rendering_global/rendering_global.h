@@ -32,7 +32,7 @@ public:
     bool init();
     void poll_events();
     void shutdown();
-
+    void request_wakeup();
     /*bucle principal*/
     void run(GlobalUpdateCallback p_global_update = nullptr,
              ClosePolicy p_close_policy = ClosePolicy::WhenPrimaryClosed);
@@ -73,5 +73,6 @@ private:
 
     std::vector<std::shared_ptr<Window>> windows;
     std::vector<std::shared_ptr<Window>> active_windows_scratch;
+    std::atomic<bool> m_wake_requested{false};
     bool m_running = false;
 };

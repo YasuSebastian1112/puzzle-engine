@@ -1290,7 +1290,13 @@ void ScriptEditorDock::_process(float p_delta) {
             else if (rename_bar_visible) _toggle_rename_bar(false);
             else if (find_bar_visible)   _toggle_find_bar(false, false);
         }
-        commands.poll_shortcuts();
+
+        Interface* focused = Interface::get_focused_node();
+        bool typing = (focused && Object::cast_to<LineEdit>(focused) != nullptr)
+                   || (code_edit && code_edit->has_focus());
+        if (!typing) {
+            commands.poll_shortcuts();
+        }
     }
 }
 

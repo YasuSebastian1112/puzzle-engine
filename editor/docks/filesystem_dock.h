@@ -55,6 +55,7 @@ public:
     void set_on_file_selected(std::function<void(const String&)> p_cb)                       { on_file_selected_cb = std::move(p_cb); }
     void set_on_files_selected(std::function<void(const std::vector<String>&)> p_cb)         { on_files_selected_cb = std::move(p_cb); }
     void set_on_file_activated(std::function<void(const String&)> p_cb)                      { on_file_activated_cb = std::move(p_cb); }
+    void set_on_new_script_requested(std::function<void(const String&)> p_cb) { on_new_script_requested_cb = std::move(p_cb); }
 
 private:
     /*identificadores del menu contextual*/
@@ -118,6 +119,7 @@ private:
     std::function<void(const String&)> on_file_selected_cb;
     std::function<void(const std::vector<String>&)> on_files_selected_cb;
     std::function<void(const String&)> on_file_activated_cb;
+    std::function<void(const String&)> on_new_script_requested_cb;
 
     /*metodos internos*/
     void _build_ui();

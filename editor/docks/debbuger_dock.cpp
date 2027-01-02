@@ -14,7 +14,7 @@
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
-#include <GLFW/glfw3.h>
+#include "globals/rendering_global/rendering_global.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -268,7 +268,7 @@ DebuggerDock::DebuggerDock(const String& p_title)
             pending_entries.push_back(p_entry);
         }
         // despierta el bucle de eventos en modo de bajo consumo para refrescar al instante
-        glfwPostEmptyEvent();
+        RenderingGlobal::get().request_wakeup();
     });
 }
 
@@ -419,6 +419,8 @@ void DebuggerDock::_process(float p_delta) {
             log_view->append_entries(batch);
         }
         _update_filter_buttons();
+        queue_redraw();
+        RenderingGlobal::get().request_wakeup();
     }
 }
 

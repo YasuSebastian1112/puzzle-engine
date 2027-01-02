@@ -58,7 +58,7 @@ public:
         String& r_out_error
     );
 
-    /*modulos y carpetas del proyecto*/
+    /*modulos, carpetas y scripts del proyecto*/
     static bool create_directory_module(
         const String& p_dir_path,
         const String& p_target_name,
@@ -66,12 +66,22 @@ public:
         String& r_out_error
     );
 
+    static bool create_script_files(
+        const String& p_header_abs_path,
+        const String& p_class_name,
+        const String& p_base_class,
+        String& r_out_error
+    );
+
     /*validacion*/
     static String sanitize_target_name(const String& p_name);
+    static String sanitize_class_name(const String& p_name);
     static bool is_directory_empty(const String& p_dir_path);
 
 private:
     /*generadores de plantillas base*/
     static String _build_main_cpp(const String& p_project_name, const String& p_author);
+    static String _build_script_header(const String& p_class_name, const String& p_base_class, const String& p_project_name, const String& p_author);
+    static String _build_script_source(const String& p_header_filename, const String& p_class_name, const String& p_project_name, const String& p_author);
     static String _build_gitignore();
 };

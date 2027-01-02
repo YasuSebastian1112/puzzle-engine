@@ -13,11 +13,10 @@
 #include "classes/resources/style_box.h"
 #include "classes/resources/texture.h"
 #include "core/class_db.h"
-#include <sstream>
-#include <cctype>
-
 #include "core/project_settings.h"
+#include <cctype>
 #include <filesystem>
+#include <sstream>
 
 /*utilidades de parseo*/
 
@@ -34,7 +33,7 @@ static String trim_whitespace(const String& p_str) {
 }
 
 String Scene::_escape_token(const String& p_token) {
-    // envuelve en comillas si esta vacio o contiene espacios, comillas o caracteres de control
+    // envuelve en comillas si esta vacio o contiene espacios, comillas o barras
     bool needs_quotes = p_token.empty();
     if (!needs_quotes) {
         for (char c : p_token) {
@@ -64,7 +63,7 @@ String Scene::_escape_token(const String& p_token) {
     return out;
 }
 
-// convierte rutas absolutas dentro del proyecto a res:// antes de escribirlas en el .pzs
+// convierte rutas absolutas dentro del proyecto a res:// antes de guardar
 static String localize_resource_path(const String& p_path) {
     if (p_path.empty() || p_path == "null" ||
         p_path.rfind("res://", 0) == 0 ||
@@ -135,7 +134,7 @@ std::vector<String> Scene::_tokenize_args(const String& p_raw) {
 }
 
 bool Scene::_parse_node_header(const String& p_line, SceneNodeData& r_out) {
-    // extrae el contenido interior de [node ...]
+    // extrae el contenido interior de la cabecera de nodo
     size_t inner_start = p_line.find(' ');
     size_t inner_end = p_line.rfind(']');
     if (inner_start == String::npos || inner_end == String::npos || inner_end <= inner_start) {
@@ -186,7 +185,7 @@ bool Scene::_parse_node_header(const String& p_line, SceneNodeData& r_out) {
 }
 
 bool Scene::_parse_sub_resource_header(const String& p_line, SceneSubResourceData& r_out) {
-    // extrae atributos id y type de [sub_resource id=... type=...]
+    // extrae atributos id y type de la cabecera de sub recurso
     size_t inner_start = p_line.find(' ');
     size_t inner_end = p_line.rfind(']');
     if (inner_start == String::npos || inner_end == String::npos || inner_end <= inner_start) {
@@ -249,7 +248,7 @@ bool Scene::_extract_sub_resource_id(const std::vector<String>& p_args, String& 
 String Scene::_remap_legacy_property(const Interface* p_ui, const String& p_prop_name) {
     if (!p_ui) return p_prop_name;
 
-    // mapa estatico de propiedades viejas migradas al sistema de theme overrides
+    // mapa de propiedades viejas migradas al sistema de theme overrides
     static const std::unordered_map<String, String> k_legacy_map = {
         { "font",                         "theme_override_fonts/font" },
         { "font_color",                   "theme_override_colors/font_color" },
@@ -275,7 +274,7 @@ String Scene::_remap_legacy_property(const Interface* p_ui, const String& p_prop
 /*empaquetado e instanciacion*/
 
 bool Scene::_should_skip_property(const std::string& p_prop_name) {
-    // omite nombre (guardado en cabecera) y propiedades globales derivadas
+    // omite nombre guardado en cabecera y propiedades globales derivadas
     return p_prop_name == "name"
         || p_prop_name == "global_position"
         || p_prop_name == "global_rotation";
@@ -296,7 +295,7 @@ String Scene::_pack_sub_resource(
     const auto& db = ClassDB::get_singleton();
     std::string res_class = p_res_obj->get_class_name();
 
-    // registra el id antes de empaquetar propiedades para evitar ciclos infinitos
+    // registra el id antes de empaquetar propiedades para evitar ciclos
     String sub_id = "SubRes_" + std::to_string(sub_resources.size() + 1);
     r_packed_subresources[p_res_obj] = sub_id;
 
@@ -346,14 +345,14 @@ void Scene::_pack_theme_overrides(
         r_out_props.push_back({ fsize_prefix + name, PropertyConverter<int>::to_args(val) });
     }
 
-    // fuentes (omite fuentes embebidas en memoria sin ruta en disco)
+    // fuentes externas en disco
     const String font_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::Font);
     for (const auto& [name, fnt] : ov->fonts) {
         if (!fnt.is_valid() || !fnt->is_loaded() || fnt->is_from_memory()) continue;
         r_out_props.push_back({ font_prefix + name, PropertyConverter<Ref<FontResource>>::to_args(fnt) });
     }
 
-    // iconos (ruta externa o sub-recurso inline)
+    // iconos externos o sub recursos inline
     const String icon_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::Icon);
     for (const auto& [name, tex] : ov->icons) {
         if (!tex.is_valid()) continue;
@@ -367,7 +366,7 @@ void Scene::_pack_theme_overrides(
         }
     }
 
-    // estilos (sub-recurso inline o ruta externa)
+    // estilos externos o sub recursos inline
     const String style_prefix = ClassDB::get_theme_override_prefix(ThemeItemType::StyleBox);
     for (const auto& [name, sb] : ov->styles) {
         if (!sb.is_valid()) continue;
@@ -417,7 +416,6 @@ bool Scene::_apply_theme_override(
         }
 
         if (strip_prefix(ThemeItemType::Font, item_name)) {
-            // ignora valores "null" o referencias a subrecursos viejos de fuentes en memoria
             String ref_id;
             if (p_args[0] == "null" || _extract_sub_resource_id(p_args, ref_id)) {
                 return true;
@@ -462,7 +460,7 @@ bool Scene::_apply_theme_override(
             return true;
         }
     } catch (...) {
-        // ignora silenciosamente overrides malformados de versiones anteriores
+        // ignora overrides malformados de versiones anteriores
         return true;
     }
 
@@ -482,22 +480,19 @@ void Scene::_pack_object_properties(
 
     for (const auto& [_, props] : groups) {
         for (const auto& prop : props) {
-            // omite propiedades que no se persisten en disco o que se derivan del arbol
             if (!has_usage(prop.usage, PropertyUsage::Storage)) continue;
             if (_should_skip_property(prop.name)) continue;
 
-            // manejo especial para propiedades de tipo resource
+            // manejo de recursos embebidos sin ruta en disco
             if (prop.type == PropertyType::Resource) {
                 Object* res_obj = db.get_property_object(p_obj, p_class_name, prop.name);
                 if (res_obj) {
-                    // ignora fuentes embebidas en memoria o sin cargar para no guardar subresources vacios
                     if (const FontResource* fnt = Object::cast_to<FontResource>(res_obj)) {
                         if (fnt->is_from_memory() || !fnt->is_loaded()) {
                             continue;
                         }
                     }
 
-                    // si el recurso vive solo en memoria (sin ruta en disco), se empaqueta como subresource(id)
                     const Resource* res = Object::cast_to<Resource>(res_obj);
                     if (res && res->get_path().empty()) {
                         String sub_id = _pack_sub_resource(res_obj, r_defaults, r_packed_subresources);
@@ -512,22 +507,20 @@ void Scene::_pack_object_properties(
                 }
             }
 
-            // obtiene el valor serializado actual de la propiedad
             std::vector<std::string> current_args = db.get_property_args(p_obj, p_class_name, prop.name);
             if (current_args.empty()) continue;
 
-            // res://
-            if (prop.type == PropertyType::Resource) {
+            // normaliza rutas de recursos y scripts hacia res://
+            if (prop.type == PropertyType::Resource || prop.name == "script_path") {
                 current_args[0] = localize_resource_path(current_args[0]);
             }
 
-            // serializacion delta: omite la propiedad si coincide con el valor por defecto de la clase
+            // serializacion delta comparando contra el valor por defecto de la clase
             if (p_default_obj) {
                 std::vector<std::string> default_args = db.get_property_args(p_default_obj, p_class_name, prop.name);
                 if (current_args == default_args) continue;
             }
 
-            // registra la propiedad modificada en la lista de salida
             ScenePropertyData prop_data;
             prop_data.name = prop.name;
             prop_data.args = std::move(current_args);
@@ -535,7 +528,6 @@ void Scene::_pack_object_properties(
         }
     }
 
-    // serializa sobreescrituras locales de tema si el objeto es un nodo interface
     if (const Interface* ui = Object::cast_to<Interface>(p_obj)) {
         _pack_theme_overrides(ui, r_out_props, r_defaults, r_packed_subresources);
     }
@@ -552,7 +544,6 @@ void Scene::_pack_recursive(
     const auto& db = ClassDB::get_singleton();
     std::string class_name = p_node->get_class_name();
 
-    // reutiliza una instancia por defecto por clase para serializacion delta
     Object* default_obj = nullptr;
     auto def_it = r_defaults.find(class_name);
     if (def_it != r_defaults.end()) {
@@ -599,7 +590,7 @@ Node* Scene::instantiate() const {
 
     auto& db = ClassDB::get_singleton();
 
-    // 1. instancia todos los sub-recursos embebidos y los mantiene vivos con ref<resource>
+    // instancia sub recursos embebidos y los mantiene vivos con ref
     std::unordered_map<String, Ref<Resource>> created_subresources;
     for (const auto& sub : sub_resources) {
         Object* raw_res = db.instantiate(sub.type);
@@ -613,7 +604,7 @@ Node* Scene::instantiate() const {
         created_subresources[sub.id] = Ref<Resource>(res);
     }
 
-    // 2. aplica propiedades a cada sub-recurso de forma segura (ignora propiedades obsoletas o invalidas)
+    // aplica propiedades a cada sub recurso ignorando campos obsoletos
     for (const auto& sub : sub_resources) {
         auto it = created_subresources.find(sub.id);
         if (it == created_subresources.end() || !it->second.is_valid()) continue;
@@ -637,12 +628,27 @@ Node* Scene::instantiate() const {
         }
     }
 
-    // 3. instancia nodos, migra propiedades viejas y ensambla la jerarquia sin fugas
+    // instancia nodos resolviendo script_class en runtime y ensambla la jerarquia
     std::vector<Node*> created(nodes.size(), nullptr);
     for (size_t i = 0; i < nodes.size(); ++i) {
         const SceneNodeData& data = nodes[i];
 
-        Object* raw_obj = db.instantiate(data.type);
+        // si existe una clase de script registrada en classdb la usa en lugar del tipo base
+        String effective_type = data.type;
+        for (const auto& prop : data.properties) {
+            if (prop.name == "script_class" && !prop.args.empty() && !prop.args[0].empty()) {
+                if (db.can_instantiate(prop.args[0])) {
+                    effective_type = prop.args[0];
+                }
+                break;
+            }
+        }
+
+        Object* raw_obj = db.instantiate(effective_type);
+        if (!raw_obj && effective_type != data.type) {
+            effective_type = data.type;
+            raw_obj = db.instantiate(effective_type);
+        }
         if (!raw_obj) continue;
 
         Node* node = Object::cast_to<Node>(raw_obj);
@@ -657,7 +663,6 @@ Node* Scene::instantiate() const {
         for (const auto& prop : data.properties) {
             if (prop.args.empty()) continue;
 
-            // traduce propiedades heredadas (ej. style_normal -> theme_override_styles/normal)
             String prop_name = ui_node ? _remap_legacy_property(ui_node, prop.name) : prop.name;
 
             if (ui_node && _apply_theme_override(ui_node, prop_name, prop.args, created_subresources)) {
@@ -669,7 +674,7 @@ Node* Scene::instantiate() const {
                 if (_extract_sub_resource_id(prop.args, ref_id)) {
                     auto ref_it = created_subresources.find(ref_id);
                     if (ref_it != created_subresources.end() && ref_it->second.is_valid()) {
-                        db.set_property_object(node, data.type, prop_name, ref_it->second.ptr());
+                        db.set_property_object(node, node->get_class_name(), prop_name, ref_it->second.ptr());
                     }
                 } else {
                     node->set(prop_name, prop.args);
@@ -679,7 +684,7 @@ Node* Scene::instantiate() const {
             }
         }
 
-        // busca el ancestro valido mas cercano si el padre directo no pudo instanciarse
+        // enlaza con el ancestro valido mas cercano y asigna el owner de escena
         if (i > 0) {
             int32_t p_idx = data.parent_index;
             Node* parent = nullptr;
@@ -694,14 +699,20 @@ Node* Scene::instantiate() const {
 
             if (parent) {
                 parent->add_child(node);
+                if (created[0]) {
+                    node->set_owner(created[0]);
+                }
             } else {
-                // sin raiz valida: libera el nodo para evitar fugas de memoria
                 delete node;
                 continue;
             }
         }
 
         created[i] = node;
+    }
+
+    if (created[0] && !get_path().empty()) {
+        created[0]->set_scene_file_path(localize_resource_path(get_path()));
     }
 
     return created[0];
@@ -713,7 +724,7 @@ String Scene::_serialize_to_string() const {
     std::ostringstream out;
     out << "[pzs_scene format=" << FORMAT_VERSION << "]\n";
 
-    // escribe primero los sub-recursos inline para mantener referencias claras
+    // escribe primero los sub recursos inline
     for (const auto& sub : sub_resources) {
         out << "\n[sub_resource id=" << _escape_token(sub.id)
             << " type=" << _escape_token(sub.type) << "]\n";
@@ -796,7 +807,7 @@ bool Scene::_deserialize_from_string(const String& p_content) {
             continue;
         }
 
-        // parsea lineas de propiedad con formato "clave = arg1 arg2 ..."
+        // parsea lineas de propiedad con formato clave igual argumentos
         if (current_props) {
             size_t eq = line.find('=');
             if (eq == String::npos) continue;

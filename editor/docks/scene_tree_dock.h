@@ -40,6 +40,7 @@ public:
 
     /*gestion de escena y nodos*/
     void set_undo_redo(EditorUndoRedo* p_undo_redo) { undo_redo = p_undo_redo; }
+    void set_shortcuts_enabled(bool p_enabled)      { shortcuts_enabled = p_enabled; }
     void set_scene_context(Node* p_root, Node* p_selected, const String& p_res_path, bool p_dirty);
     void new_empty_scene();
     bool load_scene(const String& p_res_path);
@@ -47,6 +48,10 @@ public:
     void open_save_scene_dialog();
 
     void open_create_node_dialog();
+    void open_attach_script_dialog(Node* p_node = nullptr);
+    void open_node_script(Node* p_node = nullptr);
+    void detach_node_script(Node* p_node = nullptr);
+
     void add_node_of_class(const String& p_class_name);
     void duplicate_selected_node();
     void copy_selected_node();
@@ -62,26 +67,31 @@ public:
     void clear_selection();
     void refresh_tree(bool p_mark_dirty = false);
 
-    Node* get_scene_root() const                      { return scene_root; }
-    Node* get_selected_node() const                   { return selected_node; }
+    Node* get_scene_root() const                         { return scene_root; }
+    Node* get_selected_node() const                      { return selected_node; }
     const std::vector<Node*>& get_selected_nodes() const { return selected_nodes; }
-    const String& get_scene_res_path() const          { return current_scene_res_path; }
-    bool is_scene_dirty() const                       { return scene_dirty; }
+    const String& get_scene_res_path() const             { return current_scene_res_path; }
+    bool is_scene_dirty() const                          { return scene_dirty; }
 
     /*callbacks*/
-    void set_on_node_selected(std::function<void(Node*)> p_cb)                        { on_node_selected_cb = std::move(p_cb); }
-    void set_on_nodes_selected(std::function<void(const std::vector<Node*>&)> p_cb)   { on_nodes_selected_cb = std::move(p_cb); }
-    void set_on_scene_modified(std::function<void()> p_cb)                            { on_scene_modified_cb = std::move(p_cb); }
+    void set_on_node_selected(std::function<void(Node*)> p_cb)                      { on_node_selected_cb = std::move(p_cb); }
+    void set_on_nodes_selected(std::function<void(const std::vector<Node*>&)> p_cb) { on_nodes_selected_cb = std::move(p_cb); }
+    void set_on_scene_modified(std::function<void()> p_cb)                          { on_scene_modified_cb = std::move(p_cb); }
+    void set_on_script_open_requested(std::function<void(const String&)> p_cb)      { on_script_open_requested_cb = std::move(p_cb); }
 
 private:
     /*identificadores de botones rapidos por fila*/
-    static constexpr int BTN_TOGGLE_VISIBLE = 1;
-    static constexpr int BTN_TOGGLE_LOCK    = 2;
-    static constexpr int BTN_DELETE_NODE    = 3;
+    static constexpr int BTN_OPEN_SCRIPT    = 1;
+    static constexpr int BTN_TOGGLE_VISIBLE = 2;
+    static constexpr int BTN_TOGGLE_LOCK    = 3;
+    static constexpr int BTN_DELETE_NODE    = 4;
 
     /*identificadores del menu contextual*/
     enum ContextAction : int64_t {
         CTX_ADD_CHILD = 1,
+        CTX_ATTACH_SCRIPT,
+        CTX_OPEN_SCRIPT,
+        CTX_DETACH_SCRIPT,
         CTX_RENAME,
         CTX_DUPLICATE,
         CTX_COPY,
@@ -93,12 +103,13 @@ private:
     HBoxContainer* toolbar_hbox = nullptr;
     Button* btn_add = nullptr;
     Button* btn_delete = nullptr;
+    Button* btn_script = nullptr;
     Button* btn_save = nullptr;
     LineEdit* filter_edit = nullptr;
     Tree* scene_tree = nullptr;
     PopupMenu* context_menu = nullptr;
 
-    // panel rapido estilo godot visible unicamente cuando la escena esta vacia
+    // panel rapido visible cuando la escena esta vacia
     VBoxContainer* empty_root_box = nullptr;
     Label* lbl_empty_root = nullptr;
     Button* btn_root_2d = nullptr;
@@ -112,20 +123,23 @@ private:
     TreeItem* context_target_item = nullptr;
     String current_scene_res_path;
     bool scene_dirty = false;
+    bool shortcuts_enabled = true;
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
 
     EditorCommands commands;
     EditorUndoRedo* undo_redo = nullptr;
     std::shared_ptr<CreateNodeDialog> active_create_dialog;
     std::shared_ptr<FileDialog> active_save_dialog;
+    std::shared_ptr<FileDialog> active_script_dialog;
     std::shared_ptr<AcceptDialog> active_confirm_dialog;
 
-    // portapapeles compartido de ramas de nodos (permite copiar y pegar entre pestanas)
+    // portapapeles compartido de ramas de nodos entre pestanas
     static std::shared_ptr<Scene> s_node_clipboard;
 
     std::function<void(Node*)> on_node_selected_cb;
     std::function<void(const std::vector<Node*>&)> on_nodes_selected_cb;
     std::function<void()> on_scene_modified_cb;
+    std::function<void(const String&)> on_script_open_requested_cb;
 
     /*metodos internos*/
     void _build_ui();
@@ -141,10 +155,13 @@ private:
     void _on_tree_button_clicked(TreeItem* p_item, int p_btn_id);
 
     bool _save_scene_to_res_path(const String& p_res_path);
+    void _attach_script_file_to_node(Node* p_node, const String& p_res_path);
     void _delete_node_immediate(Node* p_node);
     void _show_info_dialog(const String& p_title, const String& p_message);
     void _close_dialogs();
 
+    static String _extract_class_name_from_header(const String& p_abs_path, const String& p_fallback_stem);
+    static String _to_snake_filename(const String& p_name);
     static bool _is_node_in_subtree(Node* p_root, Node* p_target);
     static size_t _count_descendants(Node* p_node);
     static String _make_unique_child_name(Node* p_parent, const String& p_base_name);

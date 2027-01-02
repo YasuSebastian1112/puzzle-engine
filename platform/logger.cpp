@@ -292,5 +292,6 @@ void Logger::_print_to_stdout(const LogEntry& p_entry) {
         << "[" << channel_to_string(p_entry.channel) << "] "
         << "[" << level_to_string(p_entry.level) << "] "
         << p_entry.message
-        << "\033[0m\n";
+        << "\033[0m\n"
+        << std::flush;
 }

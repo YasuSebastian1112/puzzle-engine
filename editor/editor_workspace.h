@@ -31,6 +31,7 @@ class HistoryDock;
 class CMakeDock;
 class DebuggerDock;
 class SettingsDialog;
+class FileDialog;
 
 class EditorWorkspace : public Interface {
     CLASS_TYPE(EditorWorkspace, Interface);
@@ -182,6 +183,7 @@ private:
     Vector2 last_layout_size = Vector2(-1.0f, -1.0f);
     EditorCommands global_commands;
     std::shared_ptr<SettingsDialog> active_settings_dialog;
+    std::shared_ptr<FileDialog> active_script_dialog;
 
     // dimensiones preservadas de los docks perifericos al redimensionar la ventana
     float right_dock_width   = 300.0f;
@@ -210,4 +212,6 @@ private:
     void _apply_button_theme(Button* p_btn, bool p_accent = false, bool p_positive = false);
     void _apply_popup_theme(PopupMenu* p_menu);
     void _refresh_mode_buttons();
+    void _open_script_in_editor(const String& p_res_path);
+    void _open_new_script_dialog(const String& p_dir_res_path);
 };

@@ -248,9 +248,19 @@ void FileSystemDock::_on_context_action(int64_t p_id) {
             emit_signal("new_scene_requested");
             break;
 
-        case CTX_NEW_SCRIPT:
+        case CTX_NEW_SCRIPT: {
+            String target_dir = _get_target_dir_for_creation();
+            if (!context_target_full_path.empty()) {
+                target_dir = context_target_is_dir
+                    ? context_target_full_path
+                    : fs::path(context_target_full_path).parent_path().generic_string();
+            }
             emit_signal("new_script_requested");
+            if (on_new_script_requested_cb) {
+                on_new_script_requested_cb(_to_res_path(target_dir));
+            }
             break;
+        }
 
         case CTX_RENAME:
             if (context_target_item && context_target_full_path != root_dir) {

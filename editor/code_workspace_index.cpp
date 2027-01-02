@@ -171,7 +171,7 @@ void CodeWorkspaceIndex::ensure_indexed(const String& p_hint_abs_path) {
 void CodeWorkspaceIndex::_scan_directory_tree(const String& p_root, bool p_is_project_root) {
     static const std::unordered_set<String> k_skip_dirs = {
         ".git", ".svn", ".hg", ".vs", ".vscode", ".idea", ".cache", ".puzzle",
-        "build", "build-web", "out", "bin", "obj", "node_modules", "third_party", "external"
+        "out", "bin", "obj", "node_modules", "third_party", "external", "licenses_generated", "editor"
     };
 
     std::error_code ec;
@@ -191,7 +191,9 @@ void CodeWorkspaceIndex::_scan_directory_tree(const String& p_root, bool p_is_pr
         String fname_low = to_lower_ws(entry_path.filename().generic_string());
 
         if (it->is_directory(ec)) {
-            if (k_skip_dirs.count(fname_low) || (!fname_low.empty() && fname_low[0] == '.')) {
+            bool is_build_dir = (fname_low == "build" || fname_low.rfind("build-", 0) == 0 ||
+                                 fname_low.rfind("build_", 0) == 0 || fname_low.rfind("cmake-build", 0) == 0);
+            if (is_build_dir || k_skip_dirs.count(fname_low) || (!fname_low.empty() && fname_low[0] == '.')) {
                 it.disable_recursion_pending();
             }
             it.increment(ec);

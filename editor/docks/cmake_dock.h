@@ -67,7 +67,7 @@ private:
     Logger::ListenerId listener_id = 0;
     std::mutex pending_mutex;
     std::vector<LogEntry> pending_entries;
-
+    std::thread game_log_thread;
     std::thread worker_thread;
     std::atomic<bool> running{false};
     std::atomic<bool> task_finished_flag{false};
@@ -101,4 +101,7 @@ private:
     static String _get_parallel_flag();
     static LogLevel _classify_cmake_line(const std::string& p_line);
     static void _apply_toolbar_btn(Button* p_btn, bool p_active = false);
+
+    void _join_game_thread_if_needed();
+    static void _forward_game_output_line(const std::string& p_raw_line);
 };

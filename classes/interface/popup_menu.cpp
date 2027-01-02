@@ -6,8 +6,8 @@
 // ========================================================================= //
 
 #include "classes/interface/popup_menu.h"
-#include "globals/input/input.h"
 #include "core/class_db.h"
+#include "globals/input/input.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include <algorithm>
 #include <cmath>
@@ -23,7 +23,56 @@ PopupMenu::PopupMenu(const String& p_name) : Interface(p_name) {
 
 void PopupMenu::_on_theme_changed() {
     _recalculate_size();
+    if (is_visible()) {
+        set_position(_fit_position_in_viewport(get_position(), get_size()));
+    }
     queue_redraw();
+}
+
+Vector2 PopupMenu::_get_viewport_size() const {
+    // usa el tamano de la interfaz raiz para soportar tambien ventanas secundarias
+    const Node* curr = get_parent();
+    const Interface* root_ui = nullptr;
+    while (curr) {
+        if (const Interface* ui = Object::cast_to<Interface>(curr)) {
+            root_ui = ui;
+        }
+        curr = curr->get_parent();
+    }
+
+    if (root_ui) {
+        Vector2 rsz = root_ui->get_size();
+        if (rsz.x > 1.0f && rsz.y > 1.0f) {
+            return rsz;
+        }
+    }
+    return Interface::get_default_viewport_size();
+}
+
+Vector2 PopupMenu::_fit_position_in_viewport(const Vector2& p_position, const Vector2& p_menu_size) const {
+    constexpr float MARGIN = 6.0f;
+    Vector2 vp = _get_viewport_size();
+
+    float x = p_position.x;
+    float y = p_position.y;
+
+    // invierte hacia la izquierda si se desborda por el borde derecho
+    if (x + p_menu_size.x > vp.x - MARGIN) {
+        x = p_position.x - p_menu_size.x;
+    }
+
+    // invierte hacia arriba si se desborda por el borde inferior
+    if (y + p_menu_size.y > vp.y - MARGIN) {
+        y = p_position.y - p_menu_size.y;
+    }
+
+    // asegura que el rectangulo completo permanezca dentro del viewport
+    float max_x = std::max(MARGIN, vp.x - p_menu_size.x - MARGIN);
+    float max_y = std::max(MARGIN, vp.y - p_menu_size.y - MARGIN);
+    x = std::clamp(x, MARGIN, max_x);
+    y = std::clamp(y, MARGIN, max_y);
+
+    return Vector2(std::floor(x), std::floor(y));
 }
 
 void PopupMenu::_recalculate_size() {
@@ -101,7 +150,7 @@ bool PopupMenu::is_item_checked(int p_idx) const {
 
 void PopupMenu::popup(const Vector2& p_position) {
     _recalculate_size();
-    set_position(p_position);
+    set_position(_fit_position_in_viewport(p_position, get_size()));
     set_visible(true);
     hovered_index = -1;
     queue_redraw();
@@ -351,12 +400,12 @@ void MenuBar::_input(const Variant& p_event) {
 
         if (item_r.has_point(mouse_pos)) {
             next_hover = menu_idx;
-            // al mover el cursor sobre otro menu mientras uno esta abierto, cambia automaticamente
+            // al mover el cursor sobre otro menu mientras uno esta abierto cambia automaticamente
             if (ev.type == Input::EventType::MouseMotion && active_menu >= 0 && active_menu != next_hover) {
                 close_all_menus();
                 active_menu = next_hover;
                 hovered_menu = next_hover;
-                menu->popup(Vector2(item_r.position.x - rect.position.x, rect.size.y));
+                menu->popup(Vector2(item_r.position.x, rect.position.y + rect.size.y));
                 queue_redraw();
                 return;
             }
@@ -366,7 +415,7 @@ void MenuBar::_input(const Variant& p_event) {
                 } else {
                     close_all_menus();
                     active_menu = next_hover;
-                    menu->popup(Vector2(item_r.position.x - rect.position.x, rect.size.y));
+                    menu->popup(Vector2(item_r.position.x, rect.position.y + rect.size.y));
                 }
                 hovered_menu = next_hover;
                 queue_redraw();

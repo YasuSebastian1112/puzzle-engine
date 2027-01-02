@@ -25,6 +25,9 @@
 #include "classes/interface/label.h"
 #include "classes/interface/line_edit.h"
 #include "classes/interface/popup_menu.h"
+#include "classes/extra/file_dialog.h"
+#include "classes/file_access.h"
+#include "classes/interface/text_edit.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
 #include "classes/interface/resource_picker.h"
 #include "classes/resources/font_resource.h"
@@ -389,6 +392,10 @@ void EditorWorkspace::_close_settings_dialog() {
         RenderingGlobal::get().destroy_window(active_settings_dialog);
         active_settings_dialog.reset();
     }
+    if (active_script_dialog) {
+        RenderingGlobal::get().destroy_window(active_script_dialog);
+        active_script_dialog.reset();
+    }
 }
 
 void EditorWorkspace::_open_project_settings() {
@@ -412,6 +419,79 @@ void EditorWorkspace::_open_editor_settings() {
         RenderingGlobal::get().register_window(active_settings_dialog);
     } else {
         active_settings_dialog.reset();
+    }
+}
+
+void EditorWorkspace::_open_script_in_editor(const String& p_res_path) {
+    if (p_res_path.empty()) return;
+
+    if (dock_filesystem) dock_filesystem->refresh();
+    if (!workspace_script) return;
+
+    workspace_script->refresh_workspace_index();
+
+    // prioriza abrir el cpp hermano si existe para empezar a programar directo
+    String target_to_open = p_res_path;
+    std::filesystem::path p(p_res_path);
+    String ext = p.extension().generic_string();
+    if (ext == ".h" || ext == ".hpp") {
+        std::filesystem::path cpp_res = p;
+        cpp_res.replace_extension(".cpp");
+        String cpp_abs = ProjectSettings::get().resolve_path(cpp_res.generic_string());
+        if (FileAccess::file_exists(cpp_abs)) {
+            target_to_open = cpp_res.generic_string();
+        }
+    }
+
+    if (workspace_script->open_file(target_to_open)) {
+        set_workspace_mode(WorkspaceMode::Script);
+    }
+}
+
+void EditorWorkspace::_open_new_script_dialog(const String& p_dir_res_path) {
+    if (active_script_dialog) {
+        RenderingGlobal::get().destroy_window(active_script_dialog);
+        active_script_dialog.reset();
+    }
+
+    String start_dir = p_dir_res_path.empty() ? String("res://") : p_dir_res_path;
+
+    active_script_dialog = std::make_shared<FileDialog>();
+    active_script_dialog->set_file_mode(FileDialog::FileMode::SaveFile);
+    active_script_dialog->set_access(FileDialog::Access::Resources);
+    active_script_dialog->clear_filters();
+    active_script_dialog->add_filter("*.h", "Script C++ de Puzzle (*.h)");
+
+    active_script_dialog->set_on_file_selected([this](const String& p_selected_path) {
+        String target_res = p_selected_path;
+        std::filesystem::path p_obj(target_res);
+        String ext = p_obj.extension().generic_string();
+        if (ext == ".cpp" || ext == ".cc") {
+            p_obj.replace_extension(".h");
+            target_res = p_obj.generic_string();
+        } else if (ext != ".h" && ext != ".hpp") {
+            target_res += ".h";
+        }
+
+        String abs_h = ProjectSettings::get().resolve_path(target_res);
+        if (!FileAccess::file_exists(abs_h)) {
+            String stem = std::filesystem::path(abs_h).stem().generic_string();
+            String err;
+            if (!ProjectBuilder::create_script_files(abs_h, stem, "Node", err)) {
+                return;
+            }
+        }
+        _open_script_in_editor(target_res);
+    });
+
+    if (active_script_dialog->popup(Size2i(860, 520), Point2i(200, 120), start_dir)) {
+        active_script_dialog->set_title("Nuevo script C++");
+        active_script_dialog->set_current_file("nuevo_script.h");
+        active_script_dialog->set_title_bar_gradient(EditorTheme::SURFACE_HOVER, EditorTheme::BG_DARKEST, true);
+        active_script_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
+        active_script_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
+        active_script_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_ACTIVE);
+        RenderingGlobal::get().register_window(active_script_dialog);
     }
 }
 
@@ -574,6 +654,10 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
+    dock_scene_tree->set_on_script_open_requested([this](const String& p_res_path) {
+     _open_script_in_editor(p_res_path);
+ });
+
     dock_scene_tree->set_multi_select_enabled(true);
 
     dock_scene_tree->set_on_nodes_selected([this](const std::vector<Node*>& p_nodes) {
@@ -657,22 +741,12 @@ void EditorWorkspace::_connect_docks() {
         }
     });
 
+    dock_filesystem->set_on_new_script_requested([this](const String& p_dir_res) {
+     _open_new_script_dialog(p_dir_res);
+    });
+
     // atajos globales del editor sobre la pestana de escena activa
-    global_commands.register_command("undo", Key::Z, true, false, false, [this]() {
-        if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
-            ur->undo();
-        }
-    });
-    global_commands.register_command("redo", Key::Y, true, false, false, [this]() {
-        if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
-            ur->redo();
-        }
-    });
-    global_commands.register_command("redo_alt", Key::Z, true, true, false, [this]() {
-        if (EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr) {
-            ur->redo();
-        }
-    });
+
     global_commands.register_command("new_scene", Key::N, true, false, false, [this]() {
         _on_scene_menu_action(SCENE_NEW);
     });
@@ -744,7 +818,9 @@ void EditorWorkspace::run_project() {
     if (dock_scene_tree && dock_scene_tree->is_scene_dirty() && !dock_scene_tree->get_scene_res_path().empty()) {
         dock_scene_tree->save_scene();
     }
-
+    if (workspace_script) {
+        workspace_script->save_all();
+    }
     if (bottom_tabs) bottom_tabs->set_current_tab(0);
     CMakeDock::RunTarget target = (current_run_platform == RunPlatform::Web)
         ? CMakeDock::RunTarget::Web
@@ -790,6 +866,9 @@ void EditorWorkspace::set_workspace_mode(WorkspaceMode p_mode) {
     current_mode = p_mode;
     if (center_tabs) {
         center_tabs->set_current_tab(current_mode == WorkspaceMode::Mode2D ? 0 : 1);
+    }
+    if (dock_scene_tree) {
+        dock_scene_tree->set_shortcuts_enabled(current_mode != WorkspaceMode::Script);
     }
     _refresh_mode_buttons();
 }
@@ -953,7 +1032,10 @@ void EditorWorkspace::_input(const Variant& p_event) {
 
     // no intercepta si el usuario esta escribiendo en un campo de texto
     Interface* focused = Interface::get_focused_node();
-    if (focused && Object::cast_to<LineEdit>(focused) != nullptr) return;
+    if (focused && (Object::cast_to<LineEdit>(focused) != nullptr ||
+                    Object::cast_to<TextEdit>(focused) != nullptr)) {
+        return;
+    }
 
     EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr;
     if (!ur) return;
@@ -979,9 +1061,15 @@ void EditorWorkspace::_process(float p_delta) {
         active_settings_dialog.reset();
     }
 
+    if (active_script_dialog && active_script_dialog->should_close()) {
+        active_script_dialog.reset();
+    }
+
     if (is_visible_in_tree()) {
         Interface* focused = Interface::get_focused_node();
-        if (!focused || !Object::cast_to<LineEdit>(focused)) {
+        bool typing = focused && (Object::cast_to<LineEdit>(focused) != nullptr ||
+                                  Object::cast_to<TextEdit>(focused) != nullptr);
+        if (!typing) {
             global_commands.poll_shortcuts();
         }
     }

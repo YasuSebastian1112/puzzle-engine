@@ -17,12 +17,26 @@
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
-#include <GLFW/glfw3.h>
+#include "globals/rendering_global/rendering_global.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+
+
+#ifdef _WIN32
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #include <windows.h>
+#else
+    #include <sys/wait.h>
+    #include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -205,7 +219,7 @@ CMakeDock::CMakeDock(const String& p_title)
             std::lock_guard<std::mutex> lock(pending_mutex);
             pending_entries.push_back(p_entry);
         }
-        glfwPostEmptyEvent();
+        RenderingGlobal::get().request_wakeup();
     });
 }
 
@@ -216,6 +230,7 @@ CMakeDock::~CMakeDock() {
         listener_id = 0;
     }
     _join_worker_if_needed();
+    _join_game_thread_if_needed();
 }
 
 /*construccion de interfaz*/
@@ -388,22 +403,162 @@ void CMakeDock::launch_project(const String& p_scene_res_path) {
     }
 
     stop_running_process();
+    _join_game_thread_if_needed();
 
-    std::vector<String> args = { "--project", proj_dir };
-    if (!p_scene_res_path.empty()) {
-        args.push_back("--scene");
-        args.push_back(p_scene_res_path);
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+    sa.bInheritHandle = TRUE;
+
+    HANDLE h_read = nullptr;
+    HANDLE h_write = nullptr;
+    if (!CreatePipe(&h_read, &h_write, &sa, 0)) {
+        PZ_LOG_DBG(LogLevel::Error, "No se pudo crear el pipe de salida del juego.");
+        _set_status("Error al lanzar", EditorTheme::DETAIL_RED);
+        return;
     }
+    SetHandleInformation(h_read, HANDLE_FLAG_INHERIT, 0);
 
-    active_game_pid = OS::get().create_process(exe_path, args);
-    if (active_game_pid > 0) {
-        PZ_LOG_DBG(LogLevel::Info, "Juego iniciado en Sistema (PID " + std::to_string(active_game_pid) + ").");
-        _set_status("Ejecutando (Sistema)", EditorTheme::DETAIL_GREEN);
-    } else {
+    STARTUPINFOA si{};
+    si.cb = sizeof(STARTUPINFOA);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = h_write;
+    si.hStdError  = h_write;
+    si.hStdInput  = GetStdHandle(STD_INPUT_HANDLE);
+
+    std::string cmd_line = "\"" + exe_path + "\" --project \"" + proj_dir + "\"";
+    if (!p_scene_res_path.empty()) {
+        cmd_line += " --scene \"" + p_scene_res_path + "\"";
+    }
+    std::vector<char> cmd_buf(cmd_line.begin(), cmd_line.end());
+    cmd_buf.push_back('\0');
+
+    PROCESS_INFORMATION pi{};
+    BOOL ok = CreateProcessA(
+        nullptr,
+        cmd_buf.data(),
+        nullptr,
+        nullptr,
+        TRUE,
+        0,
+        nullptr,
+        proj_dir.empty() ? nullptr : proj_dir.c_str(),
+        &si,
+        &pi
+    );
+
+    // cierra el extremo de escritura en el padre para recibir eof al cerrarse el juego
+    CloseHandle(h_write);
+
+    if (!ok) {
+        CloseHandle(h_read);
         PZ_LOG_DBG(LogLevel::Error, "No se pudo lanzar el ejecutable: " + exe_path);
         _set_status("Error al lanzar", EditorTheme::DETAIL_RED);
+        _notify_session_state();
+        return;
     }
 
+    active_game_pid = static_cast<int64_t>(pi.dwProcessId);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+
+    game_log_thread = std::thread([h_read]() {
+        char buf[512];
+        DWORD bytes_read = 0;
+        std::string line_acc;
+
+        while (ReadFile(h_read, buf, sizeof(buf) - 1, &bytes_read, nullptr) && bytes_read > 0) {
+            buf[bytes_read] = '\0';
+            line_acc += buf;
+            size_t nl = std::string::npos;
+            while ((nl = line_acc.find('\n')) != std::string::npos) {
+                std::string line = line_acc.substr(0, nl);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                line_acc.erase(0, nl + 1);
+                _forward_game_output_line(line);
+            }
+        }
+        if (!line_acc.empty()) {
+            if (line_acc.back() == '\r') line_acc.pop_back();
+            _forward_game_output_line(line_acc);
+        }
+
+        CloseHandle(h_read);
+        RenderingGlobal::get().request_wakeup();
+    });
+#else
+    int fds[2];
+    if (pipe(fds) != 0) {
+        PZ_LOG_DBG(LogLevel::Error, "No se pudo crear el pipe de salida del juego.");
+        _set_status("Error al lanzar", EditorTheme::DETAIL_RED);
+        return;
+    }
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(fds[1], STDOUT_FILENO);
+        dup2(fds[1], STDERR_FILENO);
+        close(fds[0]);
+        close(fds[1]);
+
+        if (!proj_dir.empty()) {
+            (void)chdir(proj_dir.c_str());
+        }
+
+        std::vector<std::string> raw_args = { exe_path, "--project", proj_dir };
+        if (!p_scene_res_path.empty()) {
+            raw_args.push_back("--scene");
+            raw_args.push_back(p_scene_res_path);
+        }
+        std::vector<char*> argv_ptrs;
+        argv_ptrs.reserve(raw_args.size() + 1);
+        for (auto& a : raw_args) argv_ptrs.push_back(a.data());
+        argv_ptrs.push_back(nullptr);
+
+        execvp(argv_ptrs[0], argv_ptrs.data());
+        _exit(127);
+    }
+
+    close(fds[1]);
+    if (pid < 0) {
+        close(fds[0]);
+        PZ_LOG_DBG(LogLevel::Error, "No se pudo lanzar el ejecutable: " + exe_path);
+        _set_status("Error al lanzar", EditorTheme::DETAIL_RED);
+        _notify_session_state();
+        return;
+    }
+
+    active_game_pid = static_cast<int64_t>(pid);
+    int read_fd = fds[0];
+    game_log_thread = std::thread([read_fd, pid]() {
+        char buf[512];
+        ssize_t n = 0;
+        std::string line_acc;
+
+        while ((n = read(read_fd, buf, sizeof(buf) - 1)) > 0) {
+            buf[n] = '\0';
+            line_acc += buf;
+            size_t nl = std::string::npos;
+            while ((nl = line_acc.find('\n')) != std::string::npos) {
+                std::string line = line_acc.substr(0, nl);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                line_acc.erase(0, nl + 1);
+                _forward_game_output_line(line);
+            }
+        }
+        if (!line_acc.empty()) {
+            if (line_acc.back() == '\r') line_acc.pop_back();
+            _forward_game_output_line(line_acc);
+        }
+
+        close(read_fd);
+        waitpid(pid, nullptr, 0);
+        RenderingGlobal::get().request_wakeup();
+    });
+#endif
+
+    PZ_LOG_DBG(LogLevel::Info, "Juego iniciado en Sistema (PID " + std::to_string(active_game_pid) + ").");
+    _set_status("Ejecutando (Sistema)", EditorTheme::DETAIL_GREEN);
     _notify_session_state();
 }
 
@@ -470,6 +625,7 @@ void CMakeDock::stop_running_process() {
     if (active_game_pid > 0) {
         OS::get().kill_process(active_game_pid);
         active_game_pid = -1;
+        _join_game_thread_if_needed();
         stopped_any = true;
     }
 
@@ -517,7 +673,7 @@ void CMakeDock::run_custom_command(const String& p_command, const String& p_task
             last_exit_code.store(-1);
             running.store(false);
             task_finished_flag.store(true);
-            glfwPostEmptyEvent();
+            RenderingGlobal::get().request_wakeup();
             return;
         }
 
@@ -558,7 +714,7 @@ void CMakeDock::run_custom_command(const String& p_command, const String& p_task
 
         running.store(false);
         task_finished_flag.store(true);
-        glfwPostEmptyEvent();
+        RenderingGlobal::get().request_wakeup();
     });
 }
 
@@ -617,8 +773,11 @@ void CMakeDock::_process(float p_delta) {
             batch.swap(pending_entries);
         }
     }
+    
     if (!batch.empty() && log_view) {
         log_view->append_entries(batch);
+        queue_redraw();
+        RenderingGlobal::get().request_wakeup();
     }
 
     if (task_finished_flag.exchange(false)) {
@@ -727,6 +886,52 @@ void CMakeDock::_apply_toolbar_btn(Button* p_btn, bool p_active) {
     }
     p_btn->set_style_disabled(EditorTheme::button_disabled());
     p_btn->set_style_focus(EditorTheme::button_focus());
+}
+
+void CMakeDock::_join_game_thread_if_needed() {
+    if (game_log_thread.joinable()) {
+        game_log_thread.join();
+    }
+}
+
+void CMakeDock::_forward_game_output_line(const std::string& p_raw_line) {
+    // elimina secuencias de color ansi emitidas por el logger del juego
+    std::string clean;
+    clean.reserve(p_raw_line.size());
+    for (size_t i = 0; i < p_raw_line.size(); ++i) {
+        if (p_raw_line[i] == '\033' && i + 1 < p_raw_line.size() && p_raw_line[i + 1] == '[') {
+            i += 2;
+            while (i < p_raw_line.size() && p_raw_line[i] != 'm') ++i;
+            continue;
+        }
+        clean.push_back(p_raw_line[i]);
+    }
+    if (clean.empty()) return;
+
+    LogLevel lvl = LogLevel::Info;
+    if (clean.find("[ERROR]") != std::string::npos)      lvl = LogLevel::Error;
+    else if (clean.find("[WARN]") != std::string::npos)  lvl = LogLevel::Warning;
+    else if (clean.find("[OK]") != std::string::npos)    lvl = LogLevel::Success;
+    else if (clean.find("[DEBUG]") != std::string::npos) lvl = LogLevel::Debug;
+    else if (clean.find("[TRACE]") != std::string::npos) lvl = LogLevel::Trace;
+
+    // quita el prefijo [HH:MM:SS] [Canal] [NIVEL] para no duplicarlo en el depurador
+    size_t pos = 0;
+    for (int b = 0; b < 3; ++b) {
+        if (pos < clean.size() && clean[pos] == '[') {
+            size_t close_b = clean.find(']', pos + 1);
+            if (close_b != std::string::npos) {
+                pos = close_b + 1;
+                while (pos < clean.size() && clean[pos] == ' ') pos++;
+                continue;
+            }
+        }
+        pos = 0;
+        break;
+    }
+
+    std::string msg = (pos > 0 && pos < clean.size()) ? clean.substr(pos) : clean;
+    Logger::get().log(lvl, LogChannel::Script, msg);
 }
 
 /*registro de clase*/

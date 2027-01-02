@@ -21,6 +21,10 @@
 #include <emscripten.h>
 #endif
 
+#if !defined(__EMSCRIPTEN__)
+#include <GLFW/glfw3.h>
+#endif
+
 /*ciclo de vida*/
 
 RenderingGlobal& RenderingGlobal::get() {
@@ -34,6 +38,13 @@ RenderingGlobal::~RenderingGlobal() {
 
 bool RenderingGlobal::init() {
     return true;
+}
+
+void RenderingGlobal::request_wakeup() {
+    m_wake_requested.store(true, std::memory_order_release);
+#if !defined(__EMSCRIPTEN__)
+    glfwPostEmptyEvent();
+#endif
 }
 
 void RenderingGlobal::poll_events() {
@@ -113,11 +124,10 @@ bool RenderingGlobal::_step_frame(const GlobalUpdateCallback& p_global_update, C
     // prepara el estado de entrada antes de recibir los nuevos eventos del sistema operativo
     
 #if !defined(__EMSCRIPTEN__)
-    
     Input::update();
     // verifica si todas las ventanas activas usan modo de bajo consumo y estan en reposo
     bool all_low_processor = true;
-    bool any_needs_work    = Interface::has_redraw_pending();
+    bool any_needs_work    = Interface::has_redraw_pending() || m_wake_requested.load(std::memory_order_acquire);
     double min_idle_sleep  = 0.5;
 
     for (const auto& win : windows) {
@@ -139,15 +149,16 @@ bool RenderingGlobal::_step_frame(const GlobalUpdateCallback& p_global_update, C
         poll_events();
     }
 
-    // consume la bandera global de ui una sola vez por ciclo y la transfiere a la ventana primaria
+    // consume las banderas de repintado y despertar de hilos secundarios
+    bool woke_by_worker      = m_wake_requested.exchange(false, std::memory_order_acq_rel);
     bool ui_requested_redraw = Interface::consume_redraw_pending();
-    if (ui_requested_redraw && !windows.empty() && windows[0]) {
+    if ((ui_requested_redraw || woke_by_worker) && !windows.empty() && windows[0]) {
         windows[0]->request_redraw();
     }
 
     // si todas las ventanas siguen en reposo tras el timeout, omite el frame y vuelve a dormir
     if (all_low_processor) {
-        bool woke_with_work = ui_requested_redraw;
+        bool woke_with_work = ui_requested_redraw || woke_by_worker;
         for (const auto& win : windows) {
             if (!win) continue;
             if (win->should_close() || win->needs_redraw()) {

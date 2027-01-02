@@ -7,15 +7,19 @@
 
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/create_node_dialog.h"
+#include "editor/code_highlighter.h"
 #include "editor/editor_theme.h"
 #include "editor/editor_undo_redo.h"
+#include "editor/project_builder.h"
 #include "core/class_db.h"
+#include "classes/file_access.h"
 #include "classes/spatial_2d.h"
 #include "classes/resources/scene.h"
 #include "classes/extra/file_dialog.h"
 #include "classes/extra/accept_dialog.h"
 #include "classes/interface/box_container.h"
 #include "classes/interface/line_edit.h"
+#include "classes/interface/text_edit.h"
 #include "classes/interface/button.h"
 #include "classes/interface/label.h"
 #include "classes/interface/tree.h"
@@ -23,7 +27,11 @@
 #include "classes/resources/font_resource.h"
 #include "globals/rendering_global/rendering_global.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
+
+namespace fs = std::filesystem;
 
 std::shared_ptr<Scene> SceneTreeDock::s_node_clipboard = nullptr;
 
@@ -41,7 +49,7 @@ SceneTreeDock::SceneTreeDock(const String& p_title)
 
 SceneTreeDock::~SceneTreeDock() {
     _close_dialogs();
-    // la propiedad de los arboles abiertos pertenece a Viewport2DDock
+    // la propiedad de los arboles abiertos pertenece al viewport 2d
     scene_root = nullptr;
     selected_node = nullptr;
     selected_nodes.clear();
@@ -66,9 +74,15 @@ void SceneTreeDock::_build_ui() {
     _apply_toolbar_btn(btn_delete);
     toolbar_hbox->add_child(btn_delete);
 
+    btn_script = new Button("STBtnScript");
+    btn_script->set_text("Scr");
+    btn_script->set_custom_minimum_size(Vector2(42.0f, 26.0f));
+    _apply_toolbar_btn(btn_script);
+    toolbar_hbox->add_child(btn_script);
+
     btn_save = new Button("STBtnSave");
     btn_save->set_text("Guardar");
-    btn_save->set_custom_minimum_size(Vector2(74.0f, 26.0f));
+    btn_save->set_custom_minimum_size(Vector2(70.0f, 26.0f));
     _apply_toolbar_btn(btn_save);
     toolbar_hbox->add_child(btn_save);
 
@@ -79,7 +93,7 @@ void SceneTreeDock::_build_ui() {
     filter_edit->set_custom_minimum_size(Vector2(0.0f, 26.0f));
     content_vbox->add_child(filter_edit);
 
-    // panel rapido de creacion de nodo raiz cuando la escena esta vacia (estilo godot)
+    // panel rapido de creacion de nodo raiz cuando la escena esta vacia
     empty_root_box = new VBoxContainer("STEmptyRootBox");
     empty_root_box->set_separation(6.0f);
     content_vbox->add_child(empty_root_box);
@@ -112,7 +126,7 @@ void SceneTreeDock::_build_ui() {
     scene_tree->set_allow_rearrange(true);
     scene_tree->set_allow_rename(true);
     scene_tree->set_allow_delete(true);
-    scene_tree->set_allow_multi_select(false); // listo para habilitar en fase de multiseleccion
+    scene_tree->set_allow_multi_select(false);
     scene_tree->set_icon_alignment(Tree::IconAlignment::Left);
     content_vbox->add_child(scene_tree);
 
@@ -121,6 +135,11 @@ void SceneTreeDock::_build_ui() {
     btn_add->set_on_pressed([this]()    { open_create_node_dialog(); });
     btn_delete->set_on_pressed([this]() { delete_selected_node(); });
     btn_save->set_on_pressed([this]()   { save_scene(); });
+    btn_script->set_on_pressed([this]() {
+        if (!selected_node) return;
+        if (selected_node->has_script()) open_node_script(selected_node);
+        else                             open_attach_script_dialog(selected_node);
+    });
 
     btn_root_2d->set_on_pressed([this]()    { add_node_of_class("Node2D"); });
     btn_root_ui->set_on_pressed([this]()    { add_node_of_class("Interface"); });
@@ -154,7 +173,7 @@ void SceneTreeDock::_build_ui() {
         _open_context_menu(p_item, p_mouse_pos);
     });
 
-    // renombrado inline directo desde el arbol de escena (con soporte undo/redo)
+    // renombrado inline directo desde el arbol con soporte undo y redo
     scene_tree->set_on_item_renamed([this](TreeItem* p_item, const String& p_new_name) {
         Node* node = p_item ? static_cast<Node*>(p_item->get_metadata()) : nullptr;
         if (!node || p_new_name.empty()) return;
@@ -187,7 +206,7 @@ void SceneTreeDock::_build_ui() {
         }
     });
 
-    // reparentado de nodos al arrastrar y soltar dentro del Tree (con soporte undo/redo)
+    // reparentado de nodos al arrastrar y soltar dentro del arbol
     scene_tree->set_on_item_moved([this](TreeItem* p_item, TreeItem* p_target, Tree::DropMode p_mode) {
         Node* moved  = p_item   ? static_cast<Node*>(p_item->get_metadata())   : nullptr;
         Node* target = p_target ? static_cast<Node*>(p_target->get_metadata()) : nullptr;
@@ -196,8 +215,6 @@ void SceneTreeDock::_build_ui() {
         Node* old_parent = moved->get_parent();
         Node* new_parent = (p_mode == Tree::DropMode::Into) ? target : target->get_parent();
         if (!old_parent || !new_parent || new_parent == moved || old_parent == new_parent) return;
-
-        // evita ciclos al intentar meter un ancestro dentro de uno de sus propios descendientes
         if (_is_node_in_subtree(moved, new_parent)) return;
 
         String old_name = moved->get_name();
@@ -263,33 +280,61 @@ void SceneTreeDock::_open_context_menu(TreeItem* p_item, const Vector2& p_mouse_
 
     context_target_item = p_item;
     Node* target_node = p_item ? static_cast<Node*>(p_item->get_metadata()) : nullptr;
-    bool has_node = (target_node != nullptr);
-    bool is_root  = (target_node != nullptr && target_node == scene_root);
-    bool has_clip = (s_node_clipboard != nullptr);
+    bool has_node   = (target_node != nullptr);
+    bool is_root    = (target_node != nullptr && target_node == scene_root);
+    bool has_script = (target_node != nullptr && target_node->has_script());
+    bool has_clip   = (s_node_clipboard != nullptr);
 
     context_menu->clear();
     context_menu->add_item(has_node ? "Anadir nodo hijo..." : "Anadir nodo...", CTX_ADD_CHILD, "Ctrl+A");
     context_menu->add_separator();
+
+    if (has_node) {
+        if (has_script) {
+            context_menu->add_item("Abrir script",       CTX_OPEN_SCRIPT);
+            context_menu->add_item("Cambiar script...",  CTX_ATTACH_SCRIPT);
+            context_menu->add_item("Quitar script",      CTX_DETACH_SCRIPT);
+        } else {
+            context_menu->add_item("Adjuntar script...", CTX_ATTACH_SCRIPT);
+        }
+        context_menu->add_separator();
+    }
+
+    int idx_rename = static_cast<int>(context_menu->get_item_count());
     context_menu->add_item("Renombrar", CTX_RENAME,    "F2");
     context_menu->add_item("Duplicar",  CTX_DUPLICATE, "Ctrl+D");
     context_menu->add_item("Copiar",    CTX_COPY,      "Ctrl+C");
     context_menu->add_item("Pegar",     CTX_PASTE,     "Ctrl+V");
     context_menu->add_separator();
+    int idx_delete = static_cast<int>(context_menu->get_item_count());
     context_menu->add_item("Eliminar",  CTX_DELETE,    "Supr");
 
-    context_menu->set_item_disabled(2, !has_node);
-    context_menu->set_item_disabled(3, !has_node || is_root);
-    context_menu->set_item_disabled(4, !has_node);
-    context_menu->set_item_disabled(5, !has_clip);
-    context_menu->set_item_disabled(7, !has_node);
+    context_menu->set_item_disabled(idx_rename,     !has_node);
+    context_menu->set_item_disabled(idx_rename + 1, !has_node || is_root);
+    context_menu->set_item_disabled(idx_rename + 2, !has_node);
+    context_menu->set_item_disabled(idx_rename + 3, !has_clip);
+    context_menu->set_item_disabled(idx_delete,     !has_node);
 
     context_menu->popup(Vector2(std::floor(p_mouse_pos.x), std::floor(p_mouse_pos.y)));
 }
 
 void SceneTreeDock::_on_context_action(int64_t p_id) {
+    Node* target_node = (context_target_item && context_target_item->get_metadata())
+        ? static_cast<Node*>(context_target_item->get_metadata())
+        : selected_node;
+
     switch (p_id) {
         case CTX_ADD_CHILD:
             open_create_node_dialog();
+            break;
+        case CTX_ATTACH_SCRIPT:
+            open_attach_script_dialog(target_node);
+            break;
+        case CTX_OPEN_SCRIPT:
+            open_node_script(target_node);
+            break;
+        case CTX_DETACH_SCRIPT:
+            detach_node_script(target_node);
             break;
         case CTX_RENAME:
             if (scene_tree && context_target_item) {
@@ -324,6 +369,37 @@ void SceneTreeDock::_register_commands() {
 
 /*utilidades internas*/
 
+String SceneTreeDock::_to_snake_filename(const String& p_name) {
+    String out;
+    out.reserve(p_name.size() + 4);
+    for (size_t i = 0; i < p_name.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(p_name[i]);
+        if (std::isalnum(c)) {
+            if (std::isupper(c) && !out.empty() && out.back() != '_') {
+                out.push_back('_');
+            }
+            out.push_back(static_cast<char>(std::tolower(c)));
+        } else if (!out.empty() && out.back() != '_') {
+            out.push_back('_');
+        }
+    }
+    while (!out.empty() && out.back() == '_') out.pop_back();
+    return out.empty() ? String("script") : out;
+}
+
+String SceneTreeDock::_extract_class_name_from_header(const String& p_abs_path, const String& p_fallback_stem) {
+    String content = FileAccess::get_file_as_string(p_abs_path);
+    if (!content.empty()) {
+        auto syms = CodeHighlighter::extract_symbols(CodeHighlighter::Language::Cpp, content, false);
+        for (const auto& s : syms) {
+            if (s.kind == CodeHighlighter::SymbolKind::Class || s.kind == CodeHighlighter::SymbolKind::Struct) {
+                if (!s.short_name.empty()) return s.short_name;
+            }
+        }
+    }
+    return ProjectBuilder::sanitize_class_name(p_fallback_stem);
+}
+
 bool SceneTreeDock::_is_node_in_subtree(Node* p_root, Node* p_target) {
     if (!p_root || !p_target) return false;
     if (p_root == p_target) return true;
@@ -351,10 +427,9 @@ String SceneTreeDock::_make_unique_child_name(Node* p_parent, const String& p_ba
     return p_base_name + std::to_string(idx);
 }
 
-/*gestion de escena y nodos*/
+/*gestion de escena, nodos y scripts*/
 
 void SceneTreeDock::set_scene_context(Node* p_root, Node* p_selected, const String& p_res_path, bool p_dirty) {
-    // cambia la escena activa sin liberar la anterior (vive en su pestana del Viewport2DDock)
     scene_root = p_root;
     selected_node = p_selected;
     selected_nodes.clear();
@@ -412,7 +487,6 @@ bool SceneTreeDock::load_scene(const String& p_res_path) {
 bool SceneTreeDock::_save_scene_to_res_path(const String& p_res_path) {
     if (!scene_root || p_res_path.empty()) return false;
 
-    // garantiza extension .pzs al guardar escenas nuevas
     String target_path = p_res_path;
     if (target_path.size() < 4 || to_lower_ascii(target_path.substr(target_path.size() - 4)) != ".pzs") {
         target_path += ".pzs";
@@ -432,13 +506,11 @@ bool SceneTreeDock::_save_scene_to_res_path(const String& p_res_path) {
 }
 
 bool SceneTreeDock::save_scene() {
-    // impide guardar escenas sin nodo raiz
     if (!scene_root) {
         _show_info_dialog("Escena vacia", "No se puede guardar una escena sin nodo raiz.");
         return false;
     }
 
-    // si la escena aun no tiene archivo en disco, abre FileDialog para elegir ubicacion y nombre
     if (current_scene_res_path.empty()) {
         open_save_scene_dialog();
         return false;
@@ -483,6 +555,130 @@ void SceneTreeDock::open_save_scene_dialog() {
     }
 }
 
+void SceneTreeDock::open_attach_script_dialog(Node* p_node) {
+    Node* target = p_node ? p_node : selected_node;
+    if (!target || !_is_node_in_subtree(scene_root, target)) return;
+
+    if (active_script_dialog) {
+        RenderingGlobal::get().destroy_window(active_script_dialog);
+        active_script_dialog.reset();
+    }
+
+    String suggested = _to_snake_filename(target->get_name()) + ".h";
+
+    active_script_dialog = std::make_shared<FileDialog>();
+    active_script_dialog->set_file_mode(FileDialog::FileMode::SaveFile);
+    active_script_dialog->set_access(FileDialog::Access::Resources);
+    active_script_dialog->clear_filters();
+    active_script_dialog->add_filter("*.h", "Script C++ de Puzzle (*.h)");
+
+    active_script_dialog->set_on_file_selected([this, target](const String& p_selected_path) {
+        _attach_script_file_to_node(target, p_selected_path);
+    });
+
+    if (active_script_dialog->popup(Size2i(860, 520), Point2i(200, 120), "res://")) {
+        active_script_dialog->set_title("Adjuntar o crear script para '" + target->get_name() + "'");
+        active_script_dialog->set_current_file(suggested);
+        active_script_dialog->set_title_bar_gradient(EditorTheme::SURFACE_HOVER, EditorTheme::BG_DARKEST, true);
+        active_script_dialog->set_title_bar_border_color(EditorTheme::BORDER_SUBTLE);
+        active_script_dialog->set_title_bar_text_color(EditorTheme::TEXT_MAIN);
+        active_script_dialog->set_title_bar_button_hover_color(EditorTheme::SURFACE_ACTIVE);
+        RenderingGlobal::get().register_window(active_script_dialog);
+    }
+}
+
+void SceneTreeDock::_attach_script_file_to_node(Node* p_node, const String& p_res_path) {
+    if (!p_node || !_is_node_in_subtree(scene_root, p_node) || p_res_path.empty()) return;
+
+    String target_res = p_res_path;
+    fs::path p_obj(target_res);
+    String ext_low = to_lower_ascii(p_obj.extension().generic_string());
+    if (ext_low == ".cpp" || ext_low == ".cc" || ext_low == ".cxx") {
+        p_obj.replace_extension(".h");
+        target_res = p_obj.generic_string();
+    } else if (ext_low != ".h" && ext_low != ".hpp") {
+        target_res += ".h";
+    }
+
+    String abs_header = resolve_res_path(target_res);
+    String stem = fs::path(abs_header).stem().generic_string();
+    String class_name;
+
+    if (FileAccess::file_exists(abs_header)) {
+        class_name = _extract_class_name_from_header(abs_header, stem);
+    } else {
+        class_name = ProjectBuilder::sanitize_class_name(stem);
+        String err;
+        if (!ProjectBuilder::create_script_files(abs_header, class_name, p_node->get_class_name(), err)) {
+            _show_info_dialog("Error al crear script", err);
+            return;
+        }
+    }
+
+    String old_path  = p_node->get_script_path();
+    String old_class = p_node->get_script_class();
+
+    auto apply_script = [this, p_node](const String& p_path, const String& p_cls) {
+        if (!_is_node_in_subtree(scene_root, p_node)) return;
+        p_node->set_script(p_path, p_cls);
+        scene_dirty = true;
+        _rebuild_tree();
+        _update_toolbar_state();
+        if (on_scene_modified_cb) on_scene_modified_cb();
+    };
+
+    if (undo_redo && !undo_redo->is_executing()) {
+        undo_redo->commit_action(
+            "Adjuntar script " + class_name,
+            [=]() { apply_script(target_res, class_name); },
+            [=]() { apply_script(old_path, old_class); }
+        );
+    } else {
+        apply_script(target_res, class_name);
+    }
+
+    if (on_script_open_requested_cb) {
+        on_script_open_requested_cb(target_res);
+    }
+}
+
+void SceneTreeDock::open_node_script(Node* p_node) {
+    Node* target = p_node ? p_node : selected_node;
+    if (!target || !target->has_script()) return;
+
+    const String& spath = target->get_script_path();
+    if (!spath.empty() && on_script_open_requested_cb) {
+        on_script_open_requested_cb(spath);
+    }
+}
+
+void SceneTreeDock::detach_node_script(Node* p_node) {
+    Node* target = p_node ? p_node : selected_node;
+    if (!target || !_is_node_in_subtree(scene_root, target) || !target->has_script()) return;
+
+    String old_path  = target->get_script_path();
+    String old_class = target->get_script_class();
+
+    auto apply_script = [this, target](const String& p_path, const String& p_cls) {
+        if (!_is_node_in_subtree(scene_root, target)) return;
+        target->set_script(p_path, p_cls);
+        scene_dirty = true;
+        _rebuild_tree();
+        _update_toolbar_state();
+        if (on_scene_modified_cb) on_scene_modified_cb();
+    };
+
+    if (undo_redo && !undo_redo->is_executing()) {
+        undo_redo->commit_action(
+            "Quitar script de " + target->get_name(),
+            [=]() { apply_script("", ""); },
+            [=]() { apply_script(old_path, old_class); }
+        );
+    } else {
+        apply_script("", "");
+    }
+}
+
 void SceneTreeDock::_show_info_dialog(const String& p_title, const String& p_message) {
     if (active_confirm_dialog) {
         RenderingGlobal::get().destroy_window(active_confirm_dialog);
@@ -512,6 +708,10 @@ void SceneTreeDock::_close_dialogs() {
     if (active_save_dialog) {
         RenderingGlobal::get().destroy_window(active_save_dialog);
         active_save_dialog.reset();
+    }
+    if (active_script_dialog) {
+        RenderingGlobal::get().destroy_window(active_script_dialog);
+        active_script_dialog.reset();
     }
     if (active_confirm_dialog) {
         RenderingGlobal::get().destroy_window(active_confirm_dialog);
@@ -568,7 +768,6 @@ void SceneTreeDock::add_node_of_class(const String& p_class_name) {
 }
 
 void SceneTreeDock::duplicate_selected_node() {
-    // no permite duplicar el nodo raiz de la escena (igual que en godot)
     if (!selected_node || selected_node == scene_root) return;
 
     Node* parent = selected_node->get_parent();
@@ -642,11 +841,11 @@ void SceneTreeDock::delete_node(Node* p_node) {
     size_t child_count = _count_descendants(p_node);
     String msg;
     if (p_node == scene_root) {
-        msg = "¿Eliminar el nodo raiz '" + p_node->get_name() + "'? La escena quedara vacia.";
+        msg = "Eliminar el nodo raiz '" + p_node->get_name() + "'? La escena quedara vacia.";
     } else if (child_count > 0) {
-        msg = "¿Eliminar '" + p_node->get_name() + "' y sus " + std::to_string(child_count) + " nodo(s) hijo(s)?";
+        msg = "Eliminar '" + p_node->get_name() + "' y sus " + std::to_string(child_count) + " nodo(s) hijo(s)?";
     } else {
-        msg = "¿Eliminar el nodo '" + p_node->get_name() + "'?";
+        msg = "Eliminar el nodo '" + p_node->get_name() + "'?";
     }
 
     active_confirm_dialog = std::make_shared<AcceptDialog>();
@@ -689,7 +888,6 @@ void SceneTreeDock::_delete_node_immediate(Node* p_node) {
         }
     }
 
-    // notifica antes de destruir el nodo para evitar punteros colgantes en Viewport/Inspector
     if (on_node_selected_cb) on_node_selected_cb(selected_node);
     if (on_scene_modified_cb) on_scene_modified_cb();
 
@@ -751,7 +949,9 @@ void SceneTreeDock::_on_tree_button_clicked(TreeItem* p_item, int p_btn_id) {
     Node* node = p_item ? static_cast<Node*>(p_item->get_metadata()) : nullptr;
     if (!node) return;
 
-    if (p_btn_id == BTN_TOGGLE_VISIBLE) {
+    if (p_btn_id == BTN_OPEN_SCRIPT) {
+        open_node_script(node);
+    } else if (p_btn_id == BTN_TOGGLE_VISIBLE) {
         Interface* ui = Object::cast_to<Interface>(node);
         Spatial2D* sp = Object::cast_to<Spatial2D>(node);
         if (!ui && !sp) return;
@@ -818,7 +1018,12 @@ void SceneTreeDock::_populate_tree_recursive(Node* p_node, TreeItem* p_parent_it
         item->set_text(p_node->get_name());
         item->set_metadata(p_node);
 
-        // botones rapidos por fila: visibilidad (en nodos visuales), candado y eliminar
+        // boton rapido para abrir el script adjunto al nodo
+        if (p_node->has_script()) {
+            item->add_button(BTN_OPEN_SCRIPT, Ref<Texture>(), "S", EditorTheme::DETAIL_GREEN);
+        }
+
+        // botones rapidos de visibilidad, candado y eliminacion
         if (Interface* ui = Object::cast_to<Interface>(p_node)) {
             Color vis_col = ui->is_visible() ? EditorTheme::TEXT_MAIN : Color(0.45f, 0.48f, 0.55f, 0.55f);
             item->add_button(BTN_TOGGLE_VISIBLE, Ref<Texture>(), ui->is_visible() ? "O" : "-", vis_col);
@@ -859,6 +1064,10 @@ void SceneTreeDock::_update_empty_root_visibility() {
 
 void SceneTreeDock::_update_toolbar_state() {
     if (btn_delete) btn_delete->set_disabled(selected_node == nullptr);
+    if (btn_script) {
+        btn_script->set_disabled(selected_node == nullptr);
+        btn_script->set_text((selected_node && selected_node->has_script()) ? "Ver" : "Scr");
+    }
     if (btn_save) {
         btn_save->set_disabled(scene_root == nullptr);
         btn_save->set_text(scene_dirty ? "Guardar *" : "Guardar");
@@ -911,15 +1120,19 @@ void SceneTreeDock::_process(float p_delta) {
     if (active_save_dialog && active_save_dialog->should_close()) {
         active_save_dialog.reset();
     }
+    if (active_script_dialog && active_script_dialog->should_close()) {
+        active_script_dialog.reset();
+    }
     if (active_confirm_dialog && active_confirm_dialog->should_close()) {
         active_confirm_dialog.reset();
     }
 
-    // no intercepta atajos mientras se escribe en cualquier LineEdit o se renombra un nodo inline
+    // no intercepta atajos en modo script ni al escribir en line edit o text edit
     Interface* focused = Interface::get_focused_node();
-    bool typing = (focused && Object::cast_to<LineEdit>(focused) != nullptr)
+    bool typing = (focused && (Object::cast_to<LineEdit>(focused) != nullptr ||
+                               Object::cast_to<TextEdit>(focused) != nullptr))
                || (scene_tree && scene_tree->is_renaming());
-    if (is_visible_in_tree() && !typing) {
+    if (shortcuts_enabled && is_visible_in_tree() && !typing) {
         commands.poll_shortcuts();
     }
 }
