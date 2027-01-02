@@ -34,13 +34,18 @@ public:
         return editable;
     }
 
-    /*tipos para resaltado de sintaxis*/
+    virtual bool _consumes_tab_navigation() const override {
+        return editable;
+    }
+
+    /*tipos para resaltado de sintaxis e intercepcion de teclas*/
     struct HighlightSpan {
         size_t start = 0;
         size_t length = 0;
         Color color = Color::white();
     };
     using HighlightCallback = std::function<std::vector<HighlightSpan>(size_t, const String&)>;
+    using KeyInterceptor    = std::function<bool(Key, bool, bool, bool)>;
 
     /*propiedades de texto*/
     void set_text(const String& p_text);
@@ -58,6 +63,9 @@ public:
     void set_highlight_current_line(bool p_highlight);
     bool is_highlighting_current_line() const { return highlight_current_line; }
 
+    void set_auto_brace_completion(bool p_enabled) { auto_brace_completion = p_enabled; }
+    bool is_auto_brace_completion_enabled() const { return auto_brace_completion; }
+
     void set_tab_size(int p_spaces);
     int get_tab_size() const { return tab_size; }
 
@@ -68,15 +76,26 @@ public:
     size_t get_caret_line() const { return caret_line; }
     void set_caret_column(size_t p_col);
     size_t get_caret_column() const { return caret_column; }
+    Vector2 get_caret_screen_position() const;
     void insert_text_at_caret(const String& p_text);
 
     bool has_selection() const {
         return selection_active && (sel_anchor_line != caret_line || sel_anchor_col != caret_column);
     }
     void select_all();
+    void select_range(size_t p_from_line, size_t p_from_col, size_t p_to_line, size_t p_to_col);
     void deselect();
     String get_selected_text() const;
     void delete_selection();
+
+    /*utilidades de codigo, autocompletado y refactorizacion*/
+    String get_word_under_caret() const;
+    String get_word_prefix_at_caret() const;
+    void replace_word_prefix_at_caret(const String& p_replacement);
+    size_t replace_all_identifier(const String& p_old_name, const String& p_new_name);
+    size_t replace_all_text(const String& p_needle, const String& p_replacement, bool p_case_sensitive = false);
+    void toggle_comment(const String& p_prefix = "//");
+    void set_key_interceptor(KeyInterceptor p_cb) { key_interceptor = std::move(p_cb); }
 
     void indent_lines();
     void unindent_lines();
@@ -87,6 +106,7 @@ public:
 
     void undo();
     void redo();
+    void clear_undo_history();
     void clear();
 
     /*atajos sobre theme overrides*/
@@ -140,6 +160,7 @@ private:
     float max_scroll_y = 0.0f;
 
     HighlightCallback syntax_highlighter;
+    KeyInterceptor key_interceptor;
     int font_size = 15;
     int min_font_size = 9;
     int max_font_size = 36;
@@ -153,6 +174,7 @@ private:
     bool editable = true;
     bool draw_line_numbers = true;
     bool highlight_current_line = true;
+    bool auto_brace_completion = true;
     bool caret_visible = true;
     bool selection_active = false;
     bool mouse_selecting = false;
@@ -165,7 +187,9 @@ private:
     float _get_row_height() const;
     void _clamp_caret();
     void _ensure_caret_visible();
+    void _reset_caret_blink();
     void _get_pos_from_mouse(const Vector2& p_mouse_pos, size_t& r_line, size_t& r_col) const;
     void _get_selection_bounds(size_t& r_from_line, size_t& r_from_col, size_t& r_to_line, size_t& r_to_col) const;
+    bool _find_matching_bracket(size_t p_line, size_t p_col, size_t& r_match_line, size_t& r_match_col) const;
     void _push_undo_state();
 };

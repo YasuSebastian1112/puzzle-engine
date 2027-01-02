@@ -17,6 +17,7 @@
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
+#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -108,7 +109,7 @@ public:
                 font->draw_text(
                     p_geometry,
                     Vector2(std::floor(inner.position.x + 8.0f), std::floor(inner.position.y + 8.0f)),
-                    "Sin salida de compilacion. Usa 'Configurar', 'Compilar' o 'Ejecutar'.",
+                    "Sin salida de compilacion.",
                     EditorTheme::TEXT_DISABLED * mod
                 );
             } else {
@@ -123,7 +124,6 @@ public:
                     float y = inner.position.y + pad_top + static_cast<float>(i) * ROW_HEIGHT - scroll_y;
                     float text_y = std::floor(y + (ROW_HEIGHT - line_h) * 0.5f);
 
-                    // franja sutil para resaltar errores y advertencias
                     if (e.level == LogLevel::Error) {
                         p_geometry->draw_rect(Rect2(inner.position.x, y, inner.size.x, ROW_HEIGHT),
                                               Color(0.35f, 0.10f, 0.12f, 0.35f) * mod, true);
@@ -143,7 +143,7 @@ public:
             }
         }
 
-        // barra de desplazamiento vertical minimalista cuando el contenido excede el alto
+        // barra de desplazamiento vertical minimalista
         if (max_scroll_y > 0.5f && inner.size.y > 24.0f) {
             float total_h = static_cast<float>(entries.size()) * ROW_HEIGHT + 8.0f;
             float thumb_h = std::max(20.0f, inner.size.y * (inner.size.y / total_h));
@@ -201,8 +201,11 @@ CMakeDock::CMakeDock(const String& p_title)
 
     listener_id = Logger::get().add_listener([this](const LogEntry& p_entry) {
         if (p_entry.channel != LogChannel::CMake) return;
-        std::lock_guard<std::mutex> lock(pending_mutex);
-        pending_entries.push_back(p_entry);
+        {
+            std::lock_guard<std::mutex> lock(pending_mutex);
+            pending_entries.push_back(p_entry);
+        }
+        glfwPostEmptyEvent();
     });
 }
 
@@ -221,7 +224,6 @@ void CMakeDock::_build_ui() {
     if (!content_vbox) return;
     content_vbox->set_separation(4.0f);
 
-    // barra envuelta en clip para no forzar ancho minimo en el splitcontainer
     toolbar_clip = new Interface("CMakeToolbarClip");
     toolbar_clip->set_clip_contents(true);
     toolbar_clip->set_h_size_flags(Interface::SizeFlags::ExpandFill);
@@ -232,21 +234,17 @@ void CMakeDock::_build_ui() {
     toolbar_hbox->set_separation(4.0f);
     toolbar_clip->add_child(toolbar_hbox);
 
-    auto make_btn = [this](const String& p_id, const String& p_text, float p_w) {
-        Button* b = new Button(p_id);
-        b->set_font(FontResource::get_default_font(12));
-        b->set_text(p_text);
-        b->set_custom_minimum_size(Vector2(p_w, 26.0f));
-        toolbar_hbox->add_child(b);
-        return b;
-    };
+    btn_autoscroll = new Button("CMakeBtnAutoScroll");
+    btn_autoscroll->set_font(FontResource::get_default_font(12));
+    btn_autoscroll->set_text("Auto-scroll");
+    btn_autoscroll->set_custom_minimum_size(Vector2(86.0f, 26.0f));
+    toolbar_hbox->add_child(btn_autoscroll);
 
-    btn_configure  = make_btn("CMakeBtnConfigure",  "Configurar",  84.0f);
-    btn_build      = make_btn("CMakeBtnBuild",      "Compilar",    76.0f);
-    btn_run        = make_btn("CMakeBtnRun",        "Ejecutar",    74.0f);
-    btn_clean      = make_btn("CMakeBtnClean",      "Limpiar",     68.0f);
-    btn_autoscroll = make_btn("CMakeBtnAutoScroll", "Auto-scroll", 86.0f);
-    btn_clear      = make_btn("CMakeBtnClear",      "Vaciar",      60.0f);
+    btn_clear = new Button("CMakeBtnClear");
+    btn_clear->set_font(FontResource::get_default_font(12));
+    btn_clear->set_text("Vaciar");
+    btn_clear->set_custom_minimum_size(Vector2(60.0f, 26.0f));
+    toolbar_hbox->add_child(btn_clear);
 
     lbl_status = new Label("CMakeStatusLabel");
     lbl_status->set_font(FontResource::get_default_font(12));
@@ -266,12 +264,7 @@ void CMakeDock::_build_ui() {
 
     /*eventos*/
 
-    btn_configure->set_on_pressed([this]() { run_configure(); });
-    btn_build->set_on_pressed([this]()     { run_build(); });
-    btn_run->set_on_pressed([this]()       { run_build_and_run("", RunTarget::System); });
-    btn_clean->set_on_pressed([this]()     { run_clean(); });
-    btn_clear->set_on_pressed([this]()     { clear_output(); });
-
+    btn_clear->set_on_pressed([this]() { clear_output(); });
     btn_autoscroll->set_on_pressed([this]() {
         auto_scroll = !auto_scroll;
         if (log_view) log_view->auto_scroll = auto_scroll;
@@ -298,7 +291,6 @@ String CMakeDock::get_project_executable_path() {
     target += ".exe";
 #endif
 
-    // busca primero en build/bin/<target> y luego en subcarpetas multi-config (Debug/Release)
     fs::path base_bin = fs::path(proj_dir) / "build" / "bin";
     fs::path direct = base_bin / target;
     if (fs::exists(direct)) return direct.generic_string();
@@ -321,52 +313,6 @@ String CMakeDock::get_project_web_html_path() {
     return (fs::path(proj_dir) / "build-web" / "bin" / target).generic_string();
 }
 
-void CMakeDock::run_configure() {
-    const String& proj_dir = ProjectSettings::get().get_project_dir();
-    if (proj_dir.empty()) {
-        PZ_LOG_CMAKE(LogLevel::Error, "No hay ningun proyecto activo cargado para configurar.");
-        _set_status("Sin proyecto", EditorTheme::DETAIL_RED);
-        return;
-    }
-
-    String sdk_err;
-    if (!CMakeGenerator::ensure_sdk_files(proj_dir, sdk_err)) {
-        PZ_LOG_CMAKE(LogLevel::Error, sdk_err);
-        _set_status("Error SDK", EditorTheme::DETAIL_RED);
-        return;
-    }
-
-    String build_dir = (fs::path(proj_dir) / "build").generic_string();
-    String cmd = "cmake -S \"" + proj_dir + "\" -B \"" + build_dir + "\"";
-    run_custom_command(cmd, "Configurando CMake...", LogChannel::CMake);
-}
-
-void CMakeDock::run_build() {
-    const String& proj_dir = ProjectSettings::get().get_project_dir();
-    if (proj_dir.empty()) {
-        PZ_LOG_CMAKE(LogLevel::Error, "No hay ningun proyecto activo cargado para compilar.");
-        _set_status("Sin proyecto", EditorTheme::DETAIL_RED);
-        return;
-    }
-
-    String build_dir = (fs::path(proj_dir) / "build").generic_string();
-    String cmd = "cmake --build \"" + build_dir + "\"" + _get_parallel_flag();
-    run_custom_command(cmd, "Compilando proyecto...", LogChannel::CMake);
-}
-
-void CMakeDock::run_clean() {
-    const String& proj_dir = ProjectSettings::get().get_project_dir();
-    if (proj_dir.empty()) {
-        PZ_LOG_CMAKE(LogLevel::Error, "No hay ningun proyecto activo cargado para limpiar.");
-        _set_status("Sin proyecto", EditorTheme::DETAIL_RED);
-        return;
-    }
-
-    String build_dir = (fs::path(proj_dir) / "build").generic_string();
-    String cmd = "cmake --build \"" + build_dir + "\" --target clean";
-    run_custom_command(cmd, "Limpiando build...", LogChannel::CMake);
-}
-
 void CMakeDock::run_build_and_run(const String& p_scene_res_path, RunTarget p_target) {
     const String& proj_dir = ProjectSettings::get().get_project_dir();
     if (proj_dir.empty()) {
@@ -387,7 +333,6 @@ void CMakeDock::run_build_and_run(const String& p_scene_res_path, RunTarget p_ta
     pending_launch_scene  = p_scene_res_path;
 
     if (p_target == RunTarget::Web) {
-        // verifica que emsdk este disponible en PATH (en Windows emcc/emcmake son .bat)
         String ver_out;
 #if defined(_WIN32)
         int em_check = OS::get().execute("cmd.exe", { "/c", "emcc", "--version" }, &ver_out);
@@ -403,7 +348,6 @@ void CMakeDock::run_build_and_run(const String& p_scene_res_path, RunTarget p_ta
 
         fs::path web_build_dir = fs::path(proj_dir) / "build-web";
 
-        // fuerza a Emscripten a re-enlazar y regenerar .data con las escenas/assets actualizados
         std::error_code rm_ec;
         String html_out = get_project_web_html_path();
         if (!html_out.empty()) {
@@ -451,7 +395,6 @@ void CMakeDock::launch_project(const String& p_scene_res_path) {
         args.push_back(p_scene_res_path);
     }
 
-    // lanza el binario nativo mediante OS::create_process para poder detenerlo con el boton Stop
     active_game_pid = OS::get().create_process(exe_path, args);
     if (active_game_pid > 0) {
         PZ_LOG_DBG(LogLevel::Info, "Juego iniciado en Sistema (PID " + std::to_string(active_game_pid) + ").");
@@ -479,7 +422,6 @@ void CMakeDock::launch_web_project(const String& p_scene_res_path) {
     String html_file   = fs::path(html_path).filename().generic_string();
     constexpr const char* k_port = "8060";
 
-    // detecta un interprete real de Python (evita el stub python3.exe de Microsoft Store en Windows)
     String python_cmd;
     String py_out;
 #if defined(_WIN32)
@@ -509,7 +451,6 @@ void CMakeDock::launch_web_project(const String& p_scene_res_path) {
         return;
     }
 
-    // pequena pausa para que http.server enlace el puerto antes de abrir el navegador
     OS::get().delay_msec(350);
 
     String url = String("http://127.0.0.1:") + k_port + "/" + html_file;
@@ -557,12 +498,9 @@ void CMakeDock::run_custom_command(const String& p_command, const String& p_task
     last_exit_code.store(0);
 
     _set_status(p_task_label, EditorTheme::DETAIL_YELLOW);
-    _update_buttons_state();
-
     Logger::get().log(LogLevel::Info, p_channel, ">> " + p_command);
 
 #ifdef _WIN32
-    // cmd.exe /c elimina la primera y ultima comilla si hay varios argumentos entrecomillados
     std::string full_cmd = "\"" + p_command + " 2>&1\"";
 #else
     std::string full_cmd = p_command + " 2>&1";
@@ -579,6 +517,7 @@ void CMakeDock::run_custom_command(const String& p_command, const String& p_task
             last_exit_code.store(-1);
             running.store(false);
             task_finished_flag.store(true);
+            glfwPostEmptyEvent();
             return;
         }
 
@@ -619,6 +558,7 @@ void CMakeDock::run_custom_command(const String& p_command, const String& p_task
 
         running.store(false);
         task_finished_flag.store(true);
+        glfwPostEmptyEvent();
     });
 }
 
@@ -690,13 +630,11 @@ void CMakeDock::_process(float p_delta) {
         } else {
             _set_status("Error (" + std::to_string(last_exit_code.load()) + ")", EditorTheme::DETAIL_RED);
         }
-        _update_buttons_state();
 
         if (on_build_finished_cb) {
             on_build_finished_cb(ok);
         }
 
-        // si venia de "Play" o "Escena", lanza en Sistema o en Web segun lo seleccionado
         if (pending_launch_after_build) {
             pending_launch_after_build = false;
             RunTarget target_to_run = pending_launch_target;
@@ -729,13 +667,8 @@ void CMakeDock::_update_responsive_layout() {
 }
 
 void CMakeDock::_update_buttons_state() {
-    bool busy = running.load();
-    if (btn_configure)  { btn_configure->set_disabled(busy);  _apply_toolbar_btn(btn_configure, false, false); }
-    if (btn_build)      { btn_build->set_disabled(busy);      _apply_toolbar_btn(btn_build, false, true); }
-    if (btn_run)        { btn_run->set_disabled(busy);        _apply_toolbar_btn(btn_run, false, true); }
-    if (btn_clean)      { btn_clean->set_disabled(busy);      _apply_toolbar_btn(btn_clean, false, false); }
-    if (btn_autoscroll) { _apply_toolbar_btn(btn_autoscroll, auto_scroll, false); }
-    if (btn_clear)      { _apply_toolbar_btn(btn_clear, false, false); }
+    if (btn_autoscroll) _apply_toolbar_btn(btn_autoscroll, auto_scroll);
+    if (btn_clear)      _apply_toolbar_btn(btn_clear, false);
 }
 
 void CMakeDock::_set_status(const String& p_text, const Color& p_color) {
@@ -772,12 +705,8 @@ LogLevel CMakeDock::_classify_cmake_line(const std::string& p_line) {
     return LogLevel::Info;
 }
 
-void CMakeDock::_apply_toolbar_btn(Button* p_btn, bool p_active, bool p_positive) {
+void CMakeDock::_apply_toolbar_btn(Button* p_btn, bool p_active) {
     if (!p_btn) return;
-
-    static Ref<StyleBox> pos_normal   = EditorTheme::make_flat(EditorTheme::DETAIL_GREEN_DIM, EditorTheme::DETAIL_GREEN, 1.0f, 4.0f);
-    static Ref<StyleBox> pos_hover    = EditorTheme::make_flat(EditorTheme::DETAIL_GREEN_DIM.lightened(0.12f), EditorTheme::DETAIL_GREEN, 1.0f, 4.0f);
-    static Ref<StyleBox> pos_pressed  = EditorTheme::make_flat(EditorTheme::DETAIL_GREEN, EditorTheme::TEXT_MAIN, 1.0f, 4.0f);
 
     static Ref<StyleBox> act_normal   = EditorTheme::make_flat(EditorTheme::ACCENT_DARK, EditorTheme::ACCENT_MID, 1.0f, 4.0f);
     static Ref<StyleBox> act_hover    = EditorTheme::make_flat(EditorTheme::ACCENT_MID, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f);
@@ -787,11 +716,7 @@ void CMakeDock::_apply_toolbar_btn(Button* p_btn, bool p_active, bool p_positive
     static Ref<StyleBox> idle_hover   = EditorTheme::make_flat(EditorTheme::SURFACE_HOVER, EditorTheme::ACCENT_MID, 1.0f, 4.0f);
     static Ref<StyleBox> idle_pressed = EditorTheme::make_flat(EditorTheme::SURFACE_ACTIVE, EditorTheme::ACCENT_LIGHT, 1.0f, 4.0f);
 
-    if (p_positive) {
-        p_btn->set_style_normal(pos_normal);
-        p_btn->set_style_hover(pos_hover);
-        p_btn->set_style_pressed(pos_pressed);
-    } else if (p_active) {
+    if (p_active) {
         p_btn->set_style_normal(act_normal);
         p_btn->set_style_hover(act_hover);
         p_btn->set_style_pressed(act_pressed);

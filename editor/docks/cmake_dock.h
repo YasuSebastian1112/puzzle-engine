@@ -38,9 +38,6 @@ public:
     virtual void _process(float p_delta) override;
 
     /*acciones de compilacion y ejecucion*/
-    void run_configure();
-    void run_build();
-    void run_clean();
     void run_build_and_run(const String& p_scene_res_path = "", RunTarget p_target = RunTarget::System);
     void launch_project(const String& p_scene_res_path = "");
     void launch_web_project(const String& p_scene_res_path = "");
@@ -60,10 +57,6 @@ private:
     /*nodos de interfaz*/
     Interface* toolbar_clip = nullptr;
     HBoxContainer* toolbar_hbox = nullptr;
-    Button* btn_configure = nullptr;
-    Button* btn_build = nullptr;
-    Button* btn_run = nullptr;
-    Button* btn_clean = nullptr;
     Button* btn_autoscroll = nullptr;
     Button* btn_clear = nullptr;
     Label* lbl_status = nullptr;
@@ -107,5 +100,5 @@ private:
 
     static String _get_parallel_flag();
     static LogLevel _classify_cmake_line(const std::string& p_line);
-    static void _apply_toolbar_btn(Button* p_btn, bool p_active = false, bool p_positive = false);
+    static void _apply_toolbar_btn(Button* p_btn, bool p_active = false);
 };

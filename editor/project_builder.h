@@ -33,6 +33,11 @@ public:
         String& r_out_error
     );
 
+    static bool ensure_runtime_entry(
+        const String& p_project_root,
+        String& r_out_error
+    );
+
     static bool rename_project(
         const String& p_pzl_path,
         const String& p_new_name,

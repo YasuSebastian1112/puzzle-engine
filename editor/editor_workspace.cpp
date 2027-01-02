@@ -35,6 +35,7 @@
 #include "editor/editor_settings.h"
 #include "editor/settings_dialog.h"
 #include "globals/rendering_global/rendering_global.h"
+#include "editor/project_builder.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -43,7 +44,8 @@
 
 EditorWorkspace::EditorWorkspace(const String& p_name) : Interface(p_name) {
     set_anchors_preset(LayoutPreset::FullRect);
-
+    set_process_input(true);
+    
     // margen exterior sutil para separar barra superior y docks de los bordes de la ventana
     root_margin = new MarginContainer("EWRootMargin");
     root_margin->set_anchors_preset(LayoutPreset::FullRect);
@@ -690,20 +692,28 @@ void EditorWorkspace::_connect_docks() {
 
 /*proyecto, ejecucion y navegacion de workspaces*/
 
-void EditorWorkspace::open_active_project() {
+bool EditorWorkspace::load_step_prepare_sdk() {
     stop_execution();
 
-    // asegura que el sdk reservado (.puzzle/cmake/PuzzleSDK.cmake) este actualizado
+    // asegura que el sdk reservado y el runtime/main.cpp con BootSplash esten actualizados
     const String& proj_dir = ProjectSettings::get().get_project_dir();
     if (!proj_dir.empty()) {
         String sdk_err;
         CMakeGenerator::ensure_sdk_files(proj_dir, sdk_err);
+        ProjectBuilder::ensure_runtime_entry(proj_dir, sdk_err);
     }
+    return true;
+}
 
+
+bool EditorWorkspace::load_step_refresh_filesystem() {
     if (dock_filesystem) {
         dock_filesystem->refresh();
     }
+    return true;
+}
 
+bool EditorWorkspace::load_step_open_initial_scene() {
     if (workspace_2d) {
         workspace_2d->clear_all_scenes();
 
@@ -712,10 +722,23 @@ void EditorWorkspace::open_active_project() {
             workspace_2d->new_scene();
         }
     }
+    return true;
+}
+
+void EditorWorkspace::open_active_project() {
+    load_step_prepare_sdk();
+    load_step_refresh_filesystem();
+    load_step_open_initial_scene();
 }
 
 void EditorWorkspace::run_project() {
     if (!dock_output) return;
+
+    const String& proj_dir = ProjectSettings::get().get_project_dir();
+    if (!proj_dir.empty()) {
+        String err;
+        ProjectBuilder::ensure_runtime_entry(proj_dir, err);
+    }
 
     // auto-guarda la escena activa si ya tiene archivo y cambios pendientes
     if (dock_scene_tree && dock_scene_tree->is_scene_dirty() && !dock_scene_tree->get_scene_res_path().empty()) {
@@ -731,6 +754,12 @@ void EditorWorkspace::run_project() {
 
 void EditorWorkspace::run_current_scene() {
     if (!dock_output || !dock_scene_tree) return;
+
+    const String& proj_dir = ProjectSettings::get().get_project_dir();
+    if (!proj_dir.empty()) {
+        String err;
+        ProjectBuilder::ensure_runtime_entry(proj_dir, err);
+    }
 
     String active_scene = dock_scene_tree->get_scene_res_path();
     if (active_scene.empty()) {
@@ -913,6 +942,33 @@ void EditorWorkspace::_apply_popup_theme(PopupMenu* p_menu) {
 
 
 /*procesamiento y render*/
+
+void EditorWorkspace::_input(const Variant& p_event) {
+    (void)p_event;
+    if (!is_visible_in_tree()) return;
+
+    const Input::Event& ev = Input::get_current_event();
+    if (ev.type != Input::EventType::Key || !ev.pressed || Input::is_input_handled()) return;
+    if (!Input::is_ctrl_pressed() || Input::is_alt_pressed()) return;
+
+    // no intercepta si el usuario esta escribiendo en un campo de texto
+    Interface* focused = Interface::get_focused_node();
+    if (focused && Object::cast_to<LineEdit>(focused) != nullptr) return;
+
+    EditorUndoRedo* ur = workspace_2d ? workspace_2d->get_active_undo_redo() : nullptr;
+    if (!ur) return;
+
+    if (ev.key == Key::Y) {
+        if (ur->redo()) {
+            Input::set_input_as_handled();
+        }
+    } else if (ev.key == Key::Z) {
+        bool ok = Input::is_shift_pressed() ? ur->redo() : ur->undo();
+        if (ok) {
+            Input::set_input_as_handled();
+        }
+    }
+}
 
 void EditorWorkspace::_process(float p_delta) {
     Interface::_process(p_delta);

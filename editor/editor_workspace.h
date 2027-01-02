@@ -55,6 +55,7 @@ public:
     EditorWorkspace(const String& p_name = "EditorWorkspace");
     virtual ~EditorWorkspace() override;
 
+    virtual void _input(const Variant& p_event) override;
     virtual void _process(float p_delta) override;
     virtual void _draw(RenderingGeometry* p_geometry) override;
     virtual void _draw_overlay(RenderingGeometry* p_geometry) override;
@@ -62,6 +63,9 @@ public:
 
     /*proyecto, ejecucion y navegacion de workspaces*/
     void open_active_project();
+    bool load_step_prepare_sdk();
+    bool load_step_refresh_filesystem();
+    bool load_step_open_initial_scene();
     void run_project();
     void run_current_scene();
     void stop_execution();

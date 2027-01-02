@@ -1078,9 +1078,11 @@ void Interface::_handle_focus_navigation(Interface* p_root) {
         next_target = current_focused->get_focus_neighbor(Side::Bottom);
         auto_step = 1;
     } else if (Input::is_action_just_pressed("ui_focus_prev")) {
+        if (current_focused->_consumes_tab_navigation()) return;
         next_target = current_focused->get_focus_previous();
         auto_step = -1;
     } else if (Input::is_action_just_pressed("ui_focus_next")) {
+        if (current_focused->_consumes_tab_navigation()) return;
         next_target = current_focused->get_focus_next();
         auto_step = 1;
     }

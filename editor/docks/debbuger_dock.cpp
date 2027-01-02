@@ -14,6 +14,7 @@
 #include "classes/resources/font_resource.h"
 #include "globals/input/input.h"
 #include "globals/rendering_global/device/rendering_geometry.h"
+#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -262,8 +263,12 @@ DebuggerDock::DebuggerDock(const String& p_title)
 
     listener_id = Logger::get().add_listener([this](const LogEntry& p_entry) {
         if (!_accepts_channel(p_entry.channel)) return;
-        std::lock_guard<std::mutex> lock(pending_mutex);
-        pending_entries.push_back(p_entry);
+        {
+            std::lock_guard<std::mutex> lock(pending_mutex);
+            pending_entries.push_back(p_entry);
+        }
+        // despierta el bucle de eventos en modo de bajo consumo para refrescar al instante
+        glfwPostEmptyEvent();
     });
 }
 

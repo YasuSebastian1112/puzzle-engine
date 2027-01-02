@@ -10,6 +10,7 @@
 #include "classes/interface/interface.h"
 
 class SplashScreen;
+class BootSplash;
 class ProjectManager;
 class EditorWorkspace;
 
@@ -26,6 +27,7 @@ public:
 private:
     /*pantallas principales*/
     SplashScreen* splash = nullptr;
+    BootSplash* project_boot_splash = nullptr;
     ProjectManager* project_manager = nullptr;
     EditorWorkspace* workspace = nullptr;
     Vector2 last_root_size = Vector2(-1.0f, -1.0f);

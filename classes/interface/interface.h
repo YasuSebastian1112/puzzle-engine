@@ -229,6 +229,7 @@ public:
     void set_focus_previous(Interface* p_prev) { focus_previous = p_prev; }
     Interface* get_focus_previous() const { return focus_previous; }
     virtual bool _consumes_focus_navigation(Side p_side) const { (void)p_side; return false; }
+    virtual bool _consumes_tab_navigation() const { return false; }
 
     void set_shortcut_context(Node* p_node) { shortcut_context = p_node; }
     Node* get_shortcut_context() const { return shortcut_context; }

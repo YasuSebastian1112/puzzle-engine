@@ -54,7 +54,7 @@ bool ProjectBuilder::is_directory_empty(const String& p_dir_path) {
 /*generadores de plantillas base*/
 
 String ProjectBuilder::_build_main_cpp(const String& p_project_name, const String& p_author) {
-    // genera el punto de entrada oculto (.puzzle/runtime/main.cpp) con soporte para --project y --scene
+    // genera el punto de entrada oculto (.puzzle/runtime/main.cpp) con BootSplash y soporte para --project y --scene
     std::ostringstream out;
     out << "// ========================================================================= //\n";
     out << "// " << p_project_name << "\n";
@@ -64,6 +64,7 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
     }
     out << "// ========================================================================= //\n\n";
     out << "#include \"globals/rendering_global/rendering_global.h\"\n";
+    out << "#include \"core/boot_splash.h\"\n";
     out << "#include \"core/project_settings.h\"\n";
     out << "#include \"core/scene_tree.h\"\n";
     out << "#include \"classes/register_class_types.h\"\n";
@@ -71,6 +72,7 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
     out << "#include \"classes/resources/texture_2d.h\"\n";
     out << "#include \"platform/logger.h\"\n";
     out << "#include <filesystem>\n";
+    out << "#include <memory>\n";
     out << "#include <string>\n\n";
     out << "namespace fs = std::filesystem;\n\n";
     out << "int main(int argc, char** argv) {\n";
@@ -107,16 +109,32 @@ String ProjectBuilder::_build_main_cpp(const String& p_project_name, const Strin
     out << "        Window::Type::Game\n";
     out << "    );\n";
     out << "    if (!window) return -1;\n\n";
-    out << "    String resolved_scene = settings.resolve_path(target_scene);\n";
-    out << "    Ref<Scene> scene = Scene::load(resolved_scene);\n";
-    out << "    if (!scene.is_valid() || !scene->can_instantiate()) {\n";
-    out << "        PZ_LOG_ERROR(\"No se pudo cargar la escena: \" + resolved_scene);\n";
-    out << "        return -1;\n";
-    out << "    }\n\n";
-    out << "    Node* root = scene->instantiate();\n";
-    out << "    if (!root) return -1;\n";
-    out << "    root->set_scene_file_path(target_scene);\n";
-    out << "    SceneTree::get().set_root(root);\n\n";
+    out << "    // arranca con BootSplash funcional para cargar la escena sin congelar la ventana\n";
+    out << "    auto loaded_root = std::make_shared<Node*>(nullptr);\n";
+    out << "    String resolved_scene = settings.resolve_path(target_scene);\n\n";
+    out << "    BootSplash* splash = new BootSplash(\"GameBootSplash\");\n";
+    out << "    splash->set_size(window->get_viewport_size());\n";
+    out << "    splash->configure_from_project_settings();\n";
+    out << "    splash->set_min_duration(0.45f);\n\n";
+    out << "    splash->add_task(\"Cargando escena principal...\", [resolved_scene, target_scene, loaded_root]() {\n";
+    out << "        Ref<Scene> scene = Scene::load(resolved_scene);\n";
+    out << "        if (!scene.is_valid() || !scene->can_instantiate()) {\n";
+    out << "            PZ_LOG_ERROR(\"No se pudo cargar la escena: \" + resolved_scene);\n";
+    out << "            return false;\n";
+    out << "        }\n";
+    out << "        Node* root = scene->instantiate();\n";
+    out << "        if (!root) return false;\n";
+    out << "        root->set_scene_file_path(target_scene);\n";
+    out << "        *loaded_root = root;\n";
+    out << "        return true;\n";
+    out << "    });\n\n";
+    out << "    splash->set_on_finished([loaded_root](bool p_ok) {\n";
+    out << "        if (p_ok && *loaded_root) {\n";
+    out << "            SceneTree::get().set_root(*loaded_root);\n";
+    out << "        }\n";
+    out << "    });\n\n";
+    out << "    SceneTree::get().set_root(splash);\n";
+    out << "    splash->start();\n\n";
     out << "    // ejecuta el bucle principal del juego\n";
     out << "    RenderingGlobal::get().run(nullptr, RenderingGlobal::ClosePolicy::WhenPrimaryClosed);\n\n";
     out << "    Texture2D::clear_cache();\n";
@@ -340,6 +358,35 @@ bool ProjectBuilder::delete_project(
         }
     }
 
+    return true;
+}
+
+bool ProjectBuilder::ensure_runtime_entry(const String& p_project_root, String& r_out_error) {
+    r_out_error.clear();
+    if (p_project_root.empty()) {
+        r_out_error = "Ruta de proyecto vacia.";
+        return false;
+    }
+
+    fs::path runtime_dir = fs::path(p_project_root) / ".puzzle" / "runtime";
+    if (!FileAccess::make_dir_recursive(runtime_dir.generic_string())) {
+        r_out_error = "No se pudo crear .puzzle/runtime/.";
+        return false;
+    }
+
+    const ProjectSettings& settings = ProjectSettings::get();
+    String main_cpp_path = (runtime_dir / "main.cpp").generic_string();
+    String content = _build_main_cpp(settings.get_project_name(), settings.get_project_author());
+
+    // solo reescribe si cambio el contenido para no forzar recompilaciones innecesarias
+    if (FileAccess::file_exists(main_cpp_path) && FileAccess::get_file_as_string(main_cpp_path) == content) {
+        return true;
+    }
+
+    if (!FileAccess::store_string_atomic(main_cpp_path, content)) {
+        r_out_error = "No se pudo actualizar .puzzle/runtime/main.cpp.";
+        return false;
+    }
     return true;
 }
 
